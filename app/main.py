@@ -1,11 +1,12 @@
 """
 共用骨架的進入點。
-五個模組的路由之後都會掛在這個 app 上。
+五個模組的路由都會掛在這個 app 上。
 """
 
 from fastapi import FastAPI
 
 from app.common.schemas import SuccessEnvelope
+from app.modules.fault_analysis.router import router as fault_analysis_router  # ←
 
 app = FastAPI(
     title="企業 AI 維運案件協作平台",
@@ -33,3 +34,7 @@ def health() -> SuccessEnvelope:
         needs_human_review=False,
         model_version="skeleton-v0",
     )
+
+
+# 各模組的路由掛在這裡。每多一個人完成，就多一行。
+app.include_router(fault_analysis_router)  # ←
