@@ -1,0 +1,5 @@
+# 專案套件清單
+# 安裝方式： pip install -r requirements.txt
+
+fastapi[standard]
+pytest

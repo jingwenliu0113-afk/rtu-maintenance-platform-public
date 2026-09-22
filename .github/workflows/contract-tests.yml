@@ -1,0 +1,29 @@
+name: 契約測試
+
+# 每次有人上傳到 main，或是開 Pull Request 時，自動執行。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contract-tests:
+    name: 檢查 API 是否符合共同回應格式
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 取得程式碼
+        uses: actions/checkout@v4
+
+      - name: 安裝 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: 安裝套件
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 執行契約測試
+        run: pytest -v
