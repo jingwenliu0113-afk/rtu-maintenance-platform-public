@@ -47,13 +47,15 @@ python -m data_factory.build_all --release-id draft-v001
 
 ## 五位 owner 實際要做的事
 
-| Owner | 組長先提供 | Owner 要完成 | Reviewer 要檢查 |
+| Owner | 組長先提供 | Owner 要完成 | 組長負責 |
 |---|---|---|---|
-| M1 | 80 筆事實骨架與 AI 產生任務 | 產生／修改自然對話，逐筆核對欄位、缺漏與追問 | 全部 25 筆 holdout＋至少 10 筆其他資料 |
-| M2 | 60 張乾淨圖、30 張負例與 30 個拍攝 target | 將 target 全螢幕顯示後實拍，逐張核對文字、bbox、品質與 split | 全部 30 張 holdout＋至少 10 張其他影像 |
-| M3 | 官方來源與自動檢查器 | 下載官方 ZIP，執行擷取，確認四類 case files 與 group split | 來源、hash、類別數及無資料洩漏 |
-| M4 | 真實文件白名單與 50 題空白標註位 | 下載文件、確認授權／索引範圍，撰寫問題、答案點與頁碼／章節 | 逐題核對引用與拒答理由 |
-| M5 | 55 個狀態機測試草案 | 對照實作的角色、HTTP code、狀態轉移與冪等行為 | 逐案重跑並簽閱結果 |
+| M1 | 80 筆事實骨架與 AI 產生任務 | 產生／修改自然對話，逐筆核對欄位、缺漏與追問 | 保管 25 筆鎖定測試，最後跑正式分數 |
+| M2 | 60 張乾淨圖、30 張負例與 30 個拍攝 target | 將 target 全螢幕顯示後實拍，逐張核對文字、bbox、品質與 split | 保管 30 張鎖定測試，最後跑正式分數 |
+| M3 | 官方來源與自動檢查器 | 下載官方 ZIP，執行擷取，確認四類 case files 與 group split | 看自動檢查結果：來源、hash、類別數及無資料洩漏 |
+| M4 | 真實文件白名單與 50 題空白標註位 | 下載文件、確認授權／索引範圍，撰寫問題、答案點與頁碼／章節，逐題核對引用與拒答理由 | 保管至少 20 題鎖定測試，最後跑正式分數 |
+| M5 | 55 個狀態機測試草案 | 對照實作的角色、HTTP code、狀態轉移與冪等行為 | 保管 locked acceptance set，最後跑正式結果 |
+
+本專題不設程式 reviewer。資料裡的 `reviewer` 欄位指的是「核對這筆資料的人」（通常是 owner 本人），核對完填自己的名字即可。
 
 在人工審查、實拍與真實資料都完成後，執行正式放行檢查：
 
@@ -75,7 +77,7 @@ python -m data_factory.generators.generate_m1 \
   --ollama-model qwen3.5:9b-q4_K_M
 ```
 
-模型產出仍是 `manual_review.status=pending`。Holdout 另要有 reviewer 實質重寫，不可原封不動放行。
+模型產出仍是 `manual_review.status=pending`。目前驗證器仍要求 holdout 經人實質重寫，不可原封不動放行；M1 鎖定測試要由誰、用什麼方式產生，待組長決定（見 `docs/01`）。
 
 ## M3 公開資料
 
