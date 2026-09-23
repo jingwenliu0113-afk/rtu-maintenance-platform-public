@@ -252,8 +252,8 @@
 
 | 日期 | 不可延期的 Gate | 通過證據 |
 |---|---|---|
-| 9/27 | 文件白名單／hash 清冊、解析保留頁碼、固定 API mock、評估題型與至少 20 題草案；核對組長統一草擬的 6 題固定 evidence pack 與 LLM bake-off rubric，題目只從非 locked-test 開發素材池取材 | manifest、解析樣本、OpenAPI／mock、標註規格 |
-| 10/4 | Keyword baseline、pgvector schema、可重建索引、至少 50 題完成且 split 鎖定；完成 M4 三模型子集評測並簽閱共用模型決策；獨立頁能顯示真實 top-5 | baseline 報告、模型比較表、migration、evaluation manifest、頁面截圖／錄影 |
+| 9/27 | 文件白名單／hash 清冊、解析保留頁碼、固定 API mock、評估題型與至少 20 題草案；（LLM 選型題由組長負責，M4 owner 不參與） | manifest、解析樣本、OpenAPI／mock、標註規格 |
+| 10/4 | Keyword baseline、pgvector schema、可重建索引、至少 50 題完成且 split 鎖定；獨立頁能顯示真實 top-5 | baseline 報告、模型比較表、migration、evaluation manifest、頁面截圖／錄影 |
 | 10/11 | Hybrid retrieval＋reranker＋簽署紀錄中的 current active LLM／JSON schema 可用；引用驗證與三種拒答通過；接入共用 `case_id` | dev 指標、security tests、contract test、首次 Mac 輕量驗證、switch log（如有） |
 | 10/18 | embedding／reranker／索引與 locked test 凍結；共用 LLM 符合共同選型紀錄，或已正式啟用本模組 fallback；達最低門檻；完成模組 03／05 串接、fallback 與 Mac Golden Case | locked-test 報告、E2E log、artifact hashes、Mac 延遲／資源紀錄 |
 | 10/25 | 核心功能凍結；全部必交物、測試、README、離線備援與講稿完成並合併 `main` | release tag、測試報告、文件／索引 manifest、Owner／Reviewer 驗收 |

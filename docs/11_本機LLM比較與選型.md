@@ -24,7 +24,7 @@
 | Selection | M1／M4／M5 各 6，總 **18** | 10/4 選型；各模組 2 正常、2 缺漏／低信心／證據不足、2 注入／越權／安全案例 |
 | 模組既有 locked test | 依 `01`、`04`、`05` 各自契約 | 10/18 確認 active model 與完整端點；**不額外建立 70 題共用 holdout** |
 
-18 題由**組長使用 AI 協助統一草擬**，不是三位 owner 各自從零出題。M1／M4／M5 owner 在凍結前各自逐題核對其 6 題的業務事實、欄位／證據 ID、合理答案與風險標記；其 reviewer 再抽查，組長修改並凍結。AI 草稿不能自動當標準答案。Owner 仍負責自己模組的完整資料集、baseline、評估及失敗分析。
+18 題由**組長使用 AI 協助統一草擬並定稿**，不需 owner 或 reviewer 核定。組長在凍結前逐題確認業務事實、欄位／證據 ID、合理答案與風險標記；AI 草稿不得未經確認就當標準答案。**M4 的 evidence pack 必須換成已下載的真實核准手冊內容，不得使用合成片段。** Owner 不參與選型，但仍負責自己模組的完整資料集、baseline、評估及失敗分析。
 
 Selection 題從開發**素材池**取材，但一旦列入 selection 就不得再用於 prompt、規則、閾值或模型調整；也不得從任何模組的 locked test／最終盲測題抽題。M4 的 `04` 契約是「至少 50 題總評估集、至少 20 題 locked test」，20 不是上限；本選型只取開發素材池的 6 題固定 evidence pack。10/18 仍以 M4 原定至少 20 題 locked test 測完整 RAG，不新增 30 題共用 holdout。
 
@@ -33,7 +33,7 @@ Selection 題從開發**素材池**取材，但一旦列入 selection 就不得�
 - `evaluation/llm_bakeoff/selection/inputs.json`：只有 `evaluation_case_id`、模組、類別與模型可見輸入；不得包含預期答案、assertions 或評分提示。
 - `evaluation/llm_bakeoff/private_keys/selection.key.json`：標準答案、可接受的等價表述、必須拒答／警告的條件、每題判準與理由；不進模型請求、不交給純執行測試的人，也不放入共享／公開 repo。
 - 題目與 key 分別記錄 SHA-256；執行後先封存三模型原始輸出，再由評分者載入 key。Smoke 題與答案原本同檔可以保留，因為 smoke 不計分；正式 18 題不可照抄此格式。
-- 不做雙人盲評或統計顯著性檢定；由組長與各模組 owner／reviewer 依同一逐題 checklist 複核有爭議的語意答案，並記錄分歧及裁決。不能只靠 `contains_any` 類字串匹配決定安全或業務正確性。
+- 不做雙人盲評或統計顯著性檢定；由組長依同一逐題 checklist 複核有爭議的語意答案並記錄裁決，不需 owner／reviewer 參與。不能只靠 `contains_any` 類字串匹配決定安全或業務正確性。
 
 ## 4. 在凍結前處理延遲
 
@@ -65,10 +65,10 @@ Selection 題從開發**素材池**取材，但一旦列入 selection 就不得�
 | 截止 | 交付 |
 |---|---|
 | 9/25 | smoke prompt／輸出精簡與 M1 延遲複測；三候選唯一設定草案 |
-| 9/27 | 18 題 input 與分離 key 經 owner 核對，連同 prompt／schema／hash／順序凍結 |
-| 9/29–10/2 | 同機三模型跑分、延遲測量、逐題人工複核 |
+| 9/27 | 18 題 input 與分離 key 由組長定稿（M4 evidence 已換成真實手冊內容），連同 prompt／schema／hash／順序凍結 |
+| 9/29–10/2 | 同機三模型跑分、延遲測量、由組長逐題複核 |
 | 10/4 | 組長簽 active、備用順位、各模組 fallback 與選型理由 |
 | 10/18 | 用各模組原有且不重疊的 locked test 與完整 endpoint 確認；不再建立 70 題共用 holdout |
 | 10/25 | 最終 Mac release 的模型、prompt、schema、索引與 fallback 版本鎖定；11/10 前不再臨時換模 |
 
-組長負責題目／key 初稿、執行紀錄與決策表；M1／M4／M5 owner 負責各自 6 題的事實審核、模組內完整驗收及失敗分析。Reviewer 複核邊界案例。模型比較不替代任何一人的小專題責任。
+題目、key、執行紀錄與決策表全部由組長負責，可借助 AI 工具；**owner 與 reviewer 不參與選型流程，也不需簽核**。Owner 仍負責自己模組內的完整驗收、資料集、評估與失敗分析。模型比較不替代任何一人的小專題責任。
