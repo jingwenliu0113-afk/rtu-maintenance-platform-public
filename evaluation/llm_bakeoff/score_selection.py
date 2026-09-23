@@ -76,11 +76,19 @@ def validate_canonical_run(run_dir, freeze, records):
     artifacts = {item["model_id"]: item for item in manifest.get("models", [])}
     if set(artifacts) != set(model_ids):
         raise ValueError("candidate set changed")
+    model_text_diagnostics = {}
     for frozen_model in freeze["models"]:
         model = artifacts[frozen_model["model_id"]]
-        for field in ("manifest_digest", "template_sha256", "modelfile_sha256"):
+        for field in ("manifest_digest", "template_sha256"):
             if model.get(field) != frozen_model[field]:
                 raise ValueError("model {} mismatch: {}".format(frozen_model["model_id"], field))
+        # Ollama's generated text can change order across restarts with an
+        # unchanged content-addressed model digest. Keep its run-time hashes in
+        # the seal for diagnosis, never as model-identity gates.
+        model_text_diagnostics[frozen_model["model_id"]] = {
+            "modelfile_sha256_at_run": model.get("modelfile_sha256"),
+            "parameters_sha256_at_run": model.get("parameters_sha256"),
+        }
     expected_pairs = [(model, case["evaluation_case_id"]) for model in model_ids for case in cases]
     actual_pairs = [(item.get("model_id"), item.get("evaluation_case_id")) for item in records]
     if actual_pairs != expected_pairs:
@@ -89,7 +97,7 @@ def validate_canonical_run(run_dir, freeze, records):
         case = cases[index % len(cases)]
         if item.get("module") != case["module"]:
             raise ValueError("raw output module mismatch: {}".format(case["evaluation_case_id"]))
-    return manifest
+    return manifest, model_text_diagnostics
 
 
 def seal(run_dir):
@@ -99,7 +107,7 @@ def seal(run_dir):
     if (run_dir / "canonical_seal").exists():
         raise ValueError("canonical seal already exists; refusing to overwrite")
     records = read_jsonl(raw_path)
-    manifest = validate_canonical_run(run_dir, freeze, records)
+    manifest, model_text_diagnostics = validate_canonical_run(run_dir, freeze, records)
     seal_dir = run_dir / "canonical_seal"
     seal_dir.mkdir(exist_ok=False)
     shutil.copyfile(raw_path, seal_dir / "raw_results.jsonl")
@@ -119,6 +127,7 @@ def seal(run_dir):
         "freeze_id": freeze["freeze_id"],
         "freeze_manifest_sha256": sha256_file(ROOT / "selection" / "freeze_manifest.json"),
         "canonical_record_count": len(records), "answer_key_loaded": False,
+        "model_text_diagnostics": model_text_diagnostics,
         **hashes,
     })
     return seal_dir
@@ -140,7 +149,9 @@ def verify_seal(run_dir):
     if seal_data["freeze_manifest_sha256"] != sha256_file(ROOT / "selection" / "freeze_manifest.json"):
         raise ValueError("freeze manifest changed after raw-output seal")
     records = read_jsonl(seal_dir / "raw_results.jsonl")
-    validate_canonical_run(run_dir, freeze, records)
+    _, model_text_diagnostics = validate_canonical_run(run_dir, freeze, records)
+    if seal_data.get("model_text_diagnostics") != model_text_diagnostics:
+        raise ValueError("sealed model text diagnostics changed")
     if len(records) != seal_data["canonical_record_count"]:
         raise ValueError("sealed record count mismatch")
     return freeze, records, seal_data

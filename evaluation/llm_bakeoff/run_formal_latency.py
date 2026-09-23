@@ -110,8 +110,8 @@ def main():
         parser.error("samples-per-module must be >=20 and timeout must be positive")
     require_loopback_url(args.base_url)
     freeze = read_json(ROOT / "selection" / "freeze_manifest.json")
-    # Fail closed: a candidate, generated Modelfile, or frozen input mismatch
-    # cannot be accepted silently as a formal measurement.
+    # Fail closed on frozen inputs, model digests and templates. Generated
+    # Modelfile/parameters text hashes are logged only as diagnostics.
     verify(freeze, check_models=True, base_url=args.base_url)
     initial_power = power_snapshot()
     if not initial_power["ac_power"]:
