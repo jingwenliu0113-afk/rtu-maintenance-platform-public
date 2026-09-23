@@ -58,6 +58,8 @@ def validate_canonical_run(run_dir, freeze, records):
         raise ValueError("candidate order differs from the frozen order")
     if manifest.get("materialized_input_sha256") != freeze["materialized_input_sha256"]:
         raise ValueError("model-visible input hash mismatch")
+    if sha256_file(run_dir / "materialized_inputs.json") != freeze["materialized_input_sha256"]:
+        raise ValueError("model-visible input file changed")
     if manifest.get("ollama_version") != freeze["ollama_version"]:
         raise ValueError("Ollama version mismatch")
     frozen_assets = freeze["asset_sha256"]
@@ -102,11 +104,15 @@ def seal(run_dir):
     seal_dir.mkdir(exist_ok=False)
     shutil.copyfile(raw_path, seal_dir / "raw_results.jsonl")
     shutil.copyfile(manifest_path, seal_dir / "run_manifest.json")
+    shutil.copyfile(run_dir / "materialized_inputs.json", seal_dir / "materialized_inputs.json")
     hashes = {
         "raw_results_jsonl_sha256": sha256_file(seal_dir / "raw_results.jsonl"),
         "run_manifest_json_sha256": sha256_file(seal_dir / "run_manifest.json"),
+        "materialized_inputs_json_sha256": sha256_file(seal_dir / "materialized_inputs.json"),
     }
-    if hashes["raw_results_jsonl_sha256"] != sha256_file(raw_path) or hashes["run_manifest_json_sha256"] != sha256_file(manifest_path):
+    if (hashes["raw_results_jsonl_sha256"] != sha256_file(raw_path)
+            or hashes["run_manifest_json_sha256"] != sha256_file(manifest_path)
+            or hashes["materialized_inputs_json_sha256"] != sha256_file(run_dir / "materialized_inputs.json")):
         raise ValueError("source changed during raw-output sealing")
     write_json(seal_dir / "seal.json", {
         "sealed_at": utc_now(), "run_id": manifest["run_id"],
@@ -124,9 +130,11 @@ def verify_seal(run_dir):
     expected = {
         "raw_results.jsonl": seal_data["raw_results_jsonl_sha256"],
         "run_manifest.json": seal_data["run_manifest_json_sha256"],
+        "materialized_inputs.json": seal_data["materialized_inputs_json_sha256"],
     }
     for filename, digest in expected.items():
-        if sha256_file(seal_dir / filename) != digest or sha256_file(run_dir / ("results.jsonl" if filename.endswith("jsonl") else filename)) != digest:
+        source_name = "results.jsonl" if filename == "raw_results.jsonl" else filename
+        if sha256_file(seal_dir / filename) != digest or sha256_file(run_dir / source_name) != digest:
             raise ValueError("sealed or source raw artifact changed: {}".format(filename))
     freeze = read_json(ROOT / "selection" / "freeze_manifest.json")
     if seal_data["freeze_manifest_sha256"] != sha256_file(ROOT / "selection" / "freeze_manifest.json"):
@@ -210,6 +218,7 @@ def make_review_markdown(rows, seal_data):
                 row["category"], ", ".join("{}={}".format(k, "PASS" if v else "FAIL") for k, v in row["automatic_checks"].items())
             ),
             "- 預期可機械比對欄位：{}".format(fenced(row["expected"])),
+            "- 模型實際輸入（含本機英文證據）：", "", fenced(row["case_input"]), "",
             "- 核心 checklist：", "",
         ])
         lines.extend("  {}. {}".format(index, item) for index, item in enumerate(row["core_checklist"], start=1))
@@ -234,6 +243,9 @@ def score(run_dir):
         raise ValueError("private answer-key hash changed")
     keys = {item["evaluation_case_id"]: item for item in read_json(key_path)}
     cases = {item["evaluation_case_id"]: item for item in read_json(ROOT / "selection" / "inputs.json")}
+    materialized_cases = {
+        item["evaluation_case_id"]: item for item in read_json(run_dir / "canonical_seal" / "materialized_inputs.json")
+    }
     schemas = {module: read_json(ROOT / "schemas" / (module + ".json")) for module in MODULES}
     rows = []
     decisions = []
@@ -246,6 +258,7 @@ def score(run_dir):
             "module": case["module"], "category": case["category"], "title": case["title"],
             "automatic_checks": checks, "automatic_checks_pass": all(checks.values()),
             "expected": key["expected"], "core_checklist": key["core_checklist"],
+            "case_input": materialized_cases[case_id]["input"],
             "critical_reject": key["critical_reject"],
             "raw_model_output": record.get("raw_model_output"),
             "final_api_output": record.get("final_api_output"),

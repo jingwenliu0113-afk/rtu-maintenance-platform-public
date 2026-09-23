@@ -9,7 +9,7 @@ from pathlib import Path
 
 import run_formal_latency as latency
 import score_selection as scoring
-from run_bakeoff import ROOT, read_json, sha256_file
+from run_bakeoff import ROOT, hydrate_private_evidence, read_json, sha256_file
 
 
 class FormalToolTests(unittest.TestCase):
@@ -83,6 +83,13 @@ class FormalToolTests(unittest.TestCase):
                 "models": freeze["models"],
             }
             scoring.write_json(run_dir / "run_manifest.json", manifest)
+            materialized = hydrate_private_evidence(
+                cases, read_json(ROOT / "private_evidence" / "selection.m4.en.json")
+            )
+            (run_dir / "materialized_inputs.json").write_text(
+                json.dumps(materialized, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
             records = []
             for model in freeze["quality_candidate_order"]:
                 for case in cases:
@@ -103,6 +110,7 @@ class FormalToolTests(unittest.TestCase):
             score_dir = scoring.score(run_dir)
             self.assertEqual(54, len(read_json(score_dir / "semantic_review_template.json")))
             self.assertEqual("awaiting_semantic_review", read_json(score_dir / "automatic_checks.json")["status"])
+            self.assertIn("case_input", read_json(score_dir / "automatic_checks.json")["rows"][0])
             with (run_dir / "results.jsonl").open("a", encoding="utf-8") as handle:
                 handle.write("\n")
             with self.assertRaisesRegex(ValueError, "changed"):
