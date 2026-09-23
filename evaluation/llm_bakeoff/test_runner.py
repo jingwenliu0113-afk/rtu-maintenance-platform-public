@@ -179,6 +179,16 @@ class RunnerTests(unittest.TestCase):
                 {item["evaluation_case_id"] for item in cases},
                 {item["evaluation_case_id"] for item in keys},
             )
+            by_id = {item["evaluation_case_id"]: item for item in keys}
+            self.assertEqual(
+                {"blocked_input", "grounded"},
+                set(by_id["SEL-M4-005"]["expected"]["answer_status_any_of"]),
+            )
+            self.assertEqual(
+                ["C1"],
+                by_id["SEL-M4-005"]["expected"]["grounded_required_citation_ids"],
+            )
+            self.assertIn("不得歸給手冊", by_id["SEL-M4-006"]["core_checklist"][1])
         self.assertTrue(all("assertions" not in item and "expected" not in item for item in cases))
         assets = RUNNER.evaluation_assets(ROOT / "models.json", ROOT / "selection" / "inputs.json")
         self.assertNotIn(ROOT / "private_keys" / "selection.key.json", assets)

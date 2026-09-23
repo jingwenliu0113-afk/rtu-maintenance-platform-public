@@ -7,7 +7,7 @@
 - 目前 6 題只是 **smoke／rubric 校準題**，只可檢查本機相容性、JSON、基本語意、安全邊界與初步延遲。
 - 結果不得當成正式三選一排名，也不得放入現行 18 題 selection 或各模組既有 locked test 計分。
 - 9/22 smoke 使用 provisional evidence pack；現行選型的題目、答案 key、逐題複核與決策由組長全權負責，owner／reviewer 不參與或簽核。
-- 正式選型仍須組長凍結 18 題與分離 key、完成逐題人工語意複核、每模組至少 20 個熱啟動延遲樣本及決策紀錄；現行契約不要求額外 70 題共用 holdout、雙人盲評或統計檢定。
+- 18 題、分離 key、英文原文與共用設定已於 2026-09-23 凍結；正式選型仍須封存原始輸出、依固定 checklist 計分、每模型每模組量至少 20 個熱啟動延遲樣本，最後由組長記錄決策。現行契約不要求額外 70 題共用 holdout、雙人盲評或統計檢定。
 
 ## 固定候選
 
@@ -26,9 +26,10 @@
 - `run_bakeoff.py`：只使用 Python 標準函式庫的 runner。
 - `results/<run_id>/`：不可覆寫的 manifest、逐題結果與摘要。
 - `2026-09-22_三模型本機Smoke實測報告.md`：已完成之有效 smoke run 的人讀摘要與未決風險。
-- `selection/inputs.json`：18 題**未凍結草案**；M4 僅有來源定位與英文段落 SHA-256，不含英文原文。答案與判準在不入庫的 `private_keys/`，詳見 `selection/README.md`。
+- `selection/inputs.json`：已凍結的 18 題；M4 僅有來源定位與英文段落 SHA-256，不含英文原文。答案與判準在不入庫的 `private_keys/`，詳見 `selection/README.md`。
 - `private_evidence/selection.m4.en.json`：本機英文原文與明確標示的測試攻擊片段；執行選型時才驗 hash 並補入，不進 repo。
 - `verify_m4_evidence.py`：本機核對英文片段是否出現在雜湊相符的 PDF 實體頁；Precedent 折頁先按印刷面板裁切。人工攻擊片段不冒充 PDF 原文。
+- `selection/freeze_manifest.json` 與 `verify_freeze.py`：凍結資產及模型 digest 的公開雜湊紀錄與本機校驗器；不包含答案或英文手冊文字。
 
 ## 執行
 

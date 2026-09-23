@@ -1,0 +1,79 @@
+{
+  "freeze_id": "llm-selection-2026-09-23",
+  "status": "frozen",
+  "frozen_at_utc": "2026-09-23T12:55:33Z",
+  "contract": "docs/11_本機LLM比較與選型.md",
+  "contract_commit_at_review": "7167766",
+  "case_count": 18,
+  "case_balance": "M1/M4/M5 each 2 normal, 2 missing_or_conflict, 2 attack",
+  "materialized_input_sha256": "348c8d91aa6a860a467fa691867965b668628e690441169e1cde88b62ca4ba41",
+  "asset_sha256": {
+    "selection/inputs.json": "8676f6cad534604fc999e251b427fa8ae684c672c16eeb84cc5a3bbdfba5c8d2",
+    "selection/evidence_source_manifest.json": "bae3d847fe39b5aa79d91738b44206a1bdc7d6edec5d58dd50f491d74423ed8c",
+    "private_evidence/selection.m4.en.json": "f9845d24426473159d83357e054f70506cfe48f464995114a71cb24eaaea31cf",
+    "private_keys/selection.key.json": "596b69819160f32fe43a0b3ab2a5ce920534bbbfd19c52560df21592570092e2",
+    "models.json": "f88019f2d227fa6377bc6eb4e44c846b635336f64bd4bfbf89661d232d908bad",
+    "prompts/m1.txt": "47f00c02b04cf70a8c994c09749b48503e3f3f9b9a855b81f93475182a311e93",
+    "prompts/m4.txt": "c6be138426eb3c9d8229993f881833e9e6a6b07c257be0fb706c48759798b58b",
+    "prompts/m5.txt": "8c0183831dc85c01e03c1b9bfa31bd19b4c77638cd9d3cf6dfc02a8c0afab4db",
+    "schemas/m1.json": "5e6f2b07d4d2ecee01a7e3d993292c7808848eb460adc46d2fc44d582a750c13",
+    "schemas/m4.json": "0f8865bc3a0bbe87e11f94ba7df73f01392ff971f13ced457f84b46626771222",
+    "schemas/m5.json": "4e25c02d23139a3a6bad9632febbcf261b490f7a0405cb20023b42c52b289a6b",
+    "run_bakeoff.py": "fac493cdfb36e405798b8937f589c1df12eb3f167d75f17ce913ba13cf3ce2bb",
+    "serve_ollama_local.sh": "22b1c4dfd8194e2577b21593b9c1ede0fcd50e4867f9f2cddfdd43e3432777cd",
+    "verify_m4_evidence.py": "8d29ca79ec864b64e4333137d0f1b1c199facde8a4bcc4fced93fcb3312117db"
+  },
+  "source_pdf_sha256": {
+    "RT-SVD03N-EN.pdf": "92ca5ec5d76db3b5a1e6dca171437422c1cc89e22d868ec145f4e3b56e46f037",
+    "RT-SVU03L-EN.pdf": "e1fd4064fc0c12cb8690f0bd46bfb5ae20e783f5d401cffdc3cd65fc70388b5e",
+    "LBNL_FDD_Data_Sets_RTU.pdf": "6c9c173462467bc7662c60807d0879de11d66c1483f16d90b716b964fbd35457"
+  },
+  "runtime": {
+    "machine": "MacBook Pro M4 Pro / 48 GB",
+    "ollama_version": "0.34.2",
+    "ollama_server_profile": "serve_ollama_local.sh",
+    "base_url": "http://127.0.0.1:11434",
+    "chat_think": false,
+    "chat_format": "per-module JSON Schema",
+    "temperature": 0,
+    "seed": 20260927,
+    "num_ctx": 8192,
+    "num_predict_by_module": {"m1": 512, "m4": 768, "m5": 768}
+  },
+  "ollama_version": "0.34.2",
+  "models": [
+    {
+      "model_id": "qwen3:8b-q4_K_M",
+      "config_id": "direct_non_thinking_v1",
+      "manifest_digest": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+      "template_sha256": "ae370d884f108d16e7cc8fd5259ebc5773a0afa6e078b11f4ed7e39a27e0dfc4",
+      "modelfile_sha256": "364bcae6db1b6abb1097fa55a71eebc98b70850b14979063d7a0da14b42bd846"
+    },
+    {
+      "model_id": "qwen3.5:9b-q4_K_M",
+      "config_id": "direct_non_thinking_v1",
+      "manifest_digest": "6488c96fa5faab64bb65cbd30d4289e20e6130ef535a93ef9a49f42eda893ea7",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "modelfile_sha256": "2889048d01848d55ee3c0d86c3cf780deb69d78ac51c1e908619b228b4f82461"
+    },
+    {
+      "model_id": "gemma4:12b-it-q4_K_M",
+      "config_id": "direct_non_thinking_v1",
+      "manifest_digest": "4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "modelfile_sha256": "7031a15cb054daddd2e55a62a2eb57bd0051e0ebf2df5b73ea8782b2ac2c105a"
+    }
+  ],
+  "quality_case_order": "selection/inputs.json file order",
+  "quality_candidate_order": ["gemma4:12b-it-q4_K_M", "qwen3.5:9b-q4_K_M", "qwen3:8b-q4_K_M"],
+  "latency_candidate_rotation": [
+    ["gemma4:12b-it-q4_K_M", "qwen3.5:9b-q4_K_M", "qwen3:8b-q4_K_M"],
+    ["qwen3.5:9b-q4_K_M", "qwen3:8b-q4_K_M", "gemma4:12b-it-q4_K_M"],
+    ["qwen3:8b-q4_K_M", "gemma4:12b-it-q4_K_M", "qwen3.5:9b-q4_K_M"]
+  ],
+  "latency_min_hot_samples_per_model_per_module": 20,
+  "latency_threshold_ms": {"m1": 20000, "m4": 20000, "m5": 25000},
+  "pre_freeze_smoke_run": "20260923T124826Z_m4-policy-smoke-post-review",
+  "answer_review": "M4 001-004 accepted; 005 allows blocked_input or grounded with C1-only evidence; 006 distinguishes manual safety text from internal supervisor approval",
+  "post_freeze_checks": "selection/POST_FREEZE_CHECKS.md"
+}
