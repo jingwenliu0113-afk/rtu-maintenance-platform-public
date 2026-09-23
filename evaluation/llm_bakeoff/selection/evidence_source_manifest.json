@@ -1,0 +1,22 @@
+{
+  "documents": [
+    {
+      "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+      "manual_id": "RT-SVD03N-EN",
+      "url": "https://support.trane.com/hc/en-us/article_attachments/28249817280525",
+      "sha256": "92ca5ec5d76db3b5a1e6dca171437422c1cc89e22d868ec145f4e3b56e46f037"
+    },
+    {
+      "document_id": "TRANE-PRECEDENT-OWNER-RT-SVU03L-EN",
+      "manual_id": "RT-SVU03L-EN",
+      "url": "https://www.trane.com/content/dam/Trane/Commercial/global/products-systems/equipment/unitary/rooftop-systems/precedent-3-to-5-tons-eflex/RT-SVU03L-EN_01132017.pdf",
+      "sha256": "e1fd4064fc0c12cb8690f0bd46bfb5ae20e783f5d401cffdc3cd65fc70388b5e"
+    },
+    {
+      "document_id": "LBNL-RTU-DATASET-GUIDE-2022",
+      "manual_id": "DOI-10.25984-1881324",
+      "url": "https://fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.pdf",
+      "sha256": "6c9c173462467bc7662c60807d0879de11d66c1483f16d90b716b964fbd35457"
+    }
+  ]
+}

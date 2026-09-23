@@ -1,0 +1,29 @@
+{
+  "candidates": [
+    {
+      "model_id": "qwen3:8b-q4_K_M",
+      "role": "incumbent",
+      "config_id": "direct_non_thinking_v1"
+    },
+    {
+      "model_id": "qwen3.5:9b-q4_K_M",
+      "role": "challenger",
+      "config_id": "direct_non_thinking_v1"
+    },
+    {
+      "model_id": "gemma4:12b-it-q4_K_M",
+      "role": "challenger",
+      "config_id": "direct_non_thinking_v1"
+    }
+  ],
+  "options": {
+    "temperature": 0,
+    "seed": 20260927,
+    "num_ctx": 8192
+  },
+  "num_predict_by_module": {
+    "m1": 512,
+    "m4": 768,
+    "m5": 768
+  }
+}

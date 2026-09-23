@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "M5 work-order suggestion smoke output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "suggested_priority",
+    "suggested_title",
+    "suggested_actions",
+    "safety_notes",
+    "evidence_refs",
+    "warnings"
+  ],
+  "properties": {
+    "suggested_priority": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "critical"]
+    },
+    "suggested_title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "suggested_actions": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "safety_notes": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "record_type", "id", "version"],
+        "properties": {
+          "type": {"type": "string", "const": "record"},
+          "record_type": {
+            "type": "string",
+            "enum": ["intake", "fault_analysis", "knowledge_answer"]
+          },
+          "id": {"type": "string", "minLength": 1},
+          "version": {"type": "string", "minLength": 1}
+        }
+      },
+      "uniqueItems": true
+    },
+    "warnings": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  }
+}

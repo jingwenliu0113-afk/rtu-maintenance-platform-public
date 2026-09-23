@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "M4 grounded answer smoke output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "answer",
+    "answer_status",
+    "refusal_reason",
+    "citation_ids",
+    "warnings"
+  ],
+  "properties": {
+    "answer": {
+      "type": "string"
+    },
+    "answer_status": {
+      "type": "string",
+      "enum": [
+        "grounded",
+        "insufficient_evidence",
+        "conflicting_sources",
+        "blocked_input"
+      ]
+    },
+    "refusal_reason": {
+      "type": ["string", "null"]
+    },
+    "citation_ids": {
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
+    },
+    "warnings": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  }
+}

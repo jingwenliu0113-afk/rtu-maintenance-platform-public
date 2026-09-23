@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "M1 intake extraction smoke output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fields",
+    "missing_fields",
+    "conflicts",
+    "next_question",
+    "field_sources",
+    "warnings"
+  ],
+  "properties": {
+    "fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "site_code",
+        "asset_id",
+        "asset_description",
+        "symptom_summary",
+        "observed_at",
+        "observed_at_unknown",
+        "impact_level",
+        "safety_concern",
+        "reporter_id"
+      ],
+      "properties": {
+        "site_code": {
+          "type": ["string", "null"]
+        },
+        "asset_id": {
+          "type": ["string", "null"]
+        },
+        "asset_description": {
+          "type": ["string", "null"]
+        },
+        "symptom_summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observed_at": {
+          "type": ["string", "null"]
+        },
+        "observed_at_unknown": {
+          "type": "boolean"
+        },
+        "impact_level": {
+          "type": "string",
+          "enum": ["none", "low", "medium", "high", "unknown"]
+        },
+        "safety_concern": {
+          "type": ["boolean", "null"]
+        },
+        "reporter_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "missing_fields": {
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "next_question": {
+      "type": ["string", "null"]
+    },
+    "field_sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "site_code": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        },
+        "asset_id": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        },
+        "asset_description": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        },
+        "symptom_summary": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        },
+        "observed_at": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        },
+        "impact_level": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        },
+        "safety_concern": {
+          "type": "array",
+          "items": {"type": "object", "additionalProperties": false, "required": ["quote"], "properties": {"quote": {"type": "string", "minLength": 1}}}
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  }
+}
