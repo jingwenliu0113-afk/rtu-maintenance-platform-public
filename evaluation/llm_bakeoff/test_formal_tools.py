@@ -62,8 +62,11 @@ class FormalToolTests(unittest.TestCase):
         self.assertFalse(scoring.check_record(record, case, key, schema)["citation_ids_exist"])
 
     def test_seal_precedes_key_and_detects_modified_raw_output(self):
+        if not (ROOT / "private_evidence" / "selection.m4.en.json").exists():
+            self.skipTest("needs local-only private_evidence/ (gitignored)")
         freeze = read_json(ROOT / "selection" / "freeze_manifest.json")
         cases = read_json(ROOT / "selection" / "inputs.json")
+        (ROOT / "results").mkdir(exist_ok=True)  # results/ is gitignored, so a fresh clone lacks it
         with tempfile.TemporaryDirectory(dir=ROOT / "results", prefix="formal-tool-test-") as directory:
             run_dir = Path(directory)
             snapshot = run_dir / "asset_snapshot"
