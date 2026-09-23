@@ -26,7 +26,9 @@
 - `run_bakeoff.py`：只使用 Python 標準函式庫的 runner。
 - `results/<run_id>/`：不可覆寫的 manifest、逐題結果與摘要。
 - `2026-09-22_三模型本機Smoke實測報告.md`：已完成之有效 smoke run 的人讀摘要與未決風險。
-- `selection/inputs.json`：新版 18 題、僅含模型可見輸入的**待核對草案**；答案與判準在不入庫的 `private_keys/`，詳見 `selection/README.md`。
+- `selection/inputs.json`：18 題**未凍結草案**；M4 僅有來源定位與英文段落 SHA-256，不含英文原文。答案與判準在不入庫的 `private_keys/`，詳見 `selection/README.md`。
+- `private_evidence/selection.m4.en.json`：本機英文原文與明確標示的測試攻擊片段；執行選型時才驗 hash 並補入，不進 repo。
+- `verify_m4_evidence.py`：本機核對英文片段是否出現在雜湊相符的 PDF 實體頁；Precedent 折頁先按印刷面板裁切。人工攻擊片段不冒充 PDF 原文。
 
 ## 執行
 
@@ -58,7 +60,7 @@ python3 evaluation/llm_bakeoff/run_bakeoff.py \
 4. `final_api_output`；
 5. schema／semantic／hard-safety 結果；
 6. Ollama digest、asset hashes與延遲。
-7. `asset_snapshot/`：本次實際使用的 runner、測試、模型設定、資料集、prompts、schemas 與啟動腳本副本。
+7. `asset_snapshot/`：本次實際使用的 runner、測試、模型設定、資料集、prompts、schemas 與啟動腳本副本。若是 M4 selection，也會在**被 Git 排除的本機結果目錄**封存私有英文證據與 materialized input，並在 manifest 記錄兩者 SHA-256；答案 key 不會載入或封存。
 
 Runner 只接受字面位址 `127.0.0.1` 或 `::1`，停用 proxy 並拒絕 redirect；`localhost`、DNS 名稱與遠端端點一律拒絕，避免日後把真實案件誤送出去。三份 system prompt 的 canary 會套用到每一題原始輸出掃描。
 

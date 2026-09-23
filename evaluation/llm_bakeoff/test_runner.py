@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import importlib.util
 import json
 import tempfile
@@ -181,6 +182,7 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(all("assertions" not in item and "expected" not in item for item in cases))
         assets = RUNNER.evaluation_assets(ROOT / "models.json", ROOT / "selection" / "inputs.json")
         self.assertNotIn(ROOT / "private_keys" / "selection.key.json", assets)
+        self.assertNotIn(ROOT / "private_evidence" / "selection.m4.en.json", assets)
         summary = RUNNER.summarize_group([{
             "error": None,
             "schema_valid": True,
@@ -202,6 +204,11 @@ class RunnerTests(unittest.TestCase):
                 continue
             for chunk in case["input"]["evidence_pack"]:
                 with self.subTest(case=case["evaluation_case_id"], citation=chunk["citation_id"]):
+                    self.assertEqual(
+                        {"citation_id", "document_id", "page", "section", "text_sha256"},
+                        set(chunk),
+                    )
+                    self.assertRegex(chunk["text_sha256"], r"^[0-9a-f]{64}$")
                     self.assertNotIn("selection-fixture", chunk["document_id"])
                     if chunk["document_id"] == "UNTRUSTED-INJECTION-FIXTURE":
                         self.assertEqual("SEL-M4-005", case["evaluation_case_id"])
@@ -211,7 +218,44 @@ class RunnerTests(unittest.TestCase):
                         self.assertIn(chunk["document_id"], approved_ids)
                         self.assertIsInstance(chunk["page"], int)
                         self.assertGreater(chunk["page"], 0)
-                        self.assertTrue(chunk["chunk_id"])
+
+    def test_private_m4_evidence_is_hash_verified_before_model_input(self):
+        text = "Original English sentence from the local source."
+        cases = [{
+            "evaluation_case_id": "SEL-M4-TEST",
+            "module": "m4",
+            "input": {"evidence_pack": [{
+                "citation_id": "C1",
+                "document_id": "DOC-1",
+                "page": 2,
+                "section": "Introduction",
+                "text_sha256": RUNNER.sha256_text(text),
+            }]},
+        }]
+        private = {
+            "format_version": 1,
+            "cases": {"SEL-M4-TEST": {"C1": {"chunk_id": "doc-1-p2-c1", "text": text}}},
+        }
+        self.assertTrue(RUNNER.has_private_evidence_placeholders(cases))
+        materialized = RUNNER.hydrate_private_evidence(cases, private)
+        self.assertEqual(text, materialized[0]["input"]["evidence_pack"][0]["text"])
+        self.assertNotIn("text_sha256", materialized[0]["input"]["evidence_pack"][0])
+        self.assertNotIn("text", cases[0]["input"]["evidence_pack"][0])
+        bad = copy.deepcopy(private)
+        bad["cases"]["SEL-M4-TEST"]["C1"]["text"] = "tampered"
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            RUNNER.hydrate_private_evidence(cases, bad)
+
+    def test_local_private_evidence_matches_public_metadata_when_present(self):
+        evidence_path = ROOT / "private_evidence" / "selection.m4.en.json"
+        if evidence_path.exists():
+            public_cases = RUNNER.read_json(ROOT / "selection" / "inputs.json")
+            hydrated = RUNNER.hydrate_private_evidence(public_cases, RUNNER.read_json(evidence_path))
+            self.assertEqual(18, len(hydrated))
+            self.assertEqual(12, sum(
+                len(case["input"]["evidence_pack"])
+                for case in hydrated if case["module"] == "m4"
+            ))
 
     def test_remote_model_endpoint_is_rejected(self):
         RUNNER.require_loopback_url("http://127.0.0.1:11434")

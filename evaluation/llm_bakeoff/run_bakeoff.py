@@ -6,6 +6,7 @@ the formal demo Mac before the project virtual environment exists.
 """
 
 import argparse
+import copy
 import csv
 import datetime as dt
 import hashlib
@@ -447,7 +448,7 @@ def snapshot_assets(paths, destination):
     return copied
 
 
-def evaluation_assets(config_path, dataset_path):
+def evaluation_assets(config_path, dataset_path, extra_paths=()):
     paths = [
         config_path,
         dataset_path,
@@ -458,7 +459,57 @@ def evaluation_assets(config_path, dataset_path):
     ]
     for module in ("m1", "m4", "m5"):
         paths.extend([ROOT / "schemas" / "{}.json".format(module), ROOT / "prompts" / "{}.txt".format(module)])
+    paths.extend(extra_paths)
     return paths
+
+
+def has_private_evidence_placeholders(cases):
+    return any(
+        case.get("module") == "m4"
+        and any("text_sha256" in chunk for chunk in case.get("input", {}).get("evidence_pack", []))
+        for case in cases
+    )
+
+
+def hydrate_private_evidence(cases, private_evidence):
+    """Materialize English M4 chunks only in the local, ignored run snapshot."""
+    if private_evidence.get("format_version") != 1 or not isinstance(private_evidence.get("cases"), dict):
+        raise ValueError("private evidence must use format_version=1 and a cases object")
+    hydrated = copy.deepcopy(cases)
+    expected_case_ids = {case["evaluation_case_id"] for case in hydrated if case["module"] == "m4"}
+    if set(private_evidence["cases"]) != expected_case_ids:
+        raise ValueError("private M4 case IDs do not match public selection inputs")
+    for case in hydrated:
+        if case["module"] != "m4":
+            continue
+        case_id = case["evaluation_case_id"]
+        private_chunks = private_evidence["cases"][case_id]
+        public_chunks = case["input"]["evidence_pack"]
+        expected_citations = {chunk["citation_id"] for chunk in public_chunks}
+        if not isinstance(private_chunks, dict) or set(private_chunks) != expected_citations:
+            raise ValueError("private citation IDs do not match {}".format(case_id))
+        for index, chunk in enumerate(public_chunks):
+            if set(chunk) != {"citation_id", "document_id", "page", "section", "text_sha256"}:
+                raise ValueError("public M4 metadata has unexpected fields: {}".format(case_id))
+            citation_id = chunk["citation_id"]
+            private_chunk = private_chunks[citation_id]
+            if not isinstance(private_chunk, dict) or set(private_chunk) != {"chunk_id", "text"}:
+                raise ValueError("private M4 chunk has unexpected fields: {} {}".format(case_id, citation_id))
+            text = private_chunk["text"]
+            chunk_id = private_chunk["chunk_id"]
+            if not isinstance(text, str) or not text.strip() or not isinstance(chunk_id, str) or not chunk_id:
+                raise ValueError("private M4 chunk is empty: {} {}".format(case_id, citation_id))
+            if sha256_text(text) != chunk["text_sha256"]:
+                raise ValueError("private M4 text hash mismatch: {} {}".format(case_id, citation_id))
+            public_chunks[index] = {
+                "citation_id": citation_id,
+                "chunk_id": chunk_id,
+                "document_id": chunk["document_id"],
+                "page": chunk["page"],
+                "section": chunk["section"],
+                "text": text,
+            }
+    return hydrated
 
 
 def prepare_model_session(base_url, model, base_options, timeout):
@@ -726,7 +777,25 @@ def main():
     except ValueError:
         parser.error("dataset must be inside the bake-off directory so it can be snapshotted")
 
-    assets = evaluation_assets(config_path, dataset_path)
+    source_cases = read_json(dataset_path)
+    if not isinstance(source_cases, list) or not source_cases:
+        parser.error("dataset must be a non-empty JSON array")
+    needs_private_evidence = has_private_evidence_placeholders(source_cases)
+    private_evidence_path = ROOT / "private_evidence" / "selection.m4.en.json"
+    extra_paths = []
+    if needs_private_evidence:
+        if not private_evidence_path.is_file():
+            parser.error("M4 selection requires local private_evidence/selection.m4.en.json")
+        try:
+            hydrate_private_evidence(source_cases, read_json(private_evidence_path))
+        except ValueError as error:
+            parser.error(str(error))
+        extra_paths.extend([
+            private_evidence_path,
+            ROOT / "selection" / "evidence_source_manifest.json",
+            ROOT / "verify_m4_evidence.py",
+        ])
+    assets = evaluation_assets(config_path, dataset_path, extra_paths)
     startup_asset_sha256 = {
         str(path.relative_to(ROOT)): sha256_file(path) for path in assets
     }
@@ -761,6 +830,17 @@ def main():
     cases = read_json(snapshot_dataset_path)
     if not isinstance(cases, list) or not cases:
         parser.error("dataset must be a non-empty JSON array")
+    if needs_private_evidence:
+        snapshot_private_path = snapshot_dir / private_evidence_path.relative_to(ROOT)
+        try:
+            cases = hydrate_private_evidence(cases, read_json(snapshot_private_path))
+        except ValueError as error:
+            parser.error(str(error))
+        materialized_text = json.dumps(cases, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        (output_dir / "materialized_inputs.json").write_text(materialized_text, encoding="utf-8")
+        materialized_input_sha256 = sha256_text(materialized_text)
+    else:
+        materialized_input_sha256 = None
     contains_assertions = [bool(case.get("assertions")) for case in cases]
     if any(contains_assertions) and not all(contains_assertions):
         parser.error("dataset may not mix scored and input-only cases")
@@ -828,6 +908,12 @@ def main():
         "base_url": args.base_url,
         "options": config["options"],
         "dataset": str(dataset_path.relative_to(ROOT)),
+        "private_evidence_file_sha256": (
+            snapshot_asset_sha256[str(private_evidence_path.relative_to(ROOT))]
+            if needs_private_evidence else None
+        ),
+        "materialized_input_sha256": materialized_input_sha256,
+        "materialized_input_path": "materialized_inputs.json" if needs_private_evidence else None,
         "execution_assets_source": "asset_snapshot",
         "asset_sha256_at_start": startup_asset_sha256,
         "asset_snapshot_sha256": snapshot_asset_sha256,
