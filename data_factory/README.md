@@ -77,7 +77,11 @@ python -m data_factory.generators.generate_m1 \
   --ollama-model qwen3.5:9b-q4_K_M
 ```
 
-模型產出仍是 `manual_review.status=pending`。目前驗證器仍要求 holdout 經人實質重寫，不可原封不動放行；M1 鎖定測試要由誰、用什麼方式產生，待組長決定（見 `docs/01`）。
+模型產出仍是 `manual_review.status=pending`。**每一筆（含 25 筆鎖定測試）都要 owner 逐筆核對**，確認無誤才把 `status` 改成 `approved`、`reviewer` 填自己的名字。
+
+鎖定測試的產生方式（2026-09-24 組長決定）：**AI 草稿經 owner 核對即鎖定**，由組長保管並執行正式評分，不要求人工從頭重寫。若有人手寫或大幅改寫某一筆，把它的 `provenance` 改成 `reviewer_authored` 或 `reviewer_substantially_rewritten`，驗證器兩種都接受。
+
+⚠️ 報告必須寫明：鎖定測試與開發資料出自同一套產生器，規則與模型在鎖定測試上的分數**可能偏樂觀**，不能當成真實報修情境的準確率。
 
 ## M3 公開資料
 

@@ -10,6 +10,9 @@
     pytest -v
 """
 
+import warnings
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -183,3 +186,86 @@ def test_mock_fault_analysis_returns_valid_envelope():
     assert envelope.confidence is None or 0.0 <= envelope.confidence <= 1.0, (
         "confidence 必須介於 0 到 1 之間，不適用時請填 None"
     )
+
+
+# --------------------------------------------------------------------------
+# 4. 必備端點：契約列出的端點都要存在（9/27 前只提醒，9/28 起會擋）
+# --------------------------------------------------------------------------
+
+# docs/06_共同整合契約.md 第 5.1 節「跨模組最小端點」。
+# 路徑參數名稱（{case_id} 等）也是契約的一部分，要一字不差。
+REQUIRED_ENDPOINTS = {
+    "M1 報修受理": [
+        ("POST", "/api/v1/cases"),
+        ("POST", "/api/v1/cases/{case_id}/intake/messages"),
+        ("POST", "/api/v1/cases/{case_id}/intake/submit"),
+    ],
+    "M2 影像 OCR": [
+        ("POST", "/api/v1/cases/{case_id}/evidence/images"),
+        ("POST", "/api/v1/evidence/{evidence_id}/ocr"),
+        ("PATCH", "/api/v1/evidence/{evidence_id}/review"),
+    ],
+    "M3 故障分析": [
+        ("POST", "/api/v1/cases/{case_id}/fault-analyses"),
+    ],
+    "M4 維修知識": [
+        ("POST", "/api/v1/cases/{case_id}/knowledge-queries"),
+    ],
+    "M5 工單": [
+        ("POST", "/api/v1/cases/{case_id}/decision-suggestions"),
+        ("POST", "/api/v1/cases/{case_id}/work-order-drafts"),
+        ("PATCH", "/api/v1/work-orders/{work_order_id}/draft"),
+        ("POST", "/api/v1/work-orders/{work_order_id}/actions"),
+    ],
+    "共用（組長）": [
+        ("GET", "/api/v1/cases/{case_id}"),
+        ("GET", "/api/v1/health"),
+    ],
+}
+
+# G1（docs/08）截止 9/27：之前只提醒，台灣時間 9/28 00:00 起缺漏就算失敗。
+TAIPEI = timezone(timedelta(hours=8))
+REQUIRED_ENDPOINTS_STRICT_FROM = datetime(2026, 9, 28, tzinfo=TAIPEI)
+
+
+def missing_required_endpoints() -> dict[str, list[str]]:
+    """各模組還沒建立的必備端點；全部都在就回傳空字典。"""
+    existing = {(method, route.path) for route in api_routes() for method in (route.methods or set())}
+    missing = {}
+    for owner, endpoints in REQUIRED_ENDPOINTS.items():
+        gaps = [f"{method} {path}" for method, path in endpoints if (method, path) not in existing]
+        if gaps:
+            missing[owner] = gaps
+    return missing
+
+
+def format_missing(missing: dict[str, list[str]]) -> str:
+    total = sum(len(gaps) for gaps in missing.values())
+    lines = [f"【G1 必備端點】還缺 {total} 條（docs/06 第 5.1 節）："]
+    for owner, gaps in missing.items():
+        lines.append(f"  {owner}：")
+        lines.extend(f"    - {gap}" for gap in gaps)
+    return "\n".join(lines)
+
+
+def test_required_endpoints_exist():
+    """契約列出的端點都要存在。G1 截止前只提醒、不擋；9/28 起缺漏就失敗。"""
+    missing = missing_required_endpoints()
+    if not missing:
+        return
+
+    message = format_missing(missing)
+    if datetime.now(TAIPEI) < REQUIRED_ENDPOINTS_STRICT_FROM:
+        warnings.warn(message + "\n9/28 起這項會變成失敗。先做只回假資料的版本即可。", UserWarning)
+    else:
+        pytest.fail(message)
+
+
+def print_github_annotation() -> None:
+    """給 GitHub Actions 用：有缺漏時印出黃色提醒，顯示在執行頁面上方，不用翻 log。"""
+    missing = missing_required_endpoints()
+    if not missing:
+        return
+    total = sum(len(gaps) for gaps in missing.values())
+    body = format_missing(missing).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::warning title=G1 必備端點還缺 {total} 條::{body}")

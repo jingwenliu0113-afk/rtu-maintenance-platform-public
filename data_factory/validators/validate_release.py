@@ -15,6 +15,14 @@ from data_factory.common import (
     write_json,
 )
 
+# M1 每筆資料的來源標記。2026-09-24 組長決定：鎖定測試（holdout）可以是
+# AI 草稿經 owner 逐筆核對，不強制人工重寫；若有人手寫或大幅改寫，改標後兩者。
+M1_ALLOWED_PROVENANCE = {
+    "ai_draft_requires_full_review",
+    "reviewer_authored",
+    "reviewer_substantially_rewritten",
+}
+
 
 def _load_jsonl(
     path: Path,
@@ -81,12 +89,10 @@ def _validate_m1(
                 errors.append(f"M1: {row.get('evaluation_case_id')} has no generated/reviewed conversation")
             if review.get("status") != "approved" or not review.get("reviewer"):
                 errors.append(f"M1: {row.get('evaluation_case_id')} lacks reviewer approval")
-            if row.get("split") == "holdout" and review.get("provenance") not in {
-                "reviewer_authored",
-                "reviewer_substantially_rewritten",
-            }:
+            if review.get("provenance") not in M1_ALLOWED_PROVENANCE:
                 errors.append(
-                    f"M1: {row.get('evaluation_case_id')} holdout provenance must be reviewer-authored or rewritten"
+                    f"M1: {row.get('evaluation_case_id')} has unrecognised provenance "
+                    f"{review.get('provenance')!r}"
                 )
     if not ready_mode and approved < len(rows):
         warnings.append(f"M1: {len(rows) - approved} rows still require human approval")

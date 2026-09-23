@@ -8,12 +8,13 @@ from pathlib import Path
 import pytest
 
 from data_factory.build_all import build_release
-from data_factory.common import DATA_FACTORY_ROOT, load_dataset_plan, read_json
+from data_factory.common import DATA_FACTORY_ROOT, load_dataset_plan, read_json, read_jsonl, write_jsonl
 from data_factory.generators.generate_m1 import build_m1_drafts
 from data_factory.generators.generate_m2 import generate_m2_dataset
 from data_factory.generators.generate_m5 import build_m5_scenarios
 from data_factory.pipelines.ingest_m4 import build_question_plan
 from data_factory.pipelines.prepare_m3 import extract_matching_cases, inspect_archive
+from data_factory.validators.validate_release import _validate_m1
 
 
 def test_dataset_plan_totals_are_internally_consistent() -> None:
@@ -37,11 +38,38 @@ def test_m1_builds_80_unique_cases_with_frozen_splits() -> None:
         "holdout": 25,
     }
     assert all(row["manual_review"]["status"] == "pending" for row in rows)
-    assert all(
-        row["manual_review"]["provenance"] == "reviewer_authored_or_rewritten_required"
-        for row in rows
-        if row["split"] == "holdout"
-    )
+    # 鎖定測試跟其他資料一樣從 AI 草稿開始，靠 owner 逐筆核對（2026-09-24 組長決定）
+    assert all(row["manual_review"]["provenance"] == "ai_draft_requires_full_review" for row in rows)
+
+
+def _approved_m1_release(tmp_path: Path) -> Path:
+    """模擬 owner 已逐筆核對完的 M1：對話由 AI 產生，每筆都經 owner 核可。"""
+    rows = build_m1_drafts()
+    for row in rows:
+        row["generation"]["conversation"] = [{"role": "user", "content": "三樓 RTU-01 送風不冷"}]
+        row["manual_review"].update(status="approved", reviewer="owner-test")
+    release_dir = tmp_path / "release"
+    write_jsonl(release_dir / "m1" / "cases.jsonl", rows)
+    return release_dir
+
+
+def test_m1_ready_mode_accepts_owner_verified_ai_holdout(tmp_path: Path) -> None:
+    """鎖定測試是 AI 草稿、經 owner 核對，正式放行檢查要能通過。"""
+    errors: list[str] = []
+    _validate_m1(_approved_m1_release(tmp_path), load_dataset_plan(), True, errors, [])
+    assert errors == []
+
+
+def test_m1_ready_mode_rejects_unrecognised_provenance(tmp_path: Path) -> None:
+    """來源標記不在允許清單內（例如被亂填）時，正式放行檢查要擋下。"""
+    path = _approved_m1_release(tmp_path) / "m1" / "cases.jsonl"
+    rows = read_jsonl(path)
+    next(row for row in rows if row["split"] == "holdout")["manual_review"]["provenance"] = "copied_from_web"
+    write_jsonl(path, rows)
+
+    errors: list[str] = []
+    _validate_m1(path.parent.parent, load_dataset_plan(), True, errors, [])
+    assert any("unrecognised provenance 'copied_from_web'" in error for error in errors)
 
 
 def test_m2_generates_independent_core_images_and_capture_queue(tmp_path: Path) -> None:

@@ -131,7 +131,9 @@ def _scenario(index: int, split: str, seed: int) -> dict[str, Any]:
             "status": "pending",
             "reviewer": None,
             "reviewed_at": None,
-            "provenance": "reviewer_authored_or_rewritten_required" if split == "holdout" else "ai_draft_requires_full_review",
+            # 2026-09-24 組長決定：鎖定測試（holdout）跟其他資料一樣是 AI 草稿，
+            # 經 owner 逐筆核對後即鎖定，不要求人工從頭重寫。
+            "provenance": "ai_draft_requires_full_review",
             "notes": None,
         },
         "seed": rng.randrange(1, 2**31),

@@ -27,3 +27,8 @@ jobs:
 
       - name: 執行契約測試
         run: pytest -v
+
+      # 9/27 前必備端點缺漏只提醒不擋；這一步把提醒顯示在執行頁面上方
+      - name: G1 必備端點提醒
+        if: always()
+        run: python -c "from tests.contract.test_envelope import print_github_annotation; print_github_annotation()"
