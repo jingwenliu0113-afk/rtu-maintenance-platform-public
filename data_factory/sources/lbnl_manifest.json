@@ -1,0 +1,21 @@
+{
+  "archive": {
+    "download_url": "https://fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.zip",
+    "expected_filename": "LBNL_FDD_Data_Sets_RTU.zip",
+    "expected_max_bytes": 524288000,
+    "sha256": null
+  },
+  "documentation": {
+    "download_url": "https://fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.pdf",
+    "expected_filename": "LBNL_FDD_Data_Sets_RTU.pdf"
+  },
+  "license_review_status": "pending_owner_review",
+  "required_filename_patterns": {
+    "incorrect_economizer_setpoint": "(?i)Inc_Eco_SP",
+    "normal": "(?i)(^|[/_])ERTU(?:[_./]|$)",
+    "oa_damper_stuck": "(?i)OA_damper_stuck",
+    "supply_air_temperature_sensor_bias": "(?i)SA_temp_bias"
+  },
+  "source_page": "https://faultdetection.lbl.gov/dataset/rtu/",
+  "warning": "Do not infer archive contents from the _all_3 name. Inspect filenames and fail closed unless all four required labels are present."
+}

@@ -203,6 +203,15 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Data factory local source inputs: large ZIP/PDF files stay local.
+data_factory/work/*
+!data_factory/work/README.md
+
+# Versioned releases are committed so reviewed datasets can be shared and frozen.
+# Only the large M3 CSV payload extracted from the official archive stays local;
+# its inspection report, manifest, labels, paths, and SHA-256 values remain tracked.
+data_factory/releases/*/m3/case_files/
+
 # Ruff stuff:
 .ruff_cache/
 

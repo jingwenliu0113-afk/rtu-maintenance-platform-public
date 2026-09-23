@@ -1,0 +1,50 @@
+{
+  "documents": [
+    {
+      "approved_for_poc": true,
+      "document_id": "LBNL-RTU-DATASET-GUIDE-2022",
+      "download_url": "https://fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.pdf",
+      "local_filename": "LBNL_FDD_Data_Sets_RTU.pdf",
+      "manual_id": "DOI-10.25984-1881324",
+      "role": "primary",
+      "source_owner": "Lawrence Berkeley National Laboratory",
+      "title": "LBNL FDD Data Sets: Roof Top Unit"
+    },
+    {
+      "approved_for_poc": true,
+      "document_id": "TRANE-PRECEDENT-OWNER-RT-SVU03L-EN",
+      "download_url": "https://www.trane.com/content/dam/Trane/Commercial/global/products-systems/equipment/unitary/rooftop-systems/precedent-3-to-5-tons-eflex/RT-SVU03L-EN_01132017.pdf",
+      "local_filename": "RT-SVU03L-EN.pdf",
+      "manual_id": "RT-SVU03L-EN",
+      "role": "primary",
+      "source_owner": "Trane",
+      "title": "Precedent Gas/Electric 3 to 10 Tons Owner Manual"
+    },
+    {
+      "approved_for_poc": true,
+      "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+      "download_url": "https://support.trane.com/hc/en-us/article_attachments/28249817280525",
+      "local_filename": "RT-SVD03N-EN.pdf",
+      "manual_id": "RT-SVD03N-EN",
+      "role": "primary",
+      "source_owner": "Trane",
+      "title": "ReliaTel Service and Diagnostic Support Manual"
+    },
+    {
+      "approved_for_poc": false,
+      "document_id": "DEMO-INTERNAL-SOP",
+      "download_url": null,
+      "local_filename": "demo_internal_sop.pdf",
+      "manual_id": "DEMO-SOP-V1",
+      "role": "supplemental",
+      "source_owner": "Project team",
+      "title": "Demo internal approval and escalation SOP"
+    }
+  ],
+  "policy": {
+    "primary_corpus_must_be_real_documents": true,
+    "redistribution": "Keep downloaded manuals local until the owner records the applicable redistribution terms. Commit URLs, IDs, hashes, and retrieval instructions instead of unreviewed PDFs.",
+    "self_authored_documents_may_replace_primary": false
+  },
+  "source_entry": "https://support.trane.com/hc/en-us/categories/20738413029389-Equipment-Literature-Apps-Guides"
+}

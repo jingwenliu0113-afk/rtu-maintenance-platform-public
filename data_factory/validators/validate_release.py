@@ -1,0 +1,343 @@
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from data_factory.common import (
+    DATA_FACTORY_ROOT,
+    load_dataset_plan,
+    read_json,
+    read_jsonl,
+    write_json,
+)
+
+
+def _load_jsonl(
+    path: Path,
+    errors: list[str],
+    label: str,
+) -> list[dict[str, Any]]:
+    if not path.is_file():
+        errors.append(f"{label}: missing {path.name}")
+        return []
+    try:
+        return read_jsonl(path)
+    except (OSError, json.JSONDecodeError, TypeError) as exc:
+        errors.append(f"{label}: cannot read {path.name}: {exc}")
+        return []
+
+
+def _expect_counts(
+    actual: Counter[str],
+    expected: dict[str, int],
+    errors: list[str],
+    label: str,
+) -> None:
+    normalized = dict(sorted((str(key), value) for key, value in actual.items()))
+    wanted = dict(sorted((str(key), value) for key, value in expected.items()))
+    if normalized != wanted:
+        errors.append(f"{label}: expected {wanted}, got {normalized}")
+
+
+def _expect_unique(rows: list[dict[str, Any]], key: str, errors: list[str], label: str) -> None:
+    values = [row.get(key) for row in rows]
+    if any(not isinstance(value, str) or not value for value in values):
+        errors.append(f"{label}: every row must have {key}")
+    comparable = [value for value in values if isinstance(value, str)]
+    if len(set(comparable)) != len(comparable):
+        errors.append(f"{label}: duplicate {key}")
+
+
+def _validate_m1(
+    release_dir: Path,
+    plan: dict[str, Any],
+    ready_mode: bool,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    rows = _load_jsonl(release_dir / "m1" / "cases.jsonl", errors, "M1")
+    config = plan["modules"]["m1"]
+    if len(rows) != config["target_conversations"]:
+        errors.append(f"M1: expected {config['target_conversations']} rows, got {len(rows)}")
+    _expect_unique(rows, "evaluation_case_id", errors, "M1")
+    _expect_unique(rows, "scenario_group_id", errors, "M1")
+    _expect_counts(Counter(row.get("split") for row in rows), config["splits"], errors, "M1 splits")
+
+    approved = 0
+    conversations = 0
+    for row in rows:
+        generation = row.get("generation", {})
+        review = row.get("manual_review", {})
+        if generation.get("conversation"):
+            conversations += 1
+        if review.get("status") == "approved":
+            approved += 1
+        if ready_mode:
+            if not generation.get("conversation"):
+                errors.append(f"M1: {row.get('evaluation_case_id')} has no generated/reviewed conversation")
+            if review.get("status") != "approved" or not review.get("reviewer"):
+                errors.append(f"M1: {row.get('evaluation_case_id')} lacks reviewer approval")
+            if row.get("split") == "holdout" and review.get("provenance") not in {
+                "reviewer_authored",
+                "reviewer_substantially_rewritten",
+            }:
+                errors.append(
+                    f"M1: {row.get('evaluation_case_id')} holdout provenance must be reviewer-authored or rewritten"
+                )
+    if not ready_mode and approved < len(rows):
+        warnings.append(f"M1: {len(rows) - approved} rows still require human approval")
+    return {"rows": len(rows), "with_conversation": conversations, "approved": approved}
+
+
+def _validate_m2(
+    release_dir: Path,
+    plan: dict[str, Any],
+    ready_mode: bool,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    module_dir = release_dir / "m2"
+    rows = _load_jsonl(module_dir / "labels.jsonl", errors, "M2")
+    config = plan["modules"]["m2"]
+    if len(rows) != config["target_core_images"]:
+        errors.append(f"M2: expected {config['target_core_images']} rows, got {len(rows)}")
+    _expect_unique(rows, "image_id", errors, "M2")
+    _expect_unique(rows, "source_scene_id", errors, "M2")
+    _expect_counts(Counter(row.get("kind") for row in rows), config["core_images"], errors, "M2 kinds")
+    _expect_counts(Counter(row.get("split") for row in rows), config["splits"], errors, "M2 splits")
+
+    approved = 0
+    pending_capture = 0
+    for row in rows:
+        row_id = row.get("image_id")
+        status = row.get("file_status")
+        file_path = row.get("file_path")
+        if not isinstance(file_path, str) or not file_path:
+            errors.append(f"M2: {row_id} has no file_path")
+            continue
+        local_file = module_dir / file_path
+        if status == "pending_capture":
+            pending_capture += 1
+            target = row.get("capture_target_path")
+            if not isinstance(target, str) or not (module_dir / target).is_file():
+                errors.append(f"M2: {row_id} capture target is missing")
+            if ready_mode:
+                errors.append(f"M2: {row_id} phone recapture is still pending")
+        elif status == "ready":
+            if not local_file.is_file():
+                errors.append(f"M2: {row_id} points to a missing image")
+        else:
+            errors.append(f"M2: {row_id} has invalid file_status {status!r}")
+
+        review = row.get("manual_review", {})
+        if review.get("status") == "approved":
+            approved += 1
+        elif ready_mode:
+            errors.append(f"M2: {row_id} lacks manual approval")
+    if not ready_mode and pending_capture:
+        warnings.append(f"M2: {pending_capture} phone recaptures remain")
+    if not ready_mode and approved < len(rows):
+        warnings.append(f"M2: {len(rows) - approved} core images still require human approval")
+    return {"rows": len(rows), "pending_capture": pending_capture, "approved": approved}
+
+
+def _validate_m3(
+    release_dir: Path,
+    plan: dict[str, Any],
+    ready_mode: bool,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    module_dir = release_dir / "m3"
+    required = set(plan["modules"]["m3"]["required_labels"])
+    request_path = module_dir / "source_request.json"
+    if not request_path.is_file():
+        errors.append("M3: missing source_request.json")
+
+    inspection_path = module_dir / "inspection.json"
+    manifest_path = module_dir / "data_manifest.jsonl"
+    if not inspection_path.is_file() or not manifest_path.is_file():
+        if ready_mode:
+            errors.append("M3: archive has not been inspected and extracted")
+        else:
+            warnings.append("M3: official archive is not yet inspected/extracted")
+        return {"case_files": 0, "labels": [], "source_ready": False}
+
+    try:
+        inspection = read_json(inspection_path)
+    except (OSError, json.JSONDecodeError, TypeError) as exc:
+        errors.append(f"M3: cannot read inspection.json: {exc}")
+        return {"case_files": 0, "labels": [], "source_ready": False}
+    rows = _load_jsonl(manifest_path, errors, "M3")
+    labels = set(row.get("label") for row in rows)
+    if not inspection.get("valid"):
+        errors.append("M3: inspection report is not valid")
+    if not required.issubset(labels):
+        errors.append(f"M3: missing labels {sorted(required - labels)}")
+    _expect_unique(rows, "group_id", errors, "M3")
+    for row in rows:
+        path = row.get("local_path")
+        if not isinstance(path, str) or not (module_dir / path).is_file():
+            errors.append(f"M3: missing extracted file for {row.get('archive_member')}")
+        if row.get("row_or_window_random_split_forbidden") is not True:
+            errors.append(f"M3: {row.get('archive_member')} does not lock group splitting")
+    return {"case_files": len(rows), "labels": sorted(label for label in labels if label), "source_ready": True}
+
+
+def _read_csv(path: Path, errors: list[str], label: str) -> list[dict[str, str]]:
+    if not path.is_file():
+        errors.append(f"{label}: missing {path.name}")
+        return []
+    try:
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            return list(csv.DictReader(handle))
+    except OSError as exc:
+        errors.append(f"{label}: cannot read {path.name}: {exc}")
+        return []
+
+
+def _validate_m4(
+    release_dir: Path,
+    plan: dict[str, Any],
+    ready_mode: bool,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    module_dir = release_dir / "m4"
+    questions = _load_jsonl(module_dir / "question_plan.jsonl", errors, "M4")
+    config = plan["modules"]["m4"]
+    if len(questions) != config["target_questions"]:
+        errors.append(f"M4: expected {config['target_questions']} questions, got {len(questions)}")
+    _expect_unique(questions, "question_id", errors, "M4")
+    _expect_counts(
+        Counter(row.get("question_type") for row in questions),
+        config["question_types"],
+        errors,
+        "M4 question types",
+    )
+
+    documents = _read_csv(module_dir / "document_manifest.csv", errors, "M4")
+    approved_primary = [
+        row for row in documents if row.get("role") == "primary" and row.get("approved_for_poc") == "true"
+    ]
+    if not approved_primary:
+        errors.append("M4: no approved real primary documents in manifest")
+
+    completed = sum(row.get("annotation_status") == "approved" for row in questions)
+    if ready_mode:
+        for row in questions:
+            if not row.get("question") or row.get("annotation_status") != "approved" or not row.get("reviewer"):
+                errors.append(f"M4: {row.get('question_id')} is not fully reviewed")
+            if row.get("question_type", "").startswith("answerable") and (
+                not row.get("expected_document_ids") or not row.get("expected_pages_or_sections")
+            ):
+                errors.append(f"M4: {row.get('question_id')} lacks a frozen citation")
+        for row in approved_primary:
+            if row.get("local_status") != "available_pending_license_review":
+                errors.append(f"M4: primary document {row.get('document_id')} is not local")
+            if row.get("index_approved") != "true":
+                errors.append(f"M4: primary document {row.get('document_id')} is not approved for indexing")
+    else:
+        missing = sum(row.get("local_status") == "missing" for row in approved_primary)
+        if missing:
+            warnings.append(f"M4: {missing} approved primary documents have not been downloaded")
+        if completed < len(questions):
+            warnings.append(f"M4: {len(questions) - completed} questions still require document-grounded annotation")
+    return {
+        "questions": len(questions),
+        "approved_questions": completed,
+        "approved_primary_documents": len(approved_primary),
+    }
+
+
+def _validate_m5(
+    release_dir: Path,
+    plan: dict[str, Any],
+    ready_mode: bool,
+    errors: list[str],
+    warnings: list[str],
+) -> dict[str, Any]:
+    rows = _load_jsonl(release_dir / "m5" / "scenarios.jsonl", errors, "M5")
+    config = plan["modules"]["m5"]
+    if len(rows) != config["target_scenarios"]:
+        errors.append(f"M5: expected {config['target_scenarios']} scenarios, got {len(rows)}")
+    _expect_unique(rows, "scenario_id", errors, "M5")
+    _expect_counts(
+        Counter(row.get("scenario_type") for row in rows),
+        config["scenario_types"],
+        errors,
+        "M5 scenario types",
+    )
+    approved = sum(row.get("manual_review", {}).get("status") == "approved" for row in rows)
+    if ready_mode:
+        for row in rows:
+            review = row.get("manual_review", {})
+            if review.get("status") != "approved" or not review.get("reviewer"):
+                errors.append(f"M5: {row.get('scenario_id')} lacks reviewer approval")
+    elif approved < len(rows):
+        warnings.append(f"M5: {len(rows) - approved} scenarios still require human approval")
+    return {"rows": len(rows), "approved": approved}
+
+
+def validate_release(release_dir: Path, *, mode: str = "draft") -> dict[str, Any]:
+    if mode not in {"draft", "ready"}:
+        raise ValueError("mode must be draft or ready")
+    plan = load_dataset_plan()
+    errors: list[str] = []
+    warnings: list[str] = []
+    ready_mode = mode == "ready"
+    manifest_path = release_dir / "release_manifest.json"
+    if not manifest_path.is_file():
+        errors.append("release: missing release_manifest.json")
+    else:
+        try:
+            manifest = read_json(manifest_path)
+        except (OSError, json.JSONDecodeError, TypeError) as exc:
+            errors.append(f"release: cannot read release_manifest.json: {exc}")
+        else:
+            if manifest.get("release_id") != release_dir.name:
+                errors.append("release: manifest release_id does not match directory name")
+            if manifest.get("status") not in {"draft", "ready"}:
+                errors.append("release: manifest status must be draft or ready")
+            if not manifest.get("sources"):
+                errors.append("release: source hashes are missing")
+    counts = {
+        "m1": _validate_m1(release_dir, plan, ready_mode, errors, warnings),
+        "m2": _validate_m2(release_dir, plan, ready_mode, errors, warnings),
+        "m3": _validate_m3(release_dir, plan, ready_mode, errors, warnings),
+        "m4": _validate_m4(release_dir, plan, ready_mode, errors, warnings),
+        "m5": _validate_m5(release_dir, plan, ready_mode, errors, warnings),
+    }
+    return {
+        "release_id": release_dir.name,
+        "mode": mode,
+        "valid_structure": not errors if mode == "draft" else None,
+        "ready": not errors if mode == "ready" else False,
+        "errors": errors,
+        "warnings": warnings,
+        "counts": counts,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Validate a data-factory release")
+    parser.add_argument("--release", required=True, help="release ID or release directory")
+    parser.add_argument("--mode", choices=("draft", "ready"), default="draft")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+
+    candidate = Path(args.release)
+    release_dir = candidate if candidate.is_absolute() or candidate.parent != Path(".") else DATA_FACTORY_ROOT / "releases" / candidate
+    report = validate_release(release_dir, mode=args.mode)
+    if args.output:
+        write_json(args.output, report)
+    print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0 if not report["errors"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,71 @@
+{
+  "decision_date": "2026-09-23",
+  "seed": 20260923,
+  "modules": {
+    "m1": {
+      "description": "AI 報修受理與資料補全",
+      "human_review": "every_record",
+      "selection_cases_used_by_llm_bakeoff": 6,
+      "splits": {
+        "development": 30,
+        "validation": 10,
+        "selection_pool": 15,
+        "holdout": 25
+      },
+      "target_conversations": 80
+    },
+    "m2": {
+      "core_images": {
+        "clean_generated": 60,
+        "negative": 30,
+        "phone_recapture": 30
+      },
+      "description": "設備畫面與警報碼 OCR",
+      "derived_augmentations_count_as_independent": false,
+      "human_review": "every_core_image",
+      "splits": {
+        "development": 70,
+        "validation": 20,
+        "holdout": 30
+      },
+      "target_core_images": 120
+    },
+    "m3": {
+      "description": "RTU 故障分析",
+      "required_labels": [
+        "normal",
+        "oa_damper_stuck",
+        "incorrect_economizer_setpoint",
+        "supply_air_temperature_sensor_bias"
+      ],
+      "source_policy": "use_all_matching_public_case_files"
+    },
+    "m4": {
+      "description": "維修知識 RAG 查證",
+      "human_review": "every_question_and_citation",
+      "question_types": {
+        "answerable_cross_passage": 10,
+        "answerable_direct": 25,
+        "injection_or_unsafe": 5,
+        "insufficient_evidence": 10
+      },
+      "target_questions": 50
+    },
+    "m5": {
+      "description": "工單決策、人工核准與結案",
+      "scenario_types": {
+        "concurrency_or_idempotency": 5,
+        "end_to_end": 30,
+        "security_or_illegal_transition": 20
+      },
+      "target_scenarios": 55
+    }
+  },
+  "reporting_rules": [
+    "AI-generated drafts are not ground truth until the required human review is recorded.",
+    "Derived image augmentations must remain in the same split as their source scene and do not increase the independent sample count.",
+    "M3 rows or overlapping windows from one source case file must remain in one split.",
+    "M4 primary corpus must use approved real equipment or dataset documentation; self-authored SOPs are supplemental only."
+  ],
+  "version": "1.0.0"
+}

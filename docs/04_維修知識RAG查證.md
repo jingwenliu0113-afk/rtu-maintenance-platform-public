@@ -171,7 +171,7 @@
 1. Query 正規化與案件 context 結構化。
 2. PostgreSQL FTS＋pgvector embedding 的 hybrid retrieval。
 3. 本機 reranker 重新排序候選片段。
-4. 只把 top evidence 交給三模型 Mac bake-off 的 current active model；候選為 Qwen3 8B、Qwen3.5 9B 與 Gemma 4 12B-it。若三者皆未過硬門檻，改用已驗證的檢索＋模板 deterministic fallback，不載入第二個生成式 LLM。
+4. 只把 top evidence 交給三模型 Mac bake-off 的 current active model；候選為 Qwen3 8B、Qwen3.5 9B 與 Gemma 4 12B-it。若唯一 active model 未通過 M4 模組門檻，或正式記錄 no-passer，改用已驗證的檢索＋模板 deterministic fallback，不載入第二個生成式 LLM。
 5. JSON schema 約束回答、citation IDs、狀態與拒答原因。
 6. 後處理驗證每個 citation ID 真實存在，且所有關鍵主張有來源；驗證失敗即拒答或要求人工複核。
 
@@ -252,10 +252,10 @@
 
 | 日期 | 不可延期的 Gate | 通過證據 |
 |---|---|---|
-| 9/27 | 文件白名單／hash 清冊、解析保留頁碼、固定 API mock、評估題型與至少 20 題草案；其中 15 題固定 evidence pack 與 LLM bake-off rubric 鎖定 | manifest、解析樣本、OpenAPI／mock、標註規格 |
+| 9/27 | 文件白名單／hash 清冊、解析保留頁碼、固定 API mock、評估題型與至少 20 題草案；核對組長統一草擬的 6 題固定 evidence pack 與 LLM bake-off rubric，題目只從非 locked-test 開發素材池取材 | manifest、解析樣本、OpenAPI／mock、標註規格 |
 | 10/4 | Keyword baseline、pgvector schema、可重建索引、至少 50 題完成且 split 鎖定；完成 M4 三模型子集評測並簽閱共用模型決策；獨立頁能顯示真實 top-5 | baseline 報告、模型比較表、migration、evaluation manifest、頁面截圖／錄影 |
 | 10/11 | Hybrid retrieval＋reranker＋簽署紀錄中的 current active LLM／JSON schema 可用；引用驗證與三種拒答通過；接入共用 `case_id` | dev 指標、security tests、contract test、首次 Mac 輕量驗證、switch log（如有） |
-| 10/18 | embedding／reranker／索引與 locked test 凍結；共用 LLM 符合共同 switch log 或已正式啟用 no-passer fallback；達最低門檻；完成模組 03／05 串接、fallback 與 Mac Golden Case | locked-test 報告、E2E log、artifact hashes、Mac 延遲／資源紀錄 |
+| 10/18 | embedding／reranker／索引與 locked test 凍結；共用 LLM 符合共同選型紀錄，或已正式啟用本模組 fallback；達最低門檻；完成模組 03／05 串接、fallback 與 Mac Golden Case | locked-test 報告、E2E log、artifact hashes、Mac 延遲／資源紀錄 |
 | 10/25 | 核心功能凍結；全部必交物、測試、README、離線備援與講稿完成並合併 `main` | release tag、測試報告、文件／索引 manifest、Owner／Reviewer 驗收 |
 
 10/26–11/8 只允許修錯、效能／安全／穩定性／重現性改善、fallback、文件、簡報及彩排；不得新增功能、擴充語料、變更 locked test、替換模型或更改 API schema。11/8 建立 `v1.0-demo` 後僅 P0 可修，且須建立新的 patch tag、重跑全部受影響測試與完整 Golden Case；既有 tag 不得移動。

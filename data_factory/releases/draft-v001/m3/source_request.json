@@ -1,0 +1,13 @@
+{
+  "download_url": "https://fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.zip",
+  "expected_filename": "LBNL_FDD_Data_Sets_RTU.zip",
+  "next_command": "python -m data_factory.pipelines.prepare_m3 --archive data_factory/work/m3/LBNL_FDD_Data_Sets_RTU.zip --output data_factory/releases/draft-v001/m3",
+  "required_labels": [
+    "normal",
+    "oa_damper_stuck",
+    "incorrect_economizer_setpoint",
+    "supply_air_temperature_sensor_bias"
+  ],
+  "source_page": "https://faultdetection.lbl.gov/dataset/rtu/",
+  "status": "pending_official_archive"
+}

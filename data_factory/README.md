@@ -1,0 +1,107 @@
+# Data Factory
+
+`data_factory/` 在同一個 `rtu-maintenance-platform` repo 內建立五個模組的可追溯資料草稿、來源清冊、固定切分與人工審查佇列。它不會把 AI 生成內容自動當成 ground truth。
+
+## 現行資料量
+
+| 模組 | 現行規模 | 工廠負責內容 |
+|---|---:|---|
+| M1 | 80 組 | 建立案件骨架、本機 AI 對話草稿與逐筆審查佇列 |
+| M2 | 120 張核心影像 | 60 張乾淨畫面、30 張負例、30 張獨立手機實拍任務 |
+| M3 | 所有符合四類標籤的公開 case files | 下載後檢查檔名、擷取指定類別、依 case file 分組切分 |
+| M4 | 50 題 | 真實手冊白名單、本機下載清冊與逐題引用審查佇列 |
+| M5 | 30＋20＋5 | 依狀態機產生 E2E、越權與併發／冪等測試 |
+
+M2 的資料增強圖只是衍生資料，必須和來源 scene 留在同一 split，不增加獨立樣本數。M4 以真實 LBNL／Trane 文件為主，自製 SOP 只能當補充。
+
+## 目錄
+
+```text
+data_factory/
+├── configs/       # 數量、split、人工審查與報告規則
+├── sources/       # LBNL／Trane 白名單與下載來源
+├── generators/    # M1、M2、M5
+├── pipelines/     # M3 下載／檢查、M4 文件匯入
+├── validators/    # 結構與正式放行檢查
+├── releases/      # 版本化資料（進 Git，但 M3 解壓 CSV 除外）
+└── work/          # 大型原始 ZIP 與真實手冊（不進 Git）
+```
+
+## 產生第一版草稿
+
+```bash
+python -m data_factory.build_all --release-id draft-v001
+```
+
+這個指令在 `data_factory/releases/draft-v001/` 產生：
+
+- M1 的 80 筆案件骨架與 AI generation jobs；
+- M2 的 60 張乾淨 PNG、30 張負例 PNG、30 張手機實拍 target／待拍清單；
+- M3 的下載與必要檔名檢查規則；
+- M4 的真實文件清單與 50 題標註佇列；
+- M5 的 55 筆狀態機測試。
+
+草稿成功只代表數量、schema 與 split 結構正確；不代表資料已經人工審查或可用於正式指標。
+
+`releases/` 需進 Git，因為 AI 產生及人工修正後的內容不能靠重跑完全重現。以 commit／tag 凍結正式測試集，讓所有組員拿到同一版。只有 `m3/case_files/` 的大型 CSV、`work/` 裡的 LBNL ZIP 和手冊 PDF 維持不進 Git；M3 的檢查報告、清單與 hash 仍要進 Git。
+
+## 五位 owner 實際要做的事
+
+| Owner | 組長先提供 | Owner 要完成 | Reviewer 要檢查 |
+|---|---|---|---|
+| M1 | 80 筆事實骨架與 AI 產生任務 | 產生／修改自然對話，逐筆核對欄位、缺漏與追問 | 全部 25 筆 holdout＋至少 10 筆其他資料 |
+| M2 | 60 張乾淨圖、30 張負例與 30 個拍攝 target | 將 target 全螢幕顯示後實拍，逐張核對文字、bbox、品質與 split | 全部 30 張 holdout＋至少 10 張其他影像 |
+| M3 | 官方來源與自動檢查器 | 下載官方 ZIP，執行擷取，確認四類 case files 與 group split | 來源、hash、類別數及無資料洩漏 |
+| M4 | 真實文件白名單與 50 題空白標註位 | 下載文件、確認授權／索引範圍，撰寫問題、答案點與頁碼／章節 | 逐題核對引用與拒答理由 |
+| M5 | 55 個狀態機測試草案 | 對照實作的角色、HTTP code、狀態轉移與冪等行為 | 逐案重跑並簽閱結果 |
+
+在人工審查、實拍與真實資料都完成後，執行正式放行檢查：
+
+```bash
+python -m data_factory.validators.validate_release \
+  --release draft-v001 \
+  --mode ready
+```
+
+在它回報 `ready: true` 之前，不得把該 release 當成正式成效數據。
+
+## M1 本機 AI 產生
+
+`build_all` 先產生不含模型文字的案件骨架。當 Ollama 已在 `127.0.0.1:11434` 啟動後，再執行：
+
+```bash
+python -m data_factory.generators.generate_m1 \
+  --output data_factory/releases/draft-v001/m1/cases.jsonl \
+  --ollama-model qwen3.5:9b-q4_K_M
+```
+
+模型產出仍是 `manual_review.status=pending`。Holdout 另要有 reviewer 實質重寫，不可原封不動放行。
+
+## M3 公開資料
+
+不會根據 ZIP 檔名猜內容。可先手動把官方 ZIP 放到 `data_factory/work/m3/`，再執行：
+
+```bash
+python -m data_factory.pipelines.prepare_m3 \
+  --archive data_factory/work/m3/LBNL_FDD_Data_Sets_RTU.zip \
+  --output data_factory/releases/draft-v001/m3
+```
+
+少了 `ERTU`、`OA_damper_stuck`、`Inc_Eco_SP` 或 `SA_temp_bias` 任一類時會直接失敗，不會偷換成別的故障。
+
+## M4 真實文件
+
+下載的 PDF 放在 `data_factory/work/m4_sources/`，不直接 commit。建立來源與 hash 清冊：
+
+```bash
+python -m data_factory.pipelines.ingest_m4 \
+  --source-dir data_factory/work/m4_sources \
+  --output data_factory/releases/draft-v001/m4/document_manifest.csv
+```
+
+## 放行觀念
+
+- `draft`：數量、ID、split與檔案結構正確。
+- `ready`：所有應人工審查資料已簽閱；M2 實拍完成；M3 四類檔案齊全；M4 真實文件、標準答案與引用位置齊全。
+
+正式指標只能使用 `ready` release。

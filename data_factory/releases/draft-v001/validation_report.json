@@ -1,0 +1,42 @@
+{
+  "counts": {
+    "m1": {
+      "approved": 0,
+      "rows": 80,
+      "with_conversation": 0
+    },
+    "m2": {
+      "approved": 0,
+      "pending_capture": 30,
+      "rows": 120
+    },
+    "m3": {
+      "case_files": 0,
+      "labels": [],
+      "source_ready": false
+    },
+    "m4": {
+      "approved_primary_documents": 3,
+      "approved_questions": 0,
+      "questions": 50
+    },
+    "m5": {
+      "approved": 0,
+      "rows": 55
+    }
+  },
+  "errors": [],
+  "mode": "draft",
+  "ready": false,
+  "release_id": "draft-v001",
+  "valid_structure": true,
+  "warnings": [
+    "M1: 80 rows still require human approval",
+    "M2: 30 phone recaptures remain",
+    "M2: 120 core images still require human approval",
+    "M3: official archive is not yet inspected/extracted",
+    "M4: 3 approved primary documents have not been downloaded",
+    "M4: 50 questions still require document-grounded annotation",
+    "M5: 55 scenarios still require human approval"
+  ]
+}

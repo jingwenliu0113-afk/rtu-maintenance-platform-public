@@ -4,7 +4,7 @@
 > 核心功能完成／凍結：2026-10-25（日）  
 > 發表：2026-11-10（二）
 
-本排程不縮減五個模組、共同整合或既定交付物。它把「完成」拆成有證據的 Gate，讓問題在 10/25 前暴露；10/26 起只允許修錯、穩定、備援、簡報與演練，不新增核心功能。
+本排程維持五個業務模組、共同整合與核心交付物；資料規模依 2026-09-23 凍結決策執行。它把「完成」拆成有證據的 Gate，讓問題在 10/25 前暴露；10/26 起只允許修錯、穩定、備援、簡報與演練，不新增核心功能。
 
 ## 1. Gate 判定方式
 
@@ -58,7 +58,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。
 - [ ] `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果固定並記錄雜湊。
 - [ ] 9/24 前完成三個 exact Q4_K_M 資產的 full digest／blob hash、授權備註、離線載入 preflight；9/25 前以 6 題 smoke set 鎖定每候選唯一 config。
-- [ ] 依 `11_本機LLM比較與選型.md` 凍結 6 題 smoke set、45 題 selection set、三模組非重疊 holdout、answer-key 隔離、rubric、`score_spec.yaml`、共同 prompt policy、JSON schemas、8K context 規則、執行 seed／順序與自動評測 harness。
+- [ ] 依 `11_本機LLM比較與選型.md` 凍結 6 題 smoke set、18 題 selection set、與模組既有 locked test 不重疊的題目、分離 answer key、逐題 rubric、共同 prompt policy、JSON schemas、執行順序與評測 harness；不另建 70 題共用 holdout。
 - [ ] `.env.example`、secret 排除、branch／review／merge 規則完成。
 
 每位 owner：
@@ -80,7 +80,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] reviewer 能依 README 在另一環境重現。
 - [ ] Mac 進行輕量啟動、API、DB、資產路徑檢查。
 - [ ] `qwen3:8b-q4_K_M`、`qwen3.5:9b-q4_K_M`、`gemma4:12b-it-q4_K_M` 已在同一正式 Mac、同一凍結測試集完成 bake-off。
-- [ ] 三模型硬門檻、100 分表、繁中盲評、冷／熱啟動、p50／p95、tokens／s、峰值 RAM 與失敗紀錄完整。
+- [ ] 三模型完成 18 題核心 checklist、安全案例、schema 與人工複核；每候選每模組至少 20 個熱啟動延遲樣本，並記錄 p50、p95、最大值與失敗數。
 - [ ] 組長依契約簽署 primary、所有合格 backup 順位與 deterministic fallback，或正式記錄 no-passer；exact tag、digest、量化與離線資產 hash 已鎖定，不使用 `latest`。有使用生成式 LLM 時同一時間只能有一個 current active model。
 
 證據連結／備註：____________________________________________________________
