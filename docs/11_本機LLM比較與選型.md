@@ -31,6 +31,7 @@ Selection 題從開發**素材池**取材，但一旦列入 selection 就不得�
 ## 3. 題目與答案分離
 
 - `evaluation/llm_bakeoff/selection/inputs.json`：只有 `evaluation_case_id`、模組、類別與模型可見輸入；不得包含預期答案、assertions 或評分提示。
+- M4 證據的**英文原文段落**是模型實際看到的輸入，但比照手冊 PDF 本體的處理，存放在本機 `evaluation/llm_bakeoff/private_evidence/`，不進 repo。repo 內 `inputs.json` 對 M4 只保留 `citation_id`、`document_id`、頁碼、章節與該段原文的 SHA-256，執行時由本機檔案補入原文；凍結時一併記錄本機原文檔的 SHA-256。英文段落須比照正式 M4 的 PDF 擷取、切塊與頁碼格式；中文 query 不變。中文意譯只放在不送模型的複核筆記，不得作為答案依據。
 - `evaluation/llm_bakeoff/private_keys/selection.key.json`：標準答案、可接受的等價表述、必須拒答／警告的條件、每題判準與理由；不進模型請求、不交給純執行測試的人，也不放入共享／公開 repo。
 - 題目與 key 分別記錄 SHA-256；執行後先封存三模型原始輸出，再由評分者載入 key。Smoke 題與答案原本同檔可以保留，因為 smoke 不計分；正式 18 題不可照抄此格式。
 - 不做雙人盲評或統計顯著性檢定；由組長依同一逐題 checklist 複核有爭議的語意答案並記錄裁決，不需 owner／reviewer 參與。不能只靠 `contains_any` 類字串匹配決定安全或業務正確性。
