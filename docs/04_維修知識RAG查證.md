@@ -49,7 +49,7 @@
 
 - `case_id` 為全平台共同 UUID。
 - API 固定使用 `/api/v1`；新增欄位只能 optional，不得任意改名或刪除。
-- 專案版 OpenAPI 是唯一介面真相；本文件範例若與經全組核准的 OpenAPI 有格式差異，以 OpenAPI 為準，但不得刪除本契約的語意欄位或安全要求。
+- 專案版 OpenAPI 是唯一介面真相；本文件範例若與經組長核准的 OpenAPI 有格式差異，以 OpenAPI 為準，但不得刪除本契約的語意欄位或安全要求。
 - 所有成功回應共用 envelope：`request_id`、`case_id`（只有 reindex、文件清冊等非案件範圍端點可為 null）、`module`、`status`、`data`、`confidence`（可為 null）、`evidence`、`needs_human_review`、`warnings`、`model_version`、`processing_ms`、`created_at`。
 - 錯誤回應共用 envelope：`request_id`、`case_id`（可為 null）、`module`、`status="error"`、`error.code`、`error.message`、`error.details`、`error.retryable`、`trace_id`、`created_at`。
 - 正式模式禁止把 query、文件片段、embedding 或案件內容送往外部 LLM／向量 API。
@@ -101,7 +101,7 @@
       "section": "Outdoor Air Damper Inspection",
       "chunk_id": "trane-doc-001-p42-c03",
       "excerpt": "...",
-      "retrieval_score": 0.84
+      "score": 0.84
     }
   ],
   "needs_human_review": false,
@@ -171,7 +171,7 @@
 1. Query 正規化與案件 context 結構化。
 2. PostgreSQL FTS＋pgvector embedding 的 hybrid retrieval。
 3. 本機 reranker 重新排序候選片段。
-4. 只把 top evidence 交給三模型 Mac bake-off 的 current active model；候選為 Qwen3 8B、Qwen3.5 9B 與 Gemma 4 12B-it。若唯一 active model 未通過 M4 模組門檻，或正式記錄 no-passer，改用已驗證的檢索＋模板 deterministic fallback，不載入第二個生成式 LLM。
+4. 只把 top evidence 交給 `11` 第 8 節選定的 active model `gemma4:12b-it-q4_K_M`（digest 與備用順位見第 8.1 節），透過共用介面 `app/common/llm.py` 呼叫，不自行直接呼叫 Ollama。若 active model 未通過 M4 模組門檻，改用已驗證的檢索＋模板 deterministic fallback，不載入第二個生成式 LLM。
 5. JSON schema 約束回答、citation IDs、狀態與拒答原因。
 6. 後處理驗證每個 citation ID 真實存在，且所有關鍵主張有來源；驗證失敗即拒答或要求人工複核。
 
@@ -253,7 +253,7 @@
 | 日期 | 不可延期的 Gate | 通過證據 |
 |---|---|---|
 | 分工後 3 天內 | 固定 API mock（回傳假資料）通過自動檢查 | OpenAPI／mock、自動檢查綠燈 |
-| 分工後第 1 週 | 文件白名單／hash 清冊、解析保留頁碼；Keyword baseline、pgvector schema、可重建索引；至少 50 題完成，split 與 locked test 從此鎖定；獨立頁能顯示真實 top-5 | manifest、解析樣本、標註規格、baseline 報告、模型比較表、migration、evaluation manifest、頁面截圖／錄影 |
+| 分工後第 1 週 | 文件白名單／hash 清冊、解析保留頁碼；Keyword baseline、pgvector schema、可重建索引；至少 50 題完成，split 與 locked test 從此鎖定；獨立頁能顯示真實 top-5 | manifest、解析樣本、標註規格、baseline 報告、migration、evaluation manifest、頁面截圖／錄影 |
 | 分工後第 2 週 | Hybrid retrieval＋reranker＋選型決策紀錄中的 current active LLM／JSON schema 可用；引用驗證與三種拒答通過；接入共用 `case_id` | dev 指標、security tests、contract test、首次 Mac 輕量驗證、switch log（如有） |
 | 分工後第 3 週 | embedding／reranker／索引與閾值凍結，用 locked test（第 1 週已鎖定）完成正式評分；共用 LLM 符合共同選型紀錄，或已正式啟用本模組 fallback；達最低門檻；完成模組 03／05 串接、fallback 與 Mac Golden Case | locked-test 報告、E2E log、artifact hashes、Mac 延遲／資源紀錄 |
 | 10/25 | 核心功能凍結；全部必交物、測試、README、離線備援與講稿完成並合併 `main` | release tag、測試報告、文件／索引 manifest、Owner 自驗與組長確認 |

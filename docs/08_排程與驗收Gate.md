@@ -55,9 +55,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] OpenAPI 固定 `/api/v1`、共同 envelope、錯誤格式與五模組 endpoint。
 - [ ] 第一版 migration 建立 `case_id` 及共同核心表；seed 可重建。
 - [ ] 本機 Demo 帳號／角色與 state machine 測試骨架完成。
-- [ ] `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果固定並記錄雜湊（分工後第 2 週結束前）。
-- [ ] 9/24 前完成三個 exact Q4_K_M 資產的 full digest／blob hash、授權備註、離線載入 preflight；9/25 前以 6 題 smoke set 鎖定每候選唯一 config。
-- [ ] 依 `11_本機LLM比較與選型.md` 凍結 6 題 smoke set、18 題 selection set、與模組既有 locked test 不重疊的題目、分離 answer key、逐題 rubric、共同 prompt policy、JSON schemas、執行順序與評測 harness；不另建 70 題共用 holdout。
+- [x] LLM 選型的準備與凍結已於 2026-09-23 完成（見 `11` 第 8 節）：三個 exact Q4_K_M 資產的 digest、授權備註與離線載入檢查，以及 6 題 smoke set、18 題 selection set、分離 answer key、逐題 rubric、共同 prompt policy、JSON schemas、執行順序與評測 harness；不另建 70 題共用 holdout。
 - [ ] `.env.example`、secret 排除、branch／merge 規則與 GitHub Actions 自動契約測試完成。
 
 每位 owner（對應步驟清單第 1 步）：
@@ -76,18 +74,18 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 五個獨立頁面可輸入 fixture、顯示輸出、信心／證據及錯誤。
 - [ ] baseline 測試集、評估腳本與第一版量化結果可重跑。
 - [ ] 成功與錯誤 envelope 全數通過契約測試。
-- [ ] 使用 baseline 的 Golden Case 可從建立案件走到主管結案。
+- [ ] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。
 - [ ] 另一位組員能依 README 在自己的電腦重現（開機檢查）。
 - [ ] Mac 進行輕量啟動、API、DB、資產路徑檢查。
-- [ ] `qwen3:8b-q4_K_M`、`qwen3.5:9b-q4_K_M`、`gemma4:12b-it-q4_K_M` 已在同一正式 Mac、同一凍結測試集完成 bake-off。
-- [ ] 三模型完成 18 題核心 checklist、安全案例、schema 與人工複核；每候選每模組至少 20 個熱啟動延遲樣本，並記錄 p50、p95、最大值與失敗數。
-- [ ] 組長依契約決定並記錄 primary、所有合格 backup 順位與 deterministic fallback，或正式記錄 no-passer；exact tag、digest、量化與離線資產 hash 已鎖定，不使用 `latest`。有使用生成式 LLM 時同一時間只能有一個 current active model。
+- [x] 三模型 bake-off 已於 2026-09-23 在同一正式 Mac、同一凍結測試集完成並記錄於 `11` 第 8 節：active `gemma4:12b-it-q4_K_M`（M4、M5）、備用 `qwen3.5:9b-q4_K_M`、`qwen3:8b` 淘汰、M1 走 deterministic fallback；exact tag 與 digest 已鎖定，不使用 `latest`。同一時間只能有一個 current active model。
+- [ ] 組長（可用 AI）完成共用 LLM 介面 `app/common/llm.py`（timeout、schema 驗證、fallback 切換），供 M4、M5 在 G3 使用。
 
 證據連結／備註：____________________________________________________________
 
 ### G3｜分工後第 2 週：AI v1 與真實串接
 
 - [ ] M4、M5 透過同一 internal adapter 使用 `11` 第 8 節選定的 active model（`gemma4:12b-it-q4_K_M`），共用 timeout、schema 驗證與 deterministic fallback；M1 依 `11` 第 8 節走 deterministic fallback，不載入 LLM。同一時間最多載入一個生成式 LLM。
+- [ ] 組長將 `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果定稿並記錄雜湊；之後不得為配合新模型臨時替換。
 - [ ] M1 完成欄位抽取、完整性判斷與追問，和 baseline 比較。
 - [ ] M2 完成影像前處理、OCR、品質拒辨與人工確認，和 baseline 比較。
 - [ ] M3 完成三類故障＋正常／無法判定、資料分組切分、信心與解釋，和 baseline 比較。

@@ -56,7 +56,7 @@
 - 時間使用含時區的 ISO 8601；正式展示資料統一使用 `Asia/Taipei` 顯示。
 - 百分比欄位以 `0–100` 表示；溫度統一攝氏。
 - API 路徑固定使用 `/api/v1`；欄位若要增加只能以 optional 方式增加，不能自行改名或刪除。
-- 專案版 OpenAPI 是唯一介面真相；本文件範例若與經全組核准的 OpenAPI 有格式差異，以 OpenAPI 為準，但不得刪除本契約的語意欄位或安全要求。
+- 專案版 OpenAPI 是唯一介面真相；本文件範例若與經組長核准的 OpenAPI 有格式差異，以 OpenAPI 為準，但不得刪除本契約的語意欄位或安全要求。
 - 所有成功回應共用 envelope：`request_id`、`case_id`（只有非案件範圍端點可為 null）、`module`、`status`、`data`、`confidence`（可為 null）、`evidence`、`needs_human_review`、`warnings`、`model_version`、`processing_ms`、`created_at`。
 - 錯誤回應共用 envelope：`request_id`、`case_id`（可為 null）、`module`、`status="error"`、`error.code`、`error.message`、`error.details`、`error.retryable`、`trace_id`、`created_at`。
 
@@ -178,7 +178,7 @@
 
 - 優先採可在正式展示 Mac 穩定執行的表格／時序方法，例如 LightGBM、XGBoost、Random Forest 或小型 1D 模型；方法由 Owner 依 validation 結果決定。
 - 必須有類別不平衡處理、機率輸出與 validation-based calibration／abstention threshold。
-- 表格模型以 SHAP 或等價局部特徵貢獻產生 `top_evidence`；若使用不相容模型，須提供等價且可驗證的局部解釋。
+- 表格模型以 SHAP 或等價局部特徵貢獻產生回應中的 `evidence`（`type=model_feature`）；若使用不相容模型，須提供等價且可驗證的局部解釋。
 - 解釋只能稱為「模型判斷依據」，不得稱為設備故障的因果證明。
 
 ## 7. 獨立頁面
