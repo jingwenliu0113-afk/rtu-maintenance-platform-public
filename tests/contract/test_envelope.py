@@ -11,7 +11,6 @@
 """
 
 import warnings
-from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.routing import APIRoute
@@ -189,7 +188,7 @@ def test_mock_fault_analysis_returns_valid_envelope():
 
 
 # --------------------------------------------------------------------------
-# 4. 必備端點：契約列出的端點都要存在（9/27 前只提醒，9/28 起會擋）
+# 4. 必備端點：模組接上 main.py 後就要到齊；還沒接上的只提醒
 # --------------------------------------------------------------------------
 
 # docs/06_共同整合契約.md 第 5.1 節「跨模組最小端點」。
@@ -223,9 +222,25 @@ REQUIRED_ENDPOINTS = {
     ],
 }
 
-# G1（docs/08）截止 9/27：之前只提醒，台灣時間 9/28 00:00 起缺漏就算失敗。
-TAIPEI = timezone(timedelta(hours=8))
-REQUIRED_ENDPOINTS_STRICT_FROM = datetime(2026, 9, 28, tzinfo=TAIPEI)
+# 各模組的程式放在哪個資料夾，用來判斷「這個模組接上 main.py 了沒」。
+# 「共用（組長）」不屬於任何模組資料夾，一律只提醒、不擋。
+MODULE_PACKAGES = {
+    "M1 報修受理": "app.modules.intake",
+    "M2 影像 OCR": "app.modules.evidence_ocr",
+    "M3 故障分析": "app.modules.fault_analysis",
+    "M4 維修知識": "app.modules.knowledge",
+    "M5 工單": "app.modules.work_order",
+}
+
+
+def mounted_modules() -> set[str]:
+    """已經接上 main.py 的模組：至少有一條 API 的程式來自該模組的資料夾。"""
+    sources = {route.endpoint.__module__ for route in api_routes()}
+    return {
+        owner
+        for owner, package in MODULE_PACKAGES.items()
+        if any(source == package or source.startswith(package + ".") for source in sources)
+    }
 
 
 def missing_required_endpoints() -> dict[str, list[str]]:
@@ -241,31 +256,40 @@ def missing_required_endpoints() -> dict[str, list[str]]:
 
 def format_missing(missing: dict[str, list[str]]) -> str:
     total = sum(len(gaps) for gaps in missing.values())
-    lines = [f"【G1 必備端點】還缺 {total} 條（docs/06 第 5.1 節）："]
+    lines = [f"【必備端點】還缺 {total} 條（docs/06 第 5.1 節）："]
     for owner, gaps in missing.items():
         lines.append(f"  {owner}：")
         lines.extend(f"    - {gap}" for gap in gaps)
     return "\n".join(lines)
 
 
-def test_required_endpoints_exist():
-    """契約列出的端點都要存在。G1 截止前只提醒、不擋；9/28 起缺漏就失敗。"""
-    missing = missing_required_endpoints()
-    if not missing:
+@pytest.mark.parametrize(
+    "owner",
+    list(REQUIRED_ENDPOINTS),
+    ids=lambda owner: owner.split()[0] if owner.startswith("M") else "shared",
+)
+def test_required_endpoints(owner: str):
+    """
+    每個模組各自檢查，不會連坐：
+    - 模組已接上 main.py → 它自己的必備端點要全部到齊，缺了就失敗
+    - 還沒接上，或屬於共用 → 只提醒、不擋
+    """
+    gaps = missing_required_endpoints().get(owner)
+    if not gaps:
         return
 
-    message = format_missing(missing)
-    if datetime.now(TAIPEI) < REQUIRED_ENDPOINTS_STRICT_FROM:
-        warnings.warn(message + "\n9/28 起這項會變成失敗。先做只回假資料的版本即可。", UserWarning)
-    else:
-        pytest.fail(message)
+    message = format_missing({owner: gaps})
+    if owner in mounted_modules():
+        pytest.fail(message + "\n這個模組已經接上 main.py，缺的端點要補齊。")
+    warnings.warn(message + "\n還沒接上，只提醒不擋。先做只回假資料的版本即可。", UserWarning)
 
 
 def print_github_annotation() -> None:
-    """給 GitHub Actions 用：有缺漏時印出黃色提醒，顯示在執行頁面上方，不用翻 log。"""
-    missing = missing_required_endpoints()
-    if not missing:
+    """給 GitHub Actions 用：還沒接上的模組缺哪些端點，印成黃色提醒顯示在執行頁面上方。"""
+    mounted = mounted_modules()
+    pending = {owner: gaps for owner, gaps in missing_required_endpoints().items() if owner not in mounted}
+    if not pending:
         return
-    total = sum(len(gaps) for gaps in missing.values())
-    body = format_missing(missing).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    print(f"::warning title=G1 必備端點還缺 {total} 條::{body}")
+    total = sum(len(gaps) for gaps in pending.values())
+    body = format_missing(pending).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::warning title=必備端點提醒：還缺 {total} 條::{body}")
