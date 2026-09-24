@@ -151,10 +151,10 @@
 
 資料切分原則：
 
-1. 開發／調參使用 dev set，最終至少 20 題保留為 locked test；locked test 的問題措辭及標準證據在模型與閾值凍結前不得查看或修改。
+1. 開發／調參使用 dev set，最終至少 20 題保留為 locked test；locked test 出題並核對後即鎖定，在模型與閾值凍結前不得修改，也不得用來調參。
 2. 同一問題的改寫只能出現在同一 split，避免問題洩漏。
 3. 若用 LLM 協助產生候選題，Owner 必須逐題查回原文、修正並留下人工標註者；不可直接把模型答案當 ground truth。
-4. 至少由 Reviewer 複核 locked test；分歧須記錄 adjudication 結果。
+4. locked test 由組長保管並執行正式評分；標註分歧由組長決定並記錄。
 
 ## 6. Baseline 與 AI 方法
 
@@ -228,7 +228,7 @@
 
 - 核准文件本體或合法存取方式、`document_manifest.csv`、來源／版本／hash／引用說明。
 - 文件解析與索引程式、`rag_manifest.yaml`、migration、reindex 指令與 pgvector schema。
-- 至少 50 題標註評估集、dev／locked-test manifest、Reviewer 複核紀錄。
+- 至少 50 題標註評估集、dev／locked-test manifest。
 - Keyword baseline；hybrid retrieval、reranker、生成、引用驗證與拒答程式。
 - 模型／embedding／reranker版本及 model card；本機資產 manifest 與 hash。
 - 固定 API、OpenAPI schema、unit／contract／integration／security tests。
@@ -246,17 +246,17 @@
 - 連續執行 10 個 Golden／test queries 不 crash、不出現 citation ID 漂移或跨案件 context。
 - 記錄冷啟動、熱啟動 p50／p95 latency、記憶體峰值及模型版本。
 - 模型不可默默轉用外部 API；停用網路後功能與 fallback 必須符合契約。
-- Owner 親自在 Mac 完成獨立頁與全流程驗收，Reviewer 簽名。
+- Owner 親自在 Mac 完成獨立頁與全流程驗收，並由組長確認。
 
 ## 12. 每週 Gate
 
 | 日期 | 不可延期的 Gate | 通過證據 |
 |---|---|---|
-| 9/27 | 文件白名單／hash 清冊、解析保留頁碼、固定 API mock、評估題型與至少 20 題草案；（LLM 選型題由組長負責，M4 owner 不參與） | manifest、解析樣本、OpenAPI／mock、標註規格 |
-| 10/4 | Keyword baseline、pgvector schema、可重建索引、至少 50 題完成且 split 鎖定；獨立頁能顯示真實 top-5 | baseline 報告、模型比較表、migration、evaluation manifest、頁面截圖／錄影 |
-| 10/11 | Hybrid retrieval＋reranker＋簽署紀錄中的 current active LLM／JSON schema 可用；引用驗證與三種拒答通過；接入共用 `case_id` | dev 指標、security tests、contract test、首次 Mac 輕量驗證、switch log（如有） |
-| 10/18 | embedding／reranker／索引與 locked test 凍結；共用 LLM 符合共同選型紀錄，或已正式啟用本模組 fallback；達最低門檻；完成模組 03／05 串接、fallback 與 Mac Golden Case | locked-test 報告、E2E log、artifact hashes、Mac 延遲／資源紀錄 |
-| 10/25 | 核心功能凍結；全部必交物、測試、README、離線備援與講稿完成並合併 `main` | release tag、測試報告、文件／索引 manifest、Owner／Reviewer 驗收 |
+| 分工後 3 天內 | 固定 API mock（回傳假資料）通過自動檢查 | OpenAPI／mock、自動檢查綠燈 |
+| 分工後第 1 週 | 文件白名單／hash 清冊、解析保留頁碼；Keyword baseline、pgvector schema、可重建索引；至少 50 題完成，split 與 locked test 從此鎖定；獨立頁能顯示真實 top-5 | manifest、解析樣本、標註規格、baseline 報告、模型比較表、migration、evaluation manifest、頁面截圖／錄影 |
+| 分工後第 2 週 | Hybrid retrieval＋reranker＋選型決策紀錄中的 current active LLM／JSON schema 可用；引用驗證與三種拒答通過；接入共用 `case_id` | dev 指標、security tests、contract test、首次 Mac 輕量驗證、switch log（如有） |
+| 分工後第 3 週 | embedding／reranker／索引與閾值凍結，用 locked test（第 1 週已鎖定）完成正式評分；共用 LLM 符合共同選型紀錄，或已正式啟用本模組 fallback；達最低門檻；完成模組 03／05 串接、fallback 與 Mac Golden Case | locked-test 報告、E2E log、artifact hashes、Mac 延遲／資源紀錄 |
+| 10/25 | 核心功能凍結；全部必交物、測試、README、離線備援與講稿完成並合併 `main` | release tag、測試報告、文件／索引 manifest、Owner 自驗與組長確認 |
 
 10/26–11/8 只允許修錯、效能／安全／穩定性／重現性改善、fallback、文件、簡報及彩排；不得新增功能、擴充語料、變更 locked test、替換模型或更改 API schema。11/8 建立 `v1.0-demo` 後僅 P0 可修，且須建立新的 patch tag、重跑全部受影響測試與完整 Golden Case；既有 tag 不得移動。
 
@@ -270,16 +270,6 @@
 - 不在本期實作自動 OCR 全文件修復、跨語言全庫翻譯、知識圖譜或持續線上學習。
 - 不依賴 5070 Ti、5080 或現場網路完成正式回答。
 
-## 14. 簽收
+## 14. 分工與生效
 
-本人確認已理解並接受：題目選定後不得更換；核心範圍不得縮減；技術方法可經組長核准後調整，但固定 API、驗收方式、引用／拒答要求與責任期限不變。
-
-| 角色 | 姓名／簽名 | 日期 |
-|---|---|---|
-| Owner（主要負責人） |  |  |
-| Reviewer（另一模組成員） |  |  |
-| 組長／整合負責人 |  |  |
-
-Owner 備註（已確認可投入時段與已知風險）：
-
-______________________________________________________________________
+本模組 owner 由組長指派，並以組長在 repo 公布的分工為準；公布即生效，不另簽名。題目選定後不得更換；核心範圍不得縮減；技術方法可經組長核准後調整，但固定 API、驗收方式、引用／拒答要求與責任期限不變。

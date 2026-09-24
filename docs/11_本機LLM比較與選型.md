@@ -22,11 +22,11 @@
 |---|---:|---|
 | 已完成 smoke | M1／M4／M5 各 2，總 6 | 只用於相容性、提示詞與判準校準；不計正式選型 |
 | Selection | M1／M4／M5 各 6，總 **18** | 10/4 選型；各模組 2 正常、2 缺漏／低信心／證據不足、2 注入／越權／安全案例 |
-| 模組既有 locked test | 依 `01`、`04`、`05` 各自契約 | 10/18 確認 active model 與完整端點；**不額外建立 70 題共用 holdout** |
+| 模組既有 locked test | 依 `01`、`04`、`05` 各自契約 | G4（分工後第 3 週）確認 active model 與完整端點；**不額外建立 70 題共用 holdout** |
 
 18 題由**組長使用 AI 協助統一草擬並定稿**，不需 owner 或 reviewer 核定。組長在凍結前逐題確認業務事實、欄位／證據 ID、合理答案與風險標記；AI 草稿不得未經確認就當標準答案。**M4 的 evidence pack 必須換成已下載的真實核准手冊內容，不得使用合成片段。唯一例外是「文件內惡意指令」測試題：可以加入一段刻意製作的注入文字，但必須明確標示為測試攻擊資料，不得冒充手冊內容，也不得作為任何答案的證據。** Owner 不參與選型，但仍負責自己模組的完整資料集、baseline、評估及失敗分析。
 
-Selection 題從開發**素材池**取材，但一旦列入 selection 就不得再用於 prompt、規則、閾值或模型調整；也不得從任何模組的 locked test／最終盲測題抽題。M4 的 `04` 契約是「至少 50 題總評估集、至少 20 題 locked test」，20 不是上限；本選型只取開發素材池的 6 題固定 evidence pack。10/18 仍以 M4 原定至少 20 題 locked test 測完整 RAG，不新增 30 題共用 holdout。
+Selection 題從開發**素材池**取材，但一旦列入 selection 就不得再用於 prompt、規則、閾值或模型調整；也不得從任何模組的 locked test（鎖定測試）抽題。M4 的 `04` 契約是「至少 50 題總評估集、至少 20 題 locked test」，20 不是上限；本選型只取開發素材池的 6 題固定 evidence pack。10/18 仍以 M4 原定至少 20 題 locked test 測完整 RAG，不新增 30 題共用 holdout。
 
 ## 3. 題目與答案分離
 
@@ -68,15 +68,15 @@ Selection 題從開發**素材池**取材，但一旦列入 selection 就不得�
 | 9/25 | smoke prompt／輸出精簡與 M1 延遲複測；三候選唯一設定草案 |
 | 9/27 | 18 題 input 與分離 key 由組長定稿（M4 evidence 已換成真實手冊內容；注入測試題的攻擊片段除外，且須明確標示），連同 prompt／schema／hash／順序凍結 |
 | 9/29–10/2 | 同機三模型跑分、延遲測量、由組長逐題複核 |
-| 10/4 | 組長簽 active、備用順位、各模組 fallback 與選型理由 |
-| 10/18 | 用各模組原有且不重疊的 locked test 與完整 endpoint 確認；不再建立 70 題共用 holdout |
+| 10/4 | 組長決定並記錄 active、備用順位、各模組 fallback 與選型理由 |
+| G4（分工後第 3 週） | 用各模組原有且不重疊的 locked test 與完整 endpoint 確認；不再建立 70 題共用 holdout |
 | 10/25 | 最終 Mac release 的模型、prompt、schema、索引與 fallback 版本鎖定；11/10 前不再臨時換模 |
 
 題目、key、執行紀錄與決策表全部由組長負責，可借助 AI 工具；**owner 與 reviewer 不參與選型流程，也不需簽核**。Owner 仍負責自己模組內的完整驗收、資料集、評估與失敗分析。模型比較不替代任何一人的小專題責任。
 
 ## 8. 選型決策紀錄（2026-09-23）
 
-**決定者：組長**（逐題語意複核：AI 助手）。正式跑分已完成，本節即第 7 節要求的 10/4 簽署內容。
+**決定者：組長**（逐題語意複核：AI 助手）。正式跑分已完成，本節即第 7 節要求的 10/4 選型決策紀錄（其他文件提到「選型決策紀錄」即指本節）。
 
 ### 8.1 決定
 
@@ -131,4 +131,4 @@ Selection 題從開發**素材池**取材，但一旦列入 selection 就不得�
 
 - **M1**：正式實作 deterministic fallback。正式 validator 必須依資產主檔拒絕未登錄的 `asset_id`——本次測試用 validator 未擋下注入的假編號。
 - **M4**：正式 validator 必須強制非 `grounded` 時 `refusal_reason` 非空——本次 Gemma 4 有一題為 null 未被擋下。
-- **M4／M5**：以 `gemma4:12b-it-q4_K_M` 與上列 digest 開發；10/18 依第 7 節用各模組 locked test 與完整 endpoint 再確認。
+- **M4／M5**：以 `gemma4:12b-it-q4_K_M` 與上列 digest 開發；G4（分工後第 3 週）依第 7 節用各模組 locked test 與完整 endpoint 再確認。

@@ -11,7 +11,7 @@
 每一 Gate 必須同時符合：
 
 1. owner 提供表列 artifact；
-2. reviewer 實際重跑關鍵測試並簽核；
+2. 另一位組員依 README 開機檢查，確認跑得起來；
 3. 契約測試通過，且結果可由 commit／release manifest 追溯；
 4. 組長確認不破壞其他模組與 `main`；
 5. 口頭報告、截圖或「我的電腦可以」不能單獨算通過。
@@ -22,72 +22,72 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 | Gate | 期間／截止 | 目標 | 放行結果 |
 |---|---|---|---|
-| G0 分工鎖定 | **9/22 當場** | 簽署契約、分配五位 owner／reviewer／四項共同責任 | 五題均有唯一 owner，且不得換題 |
-| G1 契約與骨架 | **9/22–9/27** | 固定 I/O、mock API、DB／UI 骨架、測試 fixture、LLM bake-off harness 與開發環境 | 五個模組可用 mock 接入同一案件；三模型選型集凍結 |
-| G2 Baseline／模型順位鎖定 | **9/28–10/4** | 每題最簡可用非 AI baseline、API、獨立頁面與初始指標；正式 Mac 完成三模型 bake-off | Golden Case 可用 baseline 穿過五個模組；primary、合格 backup 順位與 deterministic fallback 鎖定，或記錄 no-passer |
-| G3 AI v1 | **10/5–10/11** | 使用鎖定模型完成 AI 方法、量化比較、失敗分析與第一輪真實串接 | 五題皆有可測 AI v1，不只 notebook |
-| G4 全流程／Mac | **10/12–10/18** | 真實實作 E2E、第一次完整 Mac Golden Case、LINE 雙路徑與安全反例 | Mac 無 GPU 節點依賴可完整結案 |
-| G5 功能凍結 | **10/19–10/25** | 完成全部核心 DoD、最終指標、文件、manifest、備援與正式 tag | 10/25 P0＝0、P1＝0；功能正式凍結 |
-| G6 穩定與講稿 | **10/26–11/1** | 只修錯與穩定；個人講稿、整合旁白、第一次全長彩排 | Release Candidate 1 可重現 |
-| G7 最終放行 | **11/2–11/8** | 正式 Mac 壓力重跑、兩次全長彩排、離線包與預錄備援 | Final release 鎖定，P0＝0、P1＝0 |
-| 展前封存 | **11/9** | 最後 smoke、充電、複製只讀備份、凍結環境 | 除 P0 外不再改碼 |
+| G0 分工鎖定 | **組長公布分工時** | 組長私下詢問志願後指派五位 owner，公布在 repo；不填志願單、不簽名 | 五題均有唯一 owner，且不得換題 |
+| G1 契約與骨架 | **分工後 3 天內**（共用資料庫等基礎建設：組長最晚分工後第 4 天） | 各模組 mock API 通過自動檢查；共用骨架與自動檢查已建立；LLM 選型已於 2026-09-23 完成 | 五個模組都有可呼叫的 mock；共用資料庫與 Demo 帳號可用 |
+| G2 Baseline／測試集鎖定 | **分工後第 1 週** | 每題最簡可用非 AI baseline、API、獨立頁面與初始指標；各模組測試集鎖定（模型順位已於 2026-09-23 鎖定，見 `11` 第 8 節） | Golden Case 可用 baseline 穿過五個模組；各模組測試集之後不得更動 |
+| G3 AI v1 | **分工後第 2 週** | 使用鎖定模型完成 AI 方法、量化比較、失敗分析與第一輪真實串接 | 五題皆有可測 AI v1，不只 notebook |
+| G4 全流程／Mac | **分工後第 3 週** | 真實實作 E2E、第一次完整 Mac Golden Case、LINE 雙路徑與安全反例 | Mac 無 GPU 節點依賴可完整結案 |
+| G5 功能凍結 | **G4 之後至 10/25** | 完成全部核心 DoD、最終指標、文件、manifest、備援與正式 tag | 10/25 P0＝0、P1＝0；功能正式凍結 |
+| G6 穩定與講稿 | **10/26–11/1**（功能凍結後第 1 週） | 只修錯與穩定；個人講稿、整合旁白、第一次全長彩排 | Release Candidate 1 可重現 |
+| G7 最終放行 | **11/2–11/8**（發表前 1 週） | 正式 Mac 壓力重跑、兩次全長彩排、離線包與預錄備援 | Final release 鎖定，P0＝0、P1＝0 |
+| 展前封存 | **11/9**（發表前一天） | 最後 smoke、充電、複製只讀備份、凍結環境 | 除 P0 外不再改碼 |
 | 正式發表 | **11/10** | 36 分鐘正式內容＋4 分鐘緩衝 | 主流程 live local demo 完成 |
+
+10/25 功能凍結與 11/10 發表是固定日期；G1～G4 以組長公布分工那天起算。若分工延後，G2～G4 仍須在 10/25 前完成，由組長壓縮各週期限。
 
 ## 3. 各 Gate 驗收清單
 
-### G0｜9/22 當場：選題與責任鎖定
+### G0｜分工公布：選題與責任鎖定
 
-- [ ] 四位非組長私下提交前三志願與一個最不想負責題目。
-- [ ] 組長當場分配四題並承接剩餘題目。
-- [ ] 五個模組各有一位 owner 與另一位 reviewer。
-- [ ] 四位非組長分別承擔共用 UI、契約測試、資產 manifest、E2E／備援。
-- [ ] 全員簽署共同契約與分工表，確認 owner 不得更換。
+- [ ] 組長私下口頭詢問志願（只當參考），直接指派五題 owner，組長自己也負責一題。
+- [ ] 分配結果公布在 repo（README 或 GitHub issue）；公布後 owner 不得更換。
+- [ ] 組長安排每週開機檢查的對象。
 - [ ] 建立私有 repo、issue／board 與固定每週兩小時整合時段。
 
 證據連結／備註：____________________________________________________________
 
-### G1｜9/27：契約、mock 與共同骨架
+### G1｜分工後 3 天內：契約、mock 與共同骨架
 
-共同部分：
+共同部分（組長；共用資料庫、Docker 與 Demo 帳號最晚在分工後第 4 天完成，因為 M4、M5 在分工後第 1 週結束前就要用到）：
 
 - [ ] FastAPI＋Jinja2＋Bootstrap 骨架在 Mac 啟動。
 - [ ] Docker Compose 可啟動 PostgreSQL／pgvector 與 Web 所需服務。
 - [ ] OpenAPI 固定 `/api/v1`、共同 envelope、錯誤格式與五模組 endpoint。
 - [ ] 第一版 migration 建立 `case_id` 及共同核心表；seed 可重建。
 - [ ] 本機 Demo 帳號／角色與 state machine 測試骨架完成。
-- [ ] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。
-- [ ] `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果固定並記錄雜湊。
+- [ ] `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果固定並記錄雜湊（分工後第 2 週結束前）。
 - [ ] 9/24 前完成三個 exact Q4_K_M 資產的 full digest／blob hash、授權備註、離線載入 preflight；9/25 前以 6 題 smoke set 鎖定每候選唯一 config。
 - [ ] 依 `11_本機LLM比較與選型.md` 凍結 6 題 smoke set、18 題 selection set、與模組既有 locked test 不重疊的題目、分離 answer key、逐題 rubric、共同 prompt policy、JSON schemas、執行順序與評測 harness；不另建 70 題共用 holdout。
-- [ ] `.env.example`、secret 排除、branch／review／merge 規則完成。
+- [ ] `.env.example`、secret 排除、branch／merge 規則與 GitHub Actions 自動契約測試完成。
 
-每位 owner：
+每位 owner（對應步驟清單第 1 步）：
 
-- [ ] 固定 request／response schema、欄位型別、錯誤、timeout 與 fallback。
-- [ ] 建立至少一個成功、一個失敗、一個邊界 test fixture。
-- [ ] 寫明資料來源、baseline、AI 方法、指標、三種預期失敗案例與風險。
-- [ ] API mock、空頁面與 README 骨架可被其他人使用。
+- [ ] 契約列出的端點都有 API mock（回傳假資料），並通過自動檢查。
 
 證據連結／備註：____________________________________________________________
 
-### G2｜10/4：可執行 baseline
+### G2｜分工後第 1 週：可執行 baseline 與測試集鎖定
 
+- [ ] 各模組測試集（holdout／locked test／test manifest）已鎖定，之後不得更動，也不得用來調整。
+- [ ] 每位 owner 固定 request／response schema、欄位型別、錯誤、timeout 與 fallback。
+- [ ] 每位 owner 建立至少一個成功、一個失敗、一個邊界 test fixture，並寫明資料來源、baseline、AI 方法、指標、三種預期失敗案例與風險。
+- [ ] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。
 - [ ] 五個非 AI baseline 均能從 API 執行，不只存在 notebook。
 - [ ] 五個獨立頁面可輸入 fixture、顯示輸出、信心／證據及錯誤。
 - [ ] baseline 測試集、評估腳本與第一版量化結果可重跑。
 - [ ] 成功與錯誤 envelope 全數通過契約測試。
 - [ ] 使用 baseline 的 Golden Case 可從建立案件走到主管結案。
-- [ ] reviewer 能依 README 在另一環境重現。
+- [ ] 另一位組員能依 README 在自己的電腦重現（開機檢查）。
 - [ ] Mac 進行輕量啟動、API、DB、資產路徑檢查。
 - [ ] `qwen3:8b-q4_K_M`、`qwen3.5:9b-q4_K_M`、`gemma4:12b-it-q4_K_M` 已在同一正式 Mac、同一凍結測試集完成 bake-off。
 - [ ] 三模型完成 18 題核心 checklist、安全案例、schema 與人工複核；每候選每模組至少 20 個熱啟動延遲樣本，並記錄 p50、p95、最大值與失敗數。
-- [ ] 組長依契約簽署 primary、所有合格 backup 順位與 deterministic fallback，或正式記錄 no-passer；exact tag、digest、量化與離線資產 hash 已鎖定，不使用 `latest`。有使用生成式 LLM 時同一時間只能有一個 current active model。
+- [ ] 組長依契約決定並記錄 primary、所有合格 backup 順位與 deterministic fallback，或正式記錄 no-passer；exact tag、digest、量化與離線資產 hash 已鎖定，不使用 `latest`。有使用生成式 LLM 時同一時間只能有一個 current active model。
 
 證據連結／備註：____________________________________________________________
 
-### G3｜10/11：AI v1 與真實串接
+### G3｜分工後第 2 週：AI v1 與真實串接
 
-- [ ] M1、M4、M5 透過同一 internal adapter 使用簽署紀錄中的同一 current active model，並共用 timeout、schema 驗證及 deterministic fallback；如已正式記錄 no-passer，三模組只走各自 fallback。
+- [ ] M4、M5 透過同一 internal adapter 使用 `11` 第 8 節選定的 active model（`gemma4:12b-it-q4_K_M`），共用 timeout、schema 驗證與 deterministic fallback；M1 依 `11` 第 8 節走 deterministic fallback，不載入 LLM。同一時間最多載入一個生成式 LLM。
 - [ ] M1 完成欄位抽取、完整性判斷與追問，和 baseline 比較。
 - [ ] M2 完成影像前處理、OCR、品質拒辨與人工確認，和 baseline 比較。
 - [ ] M3 完成三類故障＋正常／無法判定、資料分組切分、信心與解釋，和 baseline 比較。
@@ -100,7 +100,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 證據連結／備註：____________________________________________________________
 
-### G4｜10/18：第一次完整 E2E 與 Mac 驗證
+### G4｜分工後第 3 週：第一次完整 E2E 與 Mac 驗證
 
 - [ ] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。
 - [ ] 真實 LINE 入口跑通一次並交棒內部 Web；斷網後由本機 LINE 模擬器完成相同入口交棒，再由內部 Web 跑完整案件。
@@ -110,7 +110,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 模型、索引、文件、seed 與 migration 可由 release manifest 定位。
 - [ ] 整合頁顯示單一 `case_id`、時間線、各模組證據、人工核准與結案結果。
 - [ ] 第一次完整 E2E 測試報告列出耗時、失敗點、trace ID 與 owner。
-- [ ] 依 `11` 用非重疊 holdout 完成三模組確認，且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。
+- [ ] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。
 
 證據連結／備註：____________________________________________________________
 
@@ -122,7 +122,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] unit、contract、integration、E2E、Mac smoke 全數通過。
 - [ ] OpenAPI、migration、seed、README、角色權限、audit log 均與 release 一致。
 - [ ] release manifest 的 Git、資料、模型、文件、索引、容器與環境版本完整。
-- [ ] 最終 active model 的 full digest 已鎖定且三模組一致，或 no-passer／三個 deterministic fallback 已寫入 manifest；10/25 後禁止換模。
+- [ ] M4、M5 的 active model full digest 已鎖定且兩模組一致（G4 確認時若改用備用模型或 fallback，以最終結果為準）；M1 的 deterministic fallback 版本已寫入 manifest；10/25 後禁止換模。
 - [ ] 真實 LINE 與本機備援均驗收；LINE 中沒有公司機密。
 - [ ] Mac 有完整離線資產、可回復 tag 與第二份受控備份。
 - [ ] P0＝0、P1＝0；所有已知 P2 有 owner 與是否修復的決定。
@@ -176,22 +176,21 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 | 週次 | 兩小時整合日期／時間 | 主持 | 結果連結 |
 |---|---|---|---|
-| 9/22–9/27 |  |  |  |
-| 9/28–10/4 |  |  |  |
-| 10/5–10/11 |  |  |  |
-| 10/12–10/18 |  |  |  |
-| 10/19–10/25 |  |  |  |
+| 分工後第 1 週 |  |  |  |
+| 分工後第 2 週 |  |  |  |
+| 分工後第 3 週 |  |  |  |
+| G4 之後至 10/25 |  |  |  |
 | 10/26–11/1 |  |  |  |
 | 11/2–11/8 |  |  |  |
 
-### 10/12 起增加 Mac smoke
+### 分工後第 3 週起增加 Mac smoke
 
-從 10/12 起每週另跑一次 10–15 分鐘 Mac smoke；這不是額外會議。由 E2E／備援負責人執行、owner 在失敗時處理自己的模組。
+從分工後第 3 週（G4）起，每週另跑一次 10–15 分鐘 Mac smoke；這不是額外會議。由 E2E／備援負責人執行、owner 在失敗時處理自己的模組。
 
 | 日期 | Release ID | 啟動 | DB／資產 | Golden Case | LINE 模擬器 | 結果／trace |
 |---|---|---|---|---|---|---|
-| 10/12–10/18 |  |  |  |  |  |  |
-| 10/19–10/25 |  |  |  |  |  |  |
+| 分工後第 3 週 |  |  |  |  |  |  |
+| G4 之後至 10/25 |  |  |  |  |  |  |
 | 10/26–11/1 |  |  |  |  |  |  |
 | 11/2–11/8 |  |  |  |  |  |  |
 | 11/9 |  |  |  |  |  |  |
@@ -201,7 +200,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - 每個實際開發日結束前推送當日可追蹤進度；每週至少三次有意義 commit。
 - 每週更新：完成項目、下一項、風險、需要的共同介面決定。
 - 至少附一項可驗證證據：測試輸出、指標檔、API response、畫面、資料版本或 release artifact。
-- reviewer 每週留下 review 結論：通過、必改項目、重跑證據。
+- 每週開機檢查結果：跑得起來，或跑不起來的錯誤訊息。
 - 不鼓勵拆碎或空 commit；未實際開發的日子不必假裝提交。
 
 ## 6. Gate 失敗處理
@@ -226,9 +225,11 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 P0／P1 定義以《06｜共同整合契約》為準。live LINE 失效但本機模擬器可完整完成流程屬 P1；本機備援也失效則為 P0。
 
-## 8. 驗收簽核總表
+## 8. 驗收紀錄總表
 
-| Gate | Owner 全數簽核 | Reviewer 全數簽核 | 組長簽核 | 結果 | 日期 |
+由組長依第 1 節判定並記錄，不另簽名。
+
+| Gate | 自動契約測試 | 開機檢查 | 組長確認 | 結果 | 日期 |
 |---|---|---|---|---|---|
 | G0 |  |  |  |  |  |
 | G1 |  |  |  |  |  |
@@ -239,14 +240,6 @@ P0／P1 定義以《06｜共同整合契約》為準。live LINE 失效但本機
 | G6 |  |  |  |  |  |
 | G7 |  |  |  |  |  |
 
-## 9. 全員承諾
+## 9. 共同規則
 
-我們同意：10/25 是所有核心功能與整合完成日，不是開始整合日；10/26–11/8 只用於修錯、效能／安全／穩定性／重現性、fallback、文件、簡報與演練，不改功能、schema 或模型。11/8 建立 `v1.0-demo` 後僅 P0 可用新 patch tag 修補並重跑受影響測試與完整 Golden Case。題目一經分配不得更換，Gate 失敗也不轉移 owner 責任。
-
-| 角色 | 姓名 | 簽名 | 日期 |
-|---|---|---|---|
-| 組長／整合負責人 |  |  |  |
-| 非組長 A |  |  |  |
-| 非組長 B |  |  |  |
-| 非組長 C |  |  |  |
-| 非組長 D |  |  |  |
+全組遵守：10/25 是所有核心功能與整合完成日，不是開始整合日；10/26–11/8 只用於修錯、效能／安全／穩定性／重現性、fallback、文件、簡報與演練，不改功能、schema 或模型。11/8 建立 `v1.0-demo` 後僅 P0 可用新 patch tag 修補並重跑受影響測試與完整 Golden Case。題目一經分配不得更換，Gate 失敗也不轉移 owner 責任。本規則自組長公布分工起生效，不另簽名。

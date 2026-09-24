@@ -245,17 +245,17 @@
 - 斷開 5070、5080 及外部網路後，Golden Case 的資料處理、推論、頁面與 API 仍可完成。
 - 連續跑 10 次不 crash、不殘留錯誤狀態，輸出 schema 一致。
 - 以 Mac 實測並記錄啟動時間、模型載入時間、p50／p95 推論延遲及記憶體峰值。
-- Owner 必須親自在 Mac 上完成一次獨立頁與一次全流程驗收，Reviewer 簽名。
+- Owner 必須親自在 Mac 上完成一次獨立頁與一次全流程驗收，並由組長確認。
 
 ## 12. 每週 Gate
 
 | 日期 | 不可延期的 Gate | 通過證據 |
 |---|---|---|
-| 9/27 | 完成資料清冊、欄位映射、四類標籤、group split manifest、固定 API mock、12 個拒答案例設計 | manifest、mapping、split 檔、OpenAPI／mock、資料洩漏測試 |
-| 10/4 | baseline 可重現；AI v0 能完成 train→evaluate→API；獨立頁可顯示 mock／真實結果 | baseline 指標、模型 v0、API contract test、頁面錄影或截圖 |
-| 10/11 | 鎖定特徵與候選模型；完成校準、低信心機制、SHAP／等價解釋；接入共用 `case_id` | validation 比較表、model card draft、整合測試、首次 Mac 輕量驗證 |
-| 10/18 | 模型與 test manifest 凍結；完整指標、三個失敗案例、模組 04／05 串接及正式 Mac Golden Case 通過 | test 報告、failure report、E2E log、Mac 資源／延遲紀錄 |
-| 10/25 | 核心功能凍結；全部必交物、測試、README、備援與個人講稿完成並合併 `main` | release tag、CI／本機測試報告、artifact hashes、Owner／Reviewer 驗收 |
+| 分工後 3 天內 | 固定 API mock（回傳假資料）通過自動檢查 | OpenAPI／mock、自動檢查綠燈 |
+| 分工後第 1 週 | 先完成資料清冊、欄位映射、四類標籤與 12 個拒答案例設計，並**鎖定 group split／test manifest**（之後不得更動）；再完成可重現的 baseline，AI v0 能完成 train→evaluate→API；獨立頁可顯示 mock／真實結果 | manifest、mapping、split 檔、資料洩漏測試、baseline 指標、模型 v0、API contract test、頁面錄影或截圖 |
+| 分工後第 2 週 | 鎖定特徵與候選模型；完成校準、低信心機制、SHAP／等價解釋；接入共用 `case_id` | validation 比較表、model card draft、整合測試、首次 Mac 輕量驗證 |
+| 分工後第 3 週 | 模型、閾值與校準凍結（test manifest 已於第 1 週鎖定），完成正式評分；完整指標、三個失敗案例、模組 04／05 串接及正式 Mac Golden Case 通過 | test 報告、failure report、E2E log、Mac 資源／延遲紀錄 |
+| 10/25 | 核心功能凍結；全部必交物、測試、README、備援與個人講稿完成並合併 `main` | release tag、CI／本機測試報告、artifact hashes、Owner 自驗與組長確認 |
 
 10/26–11/8 只允許修錯、效能／安全／穩定性／重現性改善、fallback、文件、簡報及彩排；不得新增功能、改資料切分、主要模型或 API schema。11/8 建立 `v1.0-demo` 後僅 P0 可修，且須建立新的 patch tag、重跑全部受影響測試與完整 Golden Case；既有 tag 不得移動。
 
@@ -269,16 +269,6 @@
 - 不依賴遠端 GPU、雲端模型或現場網路完成正式推論。
 - 不額外發展數位分身、即時 IoT 串流、跨品牌泛化或自動再訓練。
 
-## 14. 簽收
+## 14. 分工與生效
 
-本人確認已理解並接受：題目選定後不得更換；核心範圍不得縮減；技術方法可經組長核准後調整，但固定 API、驗收方式與責任期限不變。
-
-| 角色 | 姓名／簽名 | 日期 |
-|---|---|---|
-| Owner（主要負責人） |  |  |
-| Reviewer（另一模組成員） |  |  |
-| 組長／整合負責人 |  |  |
-
-Owner 備註（已確認可投入時段與已知風險）：
-
-______________________________________________________________________
+本模組 owner 由組長指派，並以組長在 repo 公布的分工為準；公布即生效，不另簽名。題目選定後不得更換；核心範圍不得縮減；技術方法可經組長核准後調整，但固定 API、驗收方式與責任期限不變。
