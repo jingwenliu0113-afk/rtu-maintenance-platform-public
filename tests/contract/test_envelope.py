@@ -369,6 +369,9 @@ REQUIRED_ENDPOINTS = {
     "共用（組長）": [
         ("GET", "/api/v1/cases/{case_id}"),
         ("GET", "/api/v1/health"),
+        ("POST", "/api/v1/demo/session"),
+        ("GET", "/api/v1/demo/session"),
+        ("DELETE", "/api/v1/demo/session"),
     ],
 }
 

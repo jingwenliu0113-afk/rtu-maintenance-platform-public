@@ -5,6 +5,8 @@
 
 from fastapi import FastAPI
 
+from app.common.auth import install_demo_login
+from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
@@ -18,6 +20,9 @@ app = FastAPI(
 
 # 所有錯誤（缺欄位、找不到網址、模組自己回的錯）都轉成 ErrorEnvelope
 register_error_handlers(app)
+
+# Demo 登入：伺服器用 session 記住「現在是誰在操作」
+install_demo_login(app)
 
 
 @app.get("/api/v1/health", response_model=SuccessEnvelope)
@@ -41,6 +46,9 @@ def health() -> SuccessEnvelope:
         model_version="skeleton-v0",
     )
 
+
+# 共用的 API：Demo 登入
+app.include_router(demo_login_router)
 
 # 各模組的 API（router.py）掛在這裡。每多一個人完成，就多一行。
 app.include_router(fault_analysis_router)

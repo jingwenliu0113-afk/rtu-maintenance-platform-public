@@ -2,4 +2,5 @@
 # 安裝方式： pip install -r requirements.txt
 
 fastapi[standard]
+itsdangerous        # Demo 登入的 session 用它簽章，防止被竄改
 pytest
