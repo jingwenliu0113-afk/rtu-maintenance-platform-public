@@ -97,12 +97,12 @@ class WorkOrderActionRequest(BaseModel):
 def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
                                actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
-    依 M1～M4 的結果，用規則版產生工單建議。只有主管可以看。
+    依 M1～M4 的結果，用規則版產生工單建議。主管和 AI（system_agent）可以用（docs/06 第 3 節）。
     只是建議，不會改案件狀態；建議原樣保留，並記一筆稽核紀錄。
     """
     started = time.perf_counter()
-    if actor.role != "supervisor":
-        raise ApiError(403, "FORBIDDEN", "只有主管可以查看決策建議", module=MODULE)
+    if actor.role not in ("supervisor", "system_agent"):
+        raise ApiError(403, "FORBIDDEN", "只有主管和系統可以產生決策建議", module=MODULE)
     store.require_case(case_id)
     request_id = str(uuid4())
 
