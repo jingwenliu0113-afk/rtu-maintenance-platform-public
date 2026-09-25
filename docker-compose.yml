@@ -1,0 +1,24 @@
+# 共用資料庫（docs/06 第 6 節）：PostgreSQL 17＋pgvector（M4 查手冊的向量搜尋會用到）
+#   啟動： docker compose up -d
+#   停止： docker compose down（資料存在 rtu_db_data，停止後不會消失）
+# 帳號密碼從 .env 讀，範本見 .env.example。
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?請先把 .env.example 複製成 .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?請先在 .env 設定 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?請先在 .env 設定 POSTGRES_DB}
+    ports:
+      - "127.0.0.1:5432:5432"  # 只開給自己這台電腦連
+    volumes:
+      - rtu_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  rtu_db_data:
