@@ -212,6 +212,30 @@ data_factory/work/*
 # its inspection report, manifest, labels, paths, and SHA-256 values remain tracked.
 data_factory/releases/*/m3/case_files/
 
+# ---- 機密與大型檔案：整個 repo 一律不進版控 ----
+# 環境變數：.env 的各種變體都擋，只有範本 .env.example 可以提交
+.env.*
+!.env.example
+# 答案 key、未公開的證據原文（不管放在哪個資料夾）
+**/private_keys/
+**/private_evidence/
+# 手冊 PDF：只提交網址、ID、SHA-256，不提交 PDF 本體（docs/04、document_manifest.csv）
+*.pdf
+# 模型權重、序列化模型、向量索引（放受控位置，repo 只記 manifest 與雜湊）
+*.gguf
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.pkl
+*.joblib
+*.faiss
+# 只擋根目錄的 models/、indexes/，不影響 app/models/ 這類程式資料夾
+/models/
+/indexes/
+
 # Ruff stuff:
 .ruff_cache/
 

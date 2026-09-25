@@ -5,13 +5,18 @@
 
 from fastapi import FastAPI
 
+from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
-from app.modules.fault_analysis.router import router as fault_analysis_router  # ←
+from app.modules.fault_analysis.pages import pages as fault_analysis_pages
+from app.modules.fault_analysis.router import router as fault_analysis_router
 
 app = FastAPI(
     title="企業 AI 維運案件協作平台",
     version="0.1.0",
 )
+
+# 所有錯誤（缺欄位、找不到網址、模組自己回的錯）都轉成 ErrorEnvelope
+register_error_handlers(app)
 
 
 @app.get("/api/v1/health", response_model=SuccessEnvelope)
@@ -36,5 +41,8 @@ def health() -> SuccessEnvelope:
     )
 
 
-# 各模組的路由掛在這裡。每多一個人完成，就多一行。
-app.include_router(fault_analysis_router)  # ←
+# 各模組的 API（router.py）掛在這裡。每多一個人完成，就多一行。
+app.include_router(fault_analysis_router)
+
+# 各模組的頁面（pages.py）掛在這裡，網址 /demo 開頭。
+app.include_router(fault_analysis_pages)

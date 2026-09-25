@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # 模組代號：每個人回傳時填自己的
@@ -48,7 +48,14 @@ EvidenceType = Literal[
 
 
 class Evidence(BaseModel):
-    """一項可追溯的證據。每個模組的判斷都要附上來源。"""
+    """
+    一項可追溯的證據。每個模組的判斷都要附上來源。
+
+    type 和 id 是必填；各模組可以再加自己的欄位（例如 M4 的 citation_id、page、
+    section、excerpt，M3 的 feature），會原樣保留在回應裡（docs/06 第 5.2 節）。
+    """
+    model_config = ConfigDict(extra="allow")
+
     type: EvidenceType
     id: str
     locator: str | None = None

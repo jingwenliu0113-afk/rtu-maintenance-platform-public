@@ -10,13 +10,18 @@
     pytest -v
 """
 
+import importlib
 import warnings
+from pathlib import Path
 
 import pytest
+from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from app.common.schemas import ErrorEnvelope, SuccessEnvelope
+import app as app_package
+from app.common.errors import ApiError, register_error_handlers
+from app.common.schemas import ErrorEnvelope, Evidence, SuccessEnvelope
 from app.main import app
 
 client = TestClient(app)
@@ -56,8 +61,46 @@ def _collect(routes, seen=None):
 
 
 def api_routes() -> list[APIRoute]:
-    """所有掛在 /api 底下的路由。"""
+    """已經接上 main.py、掛在 /api 底下的路由。"""
     return [r for r in _collect(app.routes) if r.path.startswith("/api")]
+
+
+MODULES_DIR = Path(app_package.__file__).parent / "modules"
+
+
+def module_router_files() -> list[Path]:
+    """每個模組資料夾裡的 router.py（不管有沒有接上 main.py）。"""
+    return sorted(MODULES_DIR.glob("*/router.py"))
+
+
+def module_routers() -> list[APIRouter]:
+    """載入每個模組的 router。載入失敗的先略過，test_module_router_imports 會報出來。"""
+    routers = []
+    for path in module_router_files():
+        try:
+            module = importlib.import_module(f"app.modules.{path.parent.name}.router")
+        except Exception:
+            continue
+        if isinstance(getattr(module, "router", None), APIRouter):
+            routers.append(module.router)
+    return routers
+
+
+def all_api_routes() -> list[APIRoute]:
+    """
+    格式檢查用的路由清單：已接上的 API＋各模組 router.py 裡的全部路由。
+
+    組員不能改 main.py，所以他的 router 在組長接上之前，只有這裡掃得到。
+    router.py 裡的路由一律視為 API（頁面請寫在 pages.py），不管網址長怎樣都要檢查。
+    """
+    candidates = [*api_routes(), *(r for router in module_routers() for r in _collect(router.routes))]
+    seen, routes = set(), []
+    for route in candidates:
+        key = (tuple(sorted(route.methods or ())), route.path)
+        if key not in seen:
+            seen.add(key)
+            routes.append(route)
+    return routes
 
 
 def route_id(route: APIRoute) -> str:
@@ -113,7 +156,16 @@ def test_route_walk_matches_openapi():
     )
 
 
-@pytest.mark.parametrize("route", api_routes(), ids=route_id)
+@pytest.mark.parametrize("path", module_router_files(), ids=lambda path: path.parent.name)
+def test_module_router_imports(path: Path):
+    """每個模組的 router.py 都要能正常載入，而且裡面要有 router = APIRouter(...)。"""
+    module = importlib.import_module(f"app.modules.{path.parent.name}.router")
+    assert isinstance(getattr(module, "router", None), APIRouter), (
+        f"{path.relative_to(MODULES_DIR.parent.parent)} 裡找不到 router = APIRouter(...)。"
+    )
+
+
+@pytest.mark.parametrize("route", all_api_routes(), ids=route_id)
 def test_route_uses_api_v1_prefix(route: APIRoute):
     """所有 API 一律掛在 /api/v1 底下。"""
     assert route.path.startswith("/api/v1/"), (
@@ -122,7 +174,7 @@ def test_route_uses_api_v1_prefix(route: APIRoute):
     )
 
 
-@pytest.mark.parametrize("route", api_routes(), ids=route_id)
+@pytest.mark.parametrize("route", all_api_routes(), ids=route_id)
 def test_route_declares_shared_envelope(route: APIRoute):
     """所有 API 一律用共同回應格式，不可以自己發明。"""
     model = route.response_model
@@ -173,18 +225,116 @@ def test_health_returns_valid_envelope():
     assert envelope.model_version, "model_version 不可以空白，規則 baseline 也要填"
 
 
+CASE_ID = "11111111-1111-4111-8111-111111111111"
+
+# docs/03 第 4.2 節的最小合法請求。M3 owner 之後把欄位改成必填，這支測試仍然成立。
+M3_MINIMAL_REQUEST = {
+    "telemetry_dataset_id": "lbnl-rtu-experimental-v1",
+    "telemetry_window_id": "exp_case_001_window_01",
+    "observations": [
+        {
+            "timestamp": "2026-09-21T09:00:00+08:00",
+            "outdoor_air_temp_c": 30.2,
+            "return_air_temp_c": 25.1,
+            "mixed_air_temp_c": 27.4,
+            "supply_air_temp_c": 15.8,
+            "oa_damper_command_pct": 42.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1,
+        }
+    ],
+    "source_evidence_ids": [],
+}
+
+
 def test_mock_fault_analysis_returns_valid_envelope():
     """M3 範例端點：確認範本本身是合格的，組員照抄才不會錯。"""
-    case_id = "11111111-1111-4111-8111-111111111111"
-    response = client.post(f"/api/v1/cases/{case_id}/fault-analyses")
-    assert response.status_code == 200, f"回了 {response.status_code}：{response.text}"
+    response = client.post(f"/api/v1/cases/{CASE_ID}/fault-analyses", json=M3_MINIMAL_REQUEST)
+    assert response.status_code == 201, (
+        f"建立型的 POST 成功要回 201 Created（docs/03 第 4.2 節），實際回了 {response.status_code}：{response.text}"
+    )
 
     envelope = SuccessEnvelope.model_validate(response.json())
-    assert envelope.case_id == case_id, "回傳的 case_id 必須等於網址裡的 case_id"
+    assert envelope.case_id == CASE_ID, "回傳的 case_id 必須等於網址裡的 case_id"
     assert envelope.module == "rtu_fault_analysis"
     assert envelope.confidence is None or 0.0 <= envelope.confidence <= 1.0, (
         "confidence 必須介於 0 到 1 之間，不適用時請填 None"
     )
+    # evidence 裡模組自己加的欄位（feature）要原樣出現在回應裡，不能被丟掉
+    assert response.json()["evidence"][0].get("feature") == "oa_damper_command_pct"
+
+
+# --------------------------------------------------------------------------
+# 3b. 錯誤一律回 ErrorEnvelope（docs/06 第 5.3 節）
+# --------------------------------------------------------------------------
+
+def test_evidence_keeps_module_specific_fields():
+    """evidence 除了 type、id，模組可以加自己的欄位（例如 M4 的引用資訊），不可以被悄悄丟掉。"""
+    evidence = Evidence(
+        type="document_chunk", id="trane-doc-001-p42-c03",
+        citation_id="C1", document_id="trane-doc-001", page=42,
+        section="Outdoor Air Damper Inspection", chunk_id="trane-doc-001-p42-c03", excerpt="...",
+    )
+    dumped = SuccessEnvelope(module="common", evidence=[evidence], model_version="t").model_dump(mode="json")
+    for field in ("citation_id", "document_id", "page", "section", "chunk_id", "excerpt"):
+        assert field in dumped["evidence"][0], f"evidence 的 {field} 被丟掉了"
+
+
+def test_missing_required_field_returns_error_envelope_400():
+    """缺必填欄位要回 400 ErrorEnvelope（FastAPI 預設的 422 不符合 docs/06）。"""
+    secret = "不應該出現在錯誤回應裡的使用者輸入"
+    response = client.post(f"/api/v1/cases/{CASE_ID}/fault-analyses", json={"note": secret})
+    assert response.status_code == 400, f"缺欄位應回 400，實際 {response.status_code}：{response.text}"
+
+    envelope = ErrorEnvelope.model_validate(response.json())
+    assert envelope.case_id == CASE_ID
+    assert envelope.error.code == "INVALID_REQUEST"
+    fields = {item["field"] for item in envelope.error.details["fields"]}
+    assert "body.telemetry_dataset_id" in fields, f"應指出缺哪個欄位，實際：{fields}"
+    assert secret not in response.text, "錯誤回應不可以回傳使用者送來的原始內容"
+
+
+def test_unknown_api_route_returns_error_envelope_404():
+    """找不到的網址也要回 ErrorEnvelope，不是 FastAPI 預設的 {"detail": ...}。"""
+    response = client.get("/api/v1/this-route-does-not-exist")
+    assert response.status_code == 404
+    envelope = ErrorEnvelope.model_validate(response.json())
+    assert envelope.error.code == "NOT_FOUND"
+
+
+def test_api_error_and_unexpected_error_use_error_envelope():
+    """模組 raise ApiError、或程式出了沒預料的錯，都要回 ErrorEnvelope，且不洩漏內部細節。"""
+    demo = FastAPI()
+    register_error_handlers(demo)
+
+    @demo.get("/api/v1/cases/{case_id}/raise-api-error")
+    def raise_api_error(case_id: str):
+        raise ApiError(409, "INVALID_TRANSITION", "目前狀態不能執行這個動作", module="work_order_decision")
+
+    @demo.get("/api/v1/boom")
+    def boom():
+        raise RuntimeError("/Users/someone/secret/path token=abc123")
+
+    demo_client = TestClient(demo, raise_server_exceptions=False)
+
+    response = demo_client.get(f"/api/v1/cases/{CASE_ID}/raise-api-error")
+    assert response.status_code == 409
+    envelope = ErrorEnvelope.model_validate(response.json())
+    assert (envelope.module, envelope.error.code, envelope.case_id) == ("work_order_decision", "INVALID_TRANSITION", CASE_ID)
+
+    response = demo_client.get("/api/v1/boom")
+    assert response.status_code == 500
+    assert ErrorEnvelope.model_validate(response.json()).error.code == "INTERNAL_ERROR"
+    assert "token" not in response.text and "/Users/" not in response.text, "500 錯誤不可以洩漏路徑或 token"
+
+
+def test_demo_page_is_html_and_not_in_api_docs():
+    """頁面（pages.py）回 HTML、網址不在 /api 底下，也不出現在 API 文件裡。"""
+    response = client.get("/demo/fault-analysis")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "/demo/fault-analysis" not in app.openapi()["paths"]
 
 
 # --------------------------------------------------------------------------

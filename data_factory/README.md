@@ -27,13 +27,15 @@ data_factory/
 └── work/          # 大型原始 ZIP 與真實手冊（不進 Git）
 ```
 
-## 產生第一版草稿
+## 草稿版本
+
+**`draft-v001` 已經產生並提交，組員不用再跑產生器。** 產生器不會覆寫已存在的版本；之後若要重產，請用新的版本號：
 
 ```bash
-python -m data_factory.build_all --release-id draft-v001
+python -m data_factory.build_all --release-id draft-v002
 ```
 
-這個指令在 `data_factory/releases/draft-v001/` 產生：
+`data_factory/releases/draft-v001/` 裡有：
 
 - M1 的 80 筆案件骨架與 AI generation jobs；
 - M2 的 60 張乾淨 PNG、30 張負例 PNG、30 張手機實拍 target／待拍清單；
