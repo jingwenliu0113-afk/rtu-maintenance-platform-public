@@ -9,6 +9,9 @@ M5 工單流程｜API 測試
 - 角色不對 403、狀態不對 409、版本不對 409；被擋下時狀態不變，而且留下安全紀錄
 - 每個動作一定要填的欄位沒填，回 400（docs/05 第 5.5 節）
 - 查詢：主管、稽核看全部；技師只看指派給自己的；報修者、Demo 管理不能看
+第 4 步：
+- 決策建議由規則版產生，引用的上游紀錄必須屬於同一個案件
+- 用建議直接帶入草稿，一路走到結案；上游有問題時，草稿上看得到警告
 
 在本機執行（在 rtu-maintenance-platform 資料夾裡）：
     pytest app/modules/work_order -q
@@ -23,7 +26,7 @@ from fastapi.testclient import TestClient
 from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
-from app.modules.work_order import store
+from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
 
 # 用一個只掛 M5 的小 app 來測：其他模組就算壞了，也不影響 M5 的測試。
@@ -34,17 +37,8 @@ install_demo_login(m5_app)
 m5_app.include_router(router)
 client = TestClient(m5_app)
 
-# docs/05 第 5.2 節的請求範例
-SUGGESTION_REQUEST = {
-    "intake_id": "33333333-3333-4333-8333-333333333333",
-    "evidence_ids": ["44444444-4444-4444-8444-444444444444"],
-    "fault_analysis_id": "55555555-5555-4555-8555-555555555555",
-    "knowledge_answer_id": "66666666-6666-4666-8666-666666666666",
-}
-
-# docs/05 第 5.3 節的請求範例
+# docs/05 第 5.3 節的請求範例（沒有引用決策建議：主管自己填的草稿）
 DRAFT_REQUEST = {
-    "decision_suggestion_id": "77777777-7777-4777-8777-777777777777",
     "title": "檢查 RTU 外氣風門作動",
     "priority": "high",
     "description": "依案件證據建立的待核准草稿",
@@ -88,6 +82,7 @@ HAPPY_PATH = [
 def clean_start():
     """每個測試都從空的資料開始，而且預設沒有登入。"""
     store.reset()
+    upstream.reset()
     m5_app.dependency_overrides.clear()
     yield
     m5_app.dependency_overrides.clear()
@@ -482,20 +477,117 @@ def test_unknown_work_order_and_case_return_404():
     assert create_draft(str(uuid4())).status_code == 404
 
 
-# ---------- 決策建議（內容還是假資料，第 7 步換成 AI） ----------
+# ---------- 第 4 步：規則版的決策建議 ----------
 
-def test_decision_suggestion_needs_supervisor_and_existing_case():
-    """決策建議：主管可以看、回 200，而且一定要人工確認；技師回 403；找不到案件回 404。"""
-    case_id = new_case()
+# M1 報修資料齊全時的樣子（docs/01 第 4.2 節）
+BASE_INTAKE = {
+    "site_code": "TPE-01",
+    "asset_id": "RTU-03",
+    "asset_description": None,
+    "symptom_summary": "二樓辦公室很悶，出風口的風是熱的",
+    "impact_level": "medium",
+    "safety_concern": False,
+}
+
+
+def register_upstream(case_id, *, label="oa_damper_stuck", low_confidence=False, answer_status="grounded"):
+    """登記這個案件的 M1、M3、M4 結果（第 4 步先用假的上游紀錄），回傳要送給決策建議的請求。"""
+    ids = {name: str(uuid4()) for name in ("intake", "fault_analysis", "knowledge_answer")}
+    upstream.register("intake", ids["intake"], case_id, BASE_INTAKE, version="intake-v1")
+    upstream.register("fault_analysis", ids["fault_analysis"], case_id,
+                      {"label": label, "confidence": 0.45 if low_confidence else 0.87, "low_confidence": low_confidence},
+                      version="rtu-fault-v1.0.0")
+    upstream.register("knowledge_answer", ids["knowledge_answer"], case_id,
+                      {"answer": "依核准文件，可先檢查致動器連結、命令與回授是否一致。", "answer_status": answer_status,
+                       "refusal_reason": None if answer_status == "grounded" else "找不到核准文件"},
+                      version="rtu-kb-v1.0.0")
+    return {"intake_id": ids["intake"], "evidence_ids": [],
+            "fault_analysis_id": ids["fault_analysis"], "knowledge_answer_id": ids["knowledge_answer"]}
+
+
+def suggest_for(case_id, **upstream_changes):
     act_as("supervisor_a")
-    response = client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=SUGGESTION_REQUEST)
+    return client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=register_upstream(case_id, **upstream_changes))
+
+
+def create_draft_from(case_id, suggestion, actor_id="system_agent"):
+    """把規則版的建議直接帶入工單草稿（固定表單）。"""
+    act_as(actor_id)
+    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json={
+        "decision_suggestion_id": suggestion["decision_suggestion_id"],
+        "title": suggestion["suggested_title"],
+        "priority": suggestion["suggested_priority"],
+        "description": suggestion["description"],
+        "recommended_actions": suggestion["suggested_actions"],
+        "safety_notes": suggestion["safety_notes"],
+    })
+
+
+def test_decision_suggestion_uses_rule_baseline():
+    """決策建議由規則版產生：回 200、一定要人工確認；引用了哪些上游紀錄和版本都附上（docs/05 第 5.2、7 節）。"""
+    case_id = new_case()
+    response = suggest_for(case_id)
     assert response.status_code == 200, response.text
-    envelope = SuccessEnvelope.model_validate(response.json())
+    body = response.json()
+    envelope = SuccessEnvelope.model_validate(body)
     assert envelope.case_id == case_id
     assert envelope.needs_human_review is True
-    assert envelope.data["suggested_priority"] in {"low", "medium", "high", "critical"}
+    assert envelope.model_version == "rule-baseline-v1"
+    assert (envelope.data["suggested_priority"], envelope.data["method"]) == ("high", "rule_baseline")
+    assert envelope.data["decision_suggestion_id"] and envelope.data["suggested_actions"]
+    assert {ref["record_type"] for ref in body["evidence"]} == {"intake", "fault_analysis", "knowledge_answer"}
 
+
+def test_decision_suggestion_access_and_other_case_ids():
+    """技師不能看決策建議（403）；找不到案件回 404；拿別的案件的紀錄 ID 來用，也當作找不到（404，docs/06 第 5.2 節）。"""
+    case_id = new_case()
+    request = register_upstream(case_id)
     act_as("technician_a")
-    assert client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=SUGGESTION_REQUEST).status_code == 403
+    assert client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=request).status_code == 403
     act_as("supervisor_a")
-    assert client.post(f"/api/v1/cases/{uuid4()}/decision-suggestions", json=SUGGESTION_REQUEST).status_code == 404
+    assert client.post(f"/api/v1/cases/{uuid4()}/decision-suggestions", json=request).status_code == 404
+    other_case = new_case()
+    assert client.post(f"/api/v1/cases/{other_case}/decision-suggestions", json=request).status_code == 404
+
+
+def test_rule_baseline_flow_from_suggestion_to_closed():
+    """規則版整條流程：規則產生建議 → 系統用建議帶入草稿 → 主管核准 → 指派 → 技師作業、送驗 → 主管結案（tasks/M5 第 4 步）。"""
+    case_id = new_case()
+    suggestion = suggest_for(case_id).json()["data"]
+    draft = create_draft_from(case_id, suggestion)
+    assert draft.status_code == 201, draft.text
+    data = draft.json()["data"]
+    assert (data["priority"], data["decision_suggestion_id"]) == ("high", suggestion["decision_suggestion_id"])
+    assert data["created_by"] == "system_agent"
+
+    work_order_id, version = data["work_order_id"], data["version"]
+    for action, actor_id, next_state in HAPPY_PATH:
+        response = do(work_order_id, action, actor_id, version, **FIELDS.get(action, {}))
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["case_state"] == next_state
+        version = response.json()["data"]["version"]
+
+    actions = [event["action"] for event in audit_events(work_order_id)]
+    assert actions[:2] == ["decision_suggestion", "create_draft"]
+    assert actions[-1] == "verify_and_close"
+
+
+def test_low_confidence_warning_is_shown_on_the_draft():
+    """上游信心不足：建議和草稿上都要有醒目的警告，主管看得到（docs/05 第 10 節）。"""
+    case_id = new_case()
+    suggestion = suggest_for(case_id, low_confidence=True).json()
+    assert suggestion["status"] == "needs_review"
+    assert "low_confidence" in suggestion["data"]["warning_codes"]
+
+    draft = create_draft_from(case_id, suggestion["data"])
+    assert draft.status_code == 201, draft.text
+    assert draft.json()["warnings"], "草稿上也要看得到警告"
+    assert "low_confidence" in draft.json()["data"]["warning_codes"]
+
+
+def test_draft_with_unknown_suggestion_returns_404():
+    """草稿引用了找不到、或別的案件的決策建議，回 404。"""
+    case_id = new_case()
+    suggestion = suggest_for(case_id).json()["data"]
+    assert create_draft_from(new_case(), suggestion).status_code == 404
+    assert create_draft_from(case_id, {**suggestion, "decision_suggestion_id": str(uuid4())}).status_code == 404

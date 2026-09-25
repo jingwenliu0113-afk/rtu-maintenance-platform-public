@@ -1,12 +1,13 @@
 """
 M5 工單決策與結案 — API 路由
 
-第 2 步：狀態機與角色權限。
 - 「誰在操作」一律從登入 session 取得（current_actor），不相信 request 裡自己填的角色或 actor_id。
-- 規則在 state_machine.py；資料和稽核紀錄在 store.py（先放在記憶體，第 3 步換成資料庫）。
-- 決策建議的內容還是寫死的假資料，第 7 步換成 AI。
+- 狀態機規則在 state_machine.py；資料和稽核紀錄在 store.py（先放在記憶體，第 3 步換成資料庫）。
+- 決策建議由規則版產生（baseline.py，第 4 步）；上游結果從 upstream.py 讀（第 8 步接上真的 M1～M4）。
+  第 7 步加上 AI 版，規則版的優先級當安全下限。
 """
 
+import time
 from typing import Literal
 from uuid import uuid4
 
@@ -16,14 +17,13 @@ from pydantic import BaseModel, Field
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState, Evidence, SuccessEnvelope
-from app.modules.work_order import store
+from app.modules.work_order import baseline, store, upstream
 from app.modules.work_order.state_machine import MODULE, Action
 
 router = APIRouter(prefix="/api/v1", tags=["M5 工單決策"])
 
 # 工單流程由固定規則（狀態機）處理，不是模型；model_version 照 docs/06 一樣要填
 RULES_VERSION = "state-machine-v1"
-MOCK_DECISION_SUGGESTION_ID = "00000000-0000-0000-0000-000000000501"
 
 # 建議優先級只有這四種（docs/05 第 5.2 節）
 Priority = Literal["low", "medium", "high", "critical"]
@@ -92,30 +92,42 @@ class WorkOrderActionRequest(BaseModel):
 @router.post("/cases/{case_id}/decision-suggestions", response_model=SuccessEnvelope)
 def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
                                actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """依 M1～M4 的結果產生工單建議，只有主管可以看。只是建議，不會改案件狀態。內容還是固定假資料。"""
+    """
+    依 M1～M4 的結果，用規則版產生工單建議。只有主管可以看。
+    只是建議，不會改案件狀態；建議原樣保留，並記一筆稽核紀錄。
+    """
+    started = time.perf_counter()
     if actor.role != "supervisor":
         raise ApiError(403, "FORBIDDEN", "只有主管可以查看決策建議", module=MODULE)
     store.require_case(case_id)
+    request_id = str(uuid4())
+
+    # 引用的上游紀錄都必須屬於這個案件，不符就 404
+    intake = upstream.get("intake", body.intake_id, case_id)
+    photos = [upstream.get("evidence", evidence_id, case_id) for evidence_id in body.evidence_ids]
+    fault_analysis = upstream.get("fault_analysis", body.fault_analysis_id, case_id)
+    knowledge_answer = upstream.get("knowledge_answer", body.knowledge_answer_id, case_id)
+    evidence_refs = [
+        {"type": "record", "record_type": record["record_type"], "id": record["id"], "version": record["version"]}
+        for record in (intake, *photos, fault_analysis, knowledge_answer)
+    ]
+
+    suggestion = baseline.suggest(intake["data"], fault_analysis["data"], knowledge_answer["data"])
+    record = store.save_suggestion(case_id, suggestion, evidence_refs, baseline.RULES_VERSION, actor, request_id)
     return SuccessEnvelope(
+        request_id=request_id,
         case_id=case_id,
         module="work_order_decision",
-        status="success",
-        data={
-            "decision_suggestion_id": MOCK_DECISION_SUGGESTION_ID,
-            "suggested_priority": "high",
-            "suggested_title": "檢查 RTU 外氣風門作動",
-            "suggested_actions": ["確認命令與回授", "檢查致動器連結與機械阻塞"],
-        },
-        confidence=0.81,
-        evidence=[
-            {"type": "record", "record_type": "fault_analysis",
-             "id": body.fault_analysis_id, "version": "rtu-fault-v1.0.0"},
-            {"type": "record", "record_type": "knowledge_answer",
-             "id": body.knowledge_answer_id, "version": "rtu-kb-v1.0.0"},
-        ],
-        # 不論 confidence 多高，決策建議一定要人工確認（docs/05 第 5.2 節）
+        # 上游有問題（信心不足、缺資料、查手冊沒依據）時回 needs_review，不硬猜（docs/06 第 5.2 節）
+        status="needs_review" if suggestion["warning_codes"] else "success",
+        data={"decision_suggestion_id": record["decision_suggestion_id"], **suggestion},
+        confidence=None,  # 規則版沒有模型信心分數，不虛構
+        evidence=evidence_refs,
+        # 不論怎麼產生，決策建議一定要人工確認（docs/05 第 5.2 節）
         needs_human_review=True,
-        model_version="mock-v0",
+        warnings=suggestion["warnings"],
+        model_version=baseline.RULES_VERSION,
+        processing_ms=int((time.perf_counter() - started) * 1000),
     )
 
 
@@ -125,10 +137,19 @@ def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
 @router.post("/cases/{case_id}/work-order-drafts", response_model=SuccessEnvelope, status_code=201)
 def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response: Response,
                             actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """建立等待主管核准的工單草稿。這不是核准。"""
+    """
+    建立等待主管核准的工單草稿。這不是核准。
+    有引用決策建議時，建議的警告和證據引用一起帶進草稿，主管看得到（docs/05 第 10 節）。
+    """
     request_id = str(uuid4())
     draft = body.model_dump(exclude={"evidence_refs"})
     evidence_refs = [ref.model_dump(exclude_none=True) for ref in body.evidence_refs]
+    draft["warnings"], draft["warning_codes"] = [], []
+    if body.decision_suggestion_id:
+        suggestion = store.get_suggestion(case_id, body.decision_suggestion_id)  # 別的案件的建議回 404
+        draft["warnings"], draft["warning_codes"] = suggestion["warnings"], suggestion["warning_codes"]
+        evidence_refs = suggestion["evidence_refs"] + evidence_refs
+
     work_order, created = store.create_or_update_draft(case_id, draft, evidence_refs, actor, request_id)
     if not created:
         response.status_code = 200
@@ -137,10 +158,11 @@ def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response:
         request_id=request_id,
         case_id=case_id,
         module="work_order_decision",
-        status="success",
+        status="needs_review" if work_order["warnings"] else "success",
         data=work_order,
         evidence=evidence,
         needs_human_review=True,
+        warnings=work_order["warnings"],
         model_version=RULES_VERSION,
     )
 
@@ -227,6 +249,7 @@ def get_work_order(work_order_id: str, actor: Actor = Depends(current_actor)) ->
         data=work_order,
         evidence=evidence,
         needs_human_review=False,
+        warnings=work_order["warnings"],
         model_version=RULES_VERSION,
     )
 

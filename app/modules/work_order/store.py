@@ -1,10 +1,11 @@
 """
 M5 工單流程 — 資料與稽核紀錄（第 2 步先放在記憶體；第 3 步換成共用的 PostgreSQL）
 
-存三種東西：
+存四種東西：
 - 案件狀態：案件的流程狀態只有這一份（docs/05 第 4.1 節），工單不另外存一套狀態
+- 決策建議：規則版（之後是 AI）產生的建議，原樣保留，草稿用 decision_suggestion_id 引用
 - 工單：一個案件只有一張（docs/05 第 5.3 節）
-- 稽核紀錄：每個動作、每次被擋下都記一筆；同一個案件的紀錄串成雜湊鏈，偷改會被發現
+- 稽核紀錄：每次建議、每個動作、每次被擋下都記一筆；同一個案件的紀錄串成雜湊鏈，偷改會被發現
 
 所有會改資料的操作，都先經過 state_machine.check_action 檢查。
 伺服器重開，記憶體裡的資料就會清空。
@@ -27,8 +28,9 @@ from app.modules.work_order.state_machine import MODULE, check_action
 READ_ROLES = frozenset({"supervisor", "auditor", "technician"})
 # 看得到稽核紀錄的角色
 AUDIT_READ_ROLES = frozenset({"supervisor", "auditor"})
-# 工單草稿的內容欄位；主管可以修改的是除了 decision_suggestion_id 以外的這些（docs/05 第 5.4 節）
-DRAFT_FIELDS = ("decision_suggestion_id", "title", "priority", "description", "recommended_actions", "safety_notes")
+# 工單草稿的內容欄位；主管可以修改的是 EDITABLE_FIELDS（docs/05 第 5.4 節），警告不能被改掉
+DRAFT_FIELDS = ("decision_suggestion_id", "title", "priority", "description", "recommended_actions", "safety_notes",
+                "warnings", "warning_codes")
 EDITABLE_FIELDS = ("title", "priority", "description", "recommended_actions", "safety_notes")
 # 各動作一定要填的欄位（docs/05 第 5.5 節）
 REQUIRED_FIELDS = {
@@ -42,6 +44,7 @@ REQUIRED_FIELDS = {
 
 _lock = threading.Lock()  # 兩個請求同時進來時，一次只讓一個改資料
 _cases: dict[str, CaseState] = {}
+_suggestions: dict[str, dict[str, Any]] = {}
 _work_orders: dict[str, dict[str, Any]] = {}
 _work_order_by_case: dict[str, str] = {}
 _audit_events: list[dict[str, Any]] = []
@@ -51,6 +54,7 @@ def reset() -> None:
     """清空全部資料（測試用）。"""
     with _lock:
         _cases.clear()
+        _suggestions.clear()
         _work_orders.clear()
         _work_order_by_case.clear()
         _audit_events.clear()
@@ -83,10 +87,12 @@ def _hash(event: dict[str, Any]) -> str:
 
 
 def _record(case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
-            before: dict[str, Any], after: dict[str, Any], request_id: str, **extra: Any) -> dict[str, Any]:
+            before: dict[str, Any], after: dict[str, Any], request_id: str,
+            evidence_refs: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
     """寫一筆稽核紀錄，接在同一個案件的上一筆後面（雜湊鏈）。"""
     previous = next((event for event in reversed(_audit_events) if event["case_id"] == case_id), None)
-    evidence_refs = work_order["evidence_refs"] if work_order else []
+    if evidence_refs is None:
+        evidence_refs = work_order["evidence_refs"] if work_order else []
     event = {
         "audit_event_id": str(uuid4()),
         "case_id": case_id,
@@ -180,6 +186,39 @@ def _view(work_order: dict[str, Any]) -> dict[str, Any]:
 
 def _draft_snapshot(work_order: dict[str, Any]) -> dict[str, Any]:
     return {"version": work_order["version"], **{name: copy.deepcopy(work_order[name]) for name in DRAFT_FIELDS}}
+
+
+# ---------- 決策建議 ----------
+
+def save_suggestion(case_id: str, suggestion: dict[str, Any], evidence_refs: list[dict[str, Any]],
+                    model_version: str, actor: Actor, request_id: str) -> dict[str, Any]:
+    """保留一份決策建議（原樣，不可修改），並記一筆稽核紀錄。建議不會改案件狀態。"""
+    with _lock:
+        require_case(case_id)
+        record = {
+            "decision_suggestion_id": str(uuid4()),
+            "case_id": case_id,
+            **copy.deepcopy(suggestion),
+            "evidence_refs": copy.deepcopy(evidence_refs),
+            "model_version": model_version,
+            "created_at": _now(),
+        }
+        _suggestions[record["decision_suggestion_id"]] = record
+        work_order = _work_orders.get(_work_order_by_case.get(case_id, ""))
+        snapshot = _snapshot(case_id, work_order)
+        _record(case_id, work_order, "decision_suggestion", actor, snapshot, snapshot, request_id,
+                evidence_refs=evidence_refs, model_version=model_version,
+                decision_suggestion_id=record["decision_suggestion_id"])
+        return copy.deepcopy(record)
+
+
+def get_suggestion(case_id: str, decision_suggestion_id: str) -> dict[str, Any]:
+    """讀一份決策建議。找不到、或是別的案件的，都回 404（docs/06 第 5.2 節）。"""
+    with _lock:
+        record = _suggestions.get(decision_suggestion_id)
+        if record is None or record["case_id"] != case_id:
+            raise ApiError(404, "SUGGESTION_NOT_FOUND", "找不到這份決策建議", module=MODULE)
+        return copy.deepcopy(record)
 
 
 # ---------- 會改資料的操作 ----------
