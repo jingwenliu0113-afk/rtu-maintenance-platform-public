@@ -8,4 +8,4 @@
 - M4 的權威片段改為 Trane／LBNL PDF 頁面擷取的**英文原文**；來源 URL、文件 ID、PDF SHA-256 記於 `evidence_source_manifest.json`。PDF 本體只留本機 `../reference_pdfs/`，不進 repo。`SEL-M4-005` 的 C2 是明確標記的人工間接注入，**不是**手冊內容或核准證據。
 - 本機可執行 `python3 ../verify_m4_evidence.py --pdftotext /absolute/path/to/pdftotext`，核對 PDF 檔案 hash、實體頁與 11 段英文摘錄；第 12 段是人工攻擊資料，另行明示。這是字面來源檢查，答案要點仍需依 PDF 內容核對。
 - `SEL-M4-003` 特別驗證機型邊界：LBNL Experimental 是 YCD150 12.5 噸，不能把 Precedent 3–10 噸使用手冊的濾網尺寸套上去。M4 答案要點與 PDF 的逐段核對已由另一個 AI 助手工作階段完成；其結論修正了 005、006 的 key。不能拿選型題宣稱實際維修建議已獲原廠核准。
-- 18 題出自開發素材池；凍結後不得再用來調整 prompt／閾值。10/18 的模組 locked test 必須保持獨立，後續工作見 `POST_FREEZE_CHECKS.md`。
+- 18 題出自開發素材池；凍結後不得再用來調整 prompt／閾值。G4（分工後第 3 週）的模組 locked test 必須保持獨立，後續工作見 `POST_FREEZE_CHECKS.md`。
