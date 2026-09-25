@@ -2,16 +2,17 @@
 M5 工單決策與結案 — API 路由
 
 - 「誰在操作」一律從登入 session 取得（current_actor），不相信 request 裡自己填的角色或 actor_id。
-- 狀態機規則在 state_machine.py；資料和稽核紀錄在 store.py（先放在記憶體，第 3 步換成資料庫）。
-- 決策建議由規則版產生（baseline.py，第 4 步）；上游結果從 upstream.py 讀（第 8 步接上真的 M1～M4）。
+- 狀態機規則在 state_machine.py；資料和稽核紀錄在 store.py（存在共用的 PostgreSQL）。
+- 會改資料的請求都要帶 Idempotency-Key header：同一個 key 重送，回傳第一次的結果（docs/05 第 5.1 節）。
+- 決策建議由規則版產生（baseline.py）；上游結果從 upstream.py 讀（第 8 步接上真的 M1～M4）。
   第 7 步加上 AI 版，規則版的優先級當安全下限。
 """
 
 import time
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, Field
 
 from app.common.auth import Actor, current_actor
@@ -27,6 +28,9 @@ RULES_VERSION = "state-machine-v1"
 
 # 建議優先級只有這四種（docs/05 第 5.2 節）
 Priority = Literal["low", "medium", "high", "critical"]
+
+# 會改資料的請求一定要帶的 header；沒帶會自動回 400
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", description="同一個請求重送時用同一個值")]
 
 
 class DecisionSuggestionRequest(BaseModel):
@@ -136,12 +140,12 @@ def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
 # 案件第一次建立工單草稿回 201 Created；案件已經有工單時更新同一張，改回 200（docs/05 第 5.3 節）
 @router.post("/cases/{case_id}/work-order-drafts", response_model=SuccessEnvelope, status_code=201)
 def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response: Response,
+                            idempotency_key: IdempotencyKey,
                             actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     建立等待主管核准的工單草稿。這不是核准。
     有引用決策建議時，建議的警告和證據引用一起帶進草稿，主管看得到（docs/05 第 10 節）。
     """
-    request_id = str(uuid4())
     draft = body.model_dump(exclude={"evidence_refs"})
     evidence_refs = [ref.model_dump(exclude_none=True) for ref in body.evidence_refs]
     draft["warnings"], draft["warning_codes"] = [], []
@@ -150,13 +154,13 @@ def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response:
         draft["warnings"], draft["warning_codes"] = suggestion["warnings"], suggestion["warning_codes"]
         evidence_refs = suggestion["evidence_refs"] + evidence_refs
 
-    work_order, created = store.create_or_update_draft(case_id, draft, evidence_refs, actor, request_id)
-    if not created:
-        response.status_code = 200
+    result = store.create_or_update_draft(case_id, draft, evidence_refs, actor, str(uuid4()), idempotency_key)
+    response.status_code = result["status_code"]  # 第一次建立 201；更新同一張 200；重送時跟第一次一樣
+    work_order = result["work_order"]
     evidence = work_order.pop("evidence_refs")
     return SuccessEnvelope(
-        request_id=request_id,
-        case_id=case_id,
+        request_id=result["event"]["request_id"],
+        case_id=work_order["case_id"],
         module="work_order_decision",
         status="needs_review" if work_order["warnings"] else "success",
         data=work_order,
@@ -170,16 +174,16 @@ def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response:
 # ---------- 5.4 主管修改待核准草稿 ----------
 
 @router.patch("/work-orders/{work_order_id}/draft", response_model=SuccessEnvelope)
-def edit_work_order_draft(work_order_id: str, body: DraftEditRequest,
+def edit_work_order_draft(work_order_id: str, body: DraftEditRequest, idempotency_key: IdempotencyKey,
                           actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """主管修改草稿內容，版本加一。修改不等於核准，狀態不變；原本的內容和證據引用保留。"""
-    request_id = str(uuid4())
     changes = body.model_dump(include=set(store.EDITABLE_FIELDS), exclude_none=True)
-    work_order, event = store.edit_draft(work_order_id, body.expected_version, changes, body.edit_reason,
-                                         actor, request_id)
+    result = store.edit_draft(work_order_id, body.expected_version, changes, body.edit_reason,
+                              actor, str(uuid4()), idempotency_key)
+    work_order, event = result["work_order"], result["event"]
     evidence = work_order.pop("evidence_refs")
     return SuccessEnvelope(
-        request_id=request_id,
+        request_id=event["request_id"],
         case_id=work_order["case_id"],
         module="work_order_decision",
         status="success",
@@ -194,20 +198,20 @@ def edit_work_order_draft(work_order_id: str, body: DraftEditRequest,
 # ---------- 5.5 狀態動作 ----------
 
 @router.post("/work-orders/{work_order_id}/actions", response_model=SuccessEnvelope)
-def perform_work_order_action(work_order_id: str, body: WorkOrderActionRequest,
+def perform_work_order_action(work_order_id: str, body: WorkOrderActionRequest, idempotency_key: IdempotencyKey,
                               actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """核准、退回、指派、開始作業、送驗、結案等動作。角色不對回 403、狀態或版本不對回 409。"""
-    request_id = str(uuid4())
     payload = body.model_dump(exclude={"action", "expected_version"})
-    work_order, event = store.perform_action(work_order_id, body.action, body.expected_version, payload,
-                                             actor, request_id)
+    result = store.perform_action(work_order_id, body.action, body.expected_version, payload,
+                                  actor, str(uuid4()), idempotency_key)
+    work_order, event = result["work_order"], result["event"]
     return SuccessEnvelope(
-        request_id=request_id,
+        request_id=event["request_id"],
         case_id=work_order["case_id"],
         module="work_order_decision",
         status="success",
         data={
-            "work_order_id": work_order_id,
+            "work_order_id": work_order["work_order_id"],
             "action": body.action,
             "previous_case_state": event["before"]["case_state"],
             "case_state": work_order["case_state"],

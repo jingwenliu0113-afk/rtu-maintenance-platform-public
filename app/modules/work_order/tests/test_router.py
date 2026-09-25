@@ -9,16 +9,24 @@ M5 工單流程｜API 測試
 - 角色不對 403、狀態不對 409、版本不對 409；被擋下時狀態不變，而且留下安全紀錄
 - 每個動作一定要填的欄位沒填，回 400（docs/05 第 5.5 節）
 - 查詢：主管、稽核看全部；技師只看指派給自己的；報修者、Demo 管理不能看
+第 3 步：
+- 資料存在共用的 PostgreSQL；改狀態和寫稽核紀錄在同一個交易裡，要嘛都成功、要嘛都不算
+- 會改資料的請求都要帶 Idempotency-Key：同一個 key 重送，回傳第一次的結果，不會做兩次
+- 兩個人同時操作，只有一個會成功（情境 M5-CON-001～006）
 第 4 步：
 - 決策建議由規則版產生，引用的上游紀錄必須屬於同一個案件
 - 用建議直接帶入草稿，一路走到結案；上游有問題時，草稿上看得到警告
+
+需要資料庫在跑（docker compose up -d）；測試用的是另一個 _test 資料庫，不會動到展示資料。
 
 在本機執行（在 rtu-maintenance-platform 資料夾裡）：
     pytest app/modules/work_order -q
 """
 
+import threading
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -79,9 +87,8 @@ HAPPY_PATH = [
 
 
 @pytest.fixture(autouse=True)
-def clean_start():
-    """每個測試都從空的資料開始，而且預設沒有登入。"""
-    store.reset()
+def clean_start(use_test_database):
+    """每個測試都從空的測試資料庫開始，而且預設沒有登入。"""
     upstream.reset()
     m5_app.dependency_overrides.clear()
     yield
@@ -101,15 +108,21 @@ def new_case(state="PENDING_ANALYSIS"):
     return case_id
 
 
-def create_draft(case_id, actor_id="supervisor_a", **changes):
+def key_header(key=None):
+    """每個會改資料的請求都要帶 Idempotency-Key；沒指定就每次用新的。"""
+    return {"Idempotency-Key": key or str(uuid4())}
+
+
+def create_draft(case_id, actor_id="supervisor_a", key=None, **changes):
     act_as(actor_id)
-    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json={**DRAFT_REQUEST, **changes})
+    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json={**DRAFT_REQUEST, **changes},
+                       headers=key_header(key))
 
 
-def do(work_order_id, action, actor_id, version, **fields):
+def do(work_order_id, action, actor_id, version, key=None, **fields):
     act_as(actor_id)
     return client.post(f"/api/v1/work-orders/{work_order_id}/actions",
-                       json={"action": action, "expected_version": version, **fields})
+                       json={"action": action, "expected_version": version, **fields}, headers=key_header(key))
 
 
 def work_order_in(state):
@@ -155,7 +168,7 @@ def test_draft_without_title_returns_400():
     case_id = new_case()
     act_as("supervisor_a")
     request = {key: value for key, value in DRAFT_REQUEST.items() if key != "title"}
-    response = client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json=request)
+    response = client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json=request, headers=key_header())
     assert response.status_code == 400, response.text
     assert ErrorEnvelope.model_validate(response.json()).error.code == "INVALID_REQUEST"
 
@@ -184,7 +197,7 @@ def test_unknown_case_state_returns_400():
 
 def test_not_logged_in_returns_401():
     """沒登入就操作，回 401。"""
-    response = client.post(f"/api/v1/cases/{new_case()}/work-order-drafts", json=DRAFT_REQUEST)
+    response = client.post(f"/api/v1/cases/{new_case()}/work-order-drafts", json=DRAFT_REQUEST, headers=key_header())
     assert response.status_code == 401, response.text
 
 
@@ -339,9 +352,9 @@ def test_assign_only_to_a_technician():
 
 # ---------- 第 2 步：主管修改草稿 ----------
 
-def edit(work_order_id, actor_id, **body):
+def edit(work_order_id, actor_id, key=None, **body):
     act_as(actor_id)
-    return client.patch(f"/api/v1/work-orders/{work_order_id}/draft", json=body)
+    return client.patch(f"/api/v1/work-orders/{work_order_id}/draft", json=body, headers=key_header(key))
 
 
 def test_supervisor_edit_keeps_original_output():
@@ -513,7 +526,7 @@ def suggest_for(case_id, **upstream_changes):
 def create_draft_from(case_id, suggestion, actor_id="system_agent"):
     """把規則版的建議直接帶入工單草稿（固定表單）。"""
     act_as(actor_id)
-    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json={
+    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key_header(), json={
         "decision_suggestion_id": suggestion["decision_suggestion_id"],
         "title": suggestion["suggested_title"],
         "priority": suggestion["suggested_priority"],
@@ -591,3 +604,142 @@ def test_draft_with_unknown_suggestion_returns_404():
     suggestion = suggest_for(case_id).json()["data"]
     assert create_draft_from(new_case(), suggestion).status_code == 404
     assert create_draft_from(case_id, {**suggestion, "decision_suggestion_id": str(uuid4())}).status_code == 404
+
+
+# ---------- 第 3 步：資料庫、防重複送出、同時操作 ----------
+
+def test_mutations_require_idempotency_key():
+    """會改資料的請求沒帶 Idempotency-Key，回 400（docs/05 第 5.1 節）。"""
+    _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
+    act_as("supervisor_a")
+    assert client.post(f"/api/v1/cases/{new_case()}/work-order-drafts", json=DRAFT_REQUEST).status_code == 400
+    assert client.patch(f"/api/v1/work-orders/{work_order_id}/draft",
+                        json={"expected_version": version, "title": "改標題", "edit_reason": "測試"}).status_code == 400
+    assert client.post(f"/api/v1/work-orders/{work_order_id}/actions",
+                       json={"action": "approve", "expected_version": version}).status_code == 400
+
+
+def test_same_key_twice_creates_one_work_order():
+    """同一個 key 送兩次建立草稿：兩次都回 201、拿到同一個結果，實際只做一次（情境 M5-CON-001）。"""
+    case_id = new_case()
+    first = create_draft(case_id, actor_id="system_agent", key="K1")
+    again = create_draft(case_id, actor_id="system_agent", key="K1")
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert again.json()["data"] == first.json()["data"]
+    assert again.json()["request_id"] == first.json()["request_id"], "重送拿到的是第一次的結果"
+    assert [event["action"] for event in audit_events(first.json()["data"]["work_order_id"])] == ["create_draft"]
+
+
+def test_retry_with_same_key_does_the_action_once():
+    """斷線重試：同一個 key 再送一次指派，回同樣的結果，版本只加一次（情境 M5-CON-003、004）。"""
+    _, work_order_id, version = work_order_in("APPROVED")
+    first = do(work_order_id, "assign", "supervisor_a", version, key="K1", **FIELDS["assign"])
+    again = do(work_order_id, "assign", "supervisor_a", version, key="K1", **FIELDS["assign"])
+    assert (first.status_code, again.status_code) == (200, 200)
+    assert again.json()["data"]["version"] == version + 1
+    assert [event["action"] for event in audit_events(work_order_id)].count("assign") == 1
+
+
+def test_same_key_for_a_different_request_returns_409():
+    """同一個 key 拿去送不一樣的內容，回 409，不會執行。"""
+    _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
+    assert do(work_order_id, "approve", "supervisor_a", version, key="K1").status_code == 200
+    response = do(work_order_id, "reject", "supervisor_a", version + 1, key="K1", **FIELDS["reject"])
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+
+
+def run_at_the_same_time(*senders):
+    """讓幾個請求「同時」送出（用 Barrier 讓它們一起起跑），回傳各自的 HTTP 狀態碼。"""
+    barrier = threading.Barrier(len(senders))
+    codes = [None] * len(senders)
+
+    def worker(index, send):
+        barrier.wait()
+        codes[index] = send().status_code
+
+    threads = [threading.Thread(target=worker, args=(index, send)) for index, send in enumerate(senders)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return codes
+
+
+def logged_in_browser(account_id):
+    """用真的 Demo 登入開一個「瀏覽器」；兩個人同時操作時，各自有自己的登入。"""
+    from app.main import app
+
+    browser = TestClient(app)
+    browser.post("/api/v1/demo/session", json={"account_id": account_id})
+    return browser
+
+
+def test_two_supervisors_approving_at_once_only_one_wins():
+    """兩位主管同時核准同一張工單：一個成功、另一個回 409，只核准一次（情境 M5-CON-002）。"""
+    _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
+    a, b = logged_in_browser("supervisor_a"), logged_in_browser("supervisor_b")
+    url = f"/api/v1/work-orders/{work_order_id}/actions"
+    body = {"action": "approve", "expected_version": version}
+    codes = run_at_the_same_time(
+        lambda: a.post(url, json=body, headers=key_header()),
+        lambda: b.post(url, json=body, headers=key_header()),
+    )
+    assert sorted(codes) == [200, 409]
+    assert [event["action"] for event in audit_events(work_order_id)].count("approve") == 1
+
+
+def test_two_drafts_at_once_make_only_one_work_order():
+    """兩個不同 key 的建立草稿同時送達：一個 201、一個 409，只有一張工單，不會 500（情境 M5-CON-006）。"""
+    case_id = new_case()
+    act_as("system_agent")
+    url = f"/api/v1/cases/{case_id}/work-order-drafts"
+    codes = run_at_the_same_time(
+        lambda: client.post(url, json=DRAFT_REQUEST, headers=key_header()),
+        lambda: client.post(url, json=DRAFT_REQUEST, headers=key_header()),
+    )
+    assert sorted(codes) == [201, 409]
+    act_as("supervisor_a")
+    assert len(client.get(f"/api/v1/cases/{case_id}/work-orders").json()["data"]["work_orders"]) == 1
+
+
+def test_state_and_audit_are_saved_together_or_not_at_all(monkeypatch):
+    """寫稽核紀錄時出錯，狀態也不能改：整個交易復原，不會「狀態改了但沒有紀錄」（docs/05 第 10 節）。"""
+    _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
+    original = store._record
+
+    def broken_record(conn, case_id, work_order, action, *args, **kwargs):
+        if action == "approve":
+            raise RuntimeError("假裝資料庫在寫稽核紀錄時出錯")
+        return original(conn, case_id, work_order, action, *args, **kwargs)
+
+    monkeypatch.setattr(store, "_record", broken_record)
+    with pytest.raises(RuntimeError):
+        do(work_order_id, "approve", "supervisor_a", version)
+    monkeypatch.setattr(store, "_record", original)
+
+    act_as("supervisor_a")
+    order = client.get(f"/api/v1/work-orders/{work_order_id}").json()["data"]
+    assert (order["case_state"], order["version"]) == ("PENDING_SUPERVISOR_APPROVAL", version)
+    assert "approve" not in [event["action"] for event in audit_events(work_order_id)]
+
+
+def test_work_orders_and_audit_are_stored_in_the_database(use_test_database):
+    """工單、狀態變化、稽核紀錄都真的存在資料庫裡，重開伺服器也還在。"""
+    case_id, _, _ = work_order_in("ASSIGNED")
+    with psycopg.connect(use_test_database) as conn:
+        state = conn.execute("SELECT state FROM cases WHERE case_id = %s", (case_id,)).fetchone()[0]
+        work_orders = conn.execute("SELECT count(*) FROM work_orders WHERE case_id = %s", (case_id,)).fetchone()[0]
+        transitions = [row[0] for row in conn.execute(
+            "SELECT action FROM state_transitions WHERE case_id = %s ORDER BY created_at", (case_id,))]
+        audits = conn.execute("SELECT count(*) FROM audit_logs WHERE case_id = %s", (case_id,)).fetchone()[0]
+    assert (state, work_orders) == ("ASSIGNED", 1)
+    assert transitions == ["create_draft", "approve", "assign"]
+    assert audits == 3
+
+
+def test_invalid_id_returns_404_not_500():
+    """網址裡的 ID 不是 UUID 格式，回 404，不會讓伺服器出錯。"""
+    act_as("supervisor_a")
+    assert client.get("/api/v1/work-orders/not-a-uuid").status_code == 404
+    assert client.get("/api/v1/cases/not-a-uuid/work-orders").status_code == 404

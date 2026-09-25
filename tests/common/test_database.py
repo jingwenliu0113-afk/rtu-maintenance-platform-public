@@ -9,13 +9,11 @@
 
 需要資料庫在跑（docker compose up -d）。本機沒啟動時會跳過；
 GitHub 的自動檢查一定會跑（設定了 REQUIRE_DATABASE，連不上就算失敗）。
-測試用另一個資料庫（名稱後面加 _test），不會動到你本機的展示資料。
+測試用另一個資料庫（名稱後面加 _test，由 conftest.py 準備），不會動到你本機的展示資料。
 
 在本機執行：
     pytest tests/common -v
 """
-
-import os
 
 import psycopg
 import pytest
@@ -30,16 +28,10 @@ CORE_TABLES = {
 CASE_ID = "22222222-2222-4222-8222-000000000001"
 
 
-@pytest.fixture(scope="module")
-def test_url():
-    """準備一個全新的測試資料庫，並執行全部 migration。"""
-    if db.status() != "ok":
-        if os.environ.get("REQUIRE_DATABASE"):
-            pytest.fail("自動檢查需要資料庫，但是連不上")
-        pytest.skip("資料庫沒有啟動（先執行 docker compose up -d），跳過資料庫測試")
-    url = db.create_test_database()
-    db.migrate(url)
-    return url
+@pytest.fixture
+def test_url(use_test_database):
+    """測試資料庫的連線設定（conftest.py 準備好，每個測試開始前清空資料）。"""
+    return use_test_database
 
 
 @pytest.fixture
@@ -102,6 +94,12 @@ def test_seed_can_run_again_without_duplicates(test_url):
         active = connection.execute("SELECT model_id FROM model_registry WHERE role = 'active'").fetchall()
     assert first >= 3
     assert active == [("gemma4:12b-it-q4_K_M",)], "現在使用的模型要跟 docs/11 第 8 節一致"
+
+
+def test_reset_only_works_on_test_database():
+    """「清空資料」只能用在測試資料庫；碰到正式的資料庫，連線之前就直接拒絕。"""
+    with pytest.raises(RuntimeError):
+        db.reset_test_data("postgresql://rtu:not-used@127.0.0.1:5432/rtu_platform")
 
 
 def test_health_reports_database_ok(test_url):

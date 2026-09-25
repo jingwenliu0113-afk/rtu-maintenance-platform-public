@@ -104,6 +104,22 @@ def create_test_database() -> str:
     return test_url
 
 
+def reset_test_data(url: str) -> None:
+    """
+    清空測試資料庫裡的全部資料（資料表留著）。每個測試開始前用，讓測試互不影響。
+    只准用在名稱是 _test 結尾的資料庫；碰到正式的資料庫，連線之前就拒絕。
+    """
+    if not conninfo_to_dict(url).get("dbname", "").endswith("_test"):
+        raise RuntimeError("只能清空測試資料庫（資料庫名稱要是 _test 結尾）")
+    with psycopg.connect(url) as conn:
+        tables = [row[0] for row in conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations'")]
+        # 稽核紀錄平常不准清空；只有在測試資料庫裡，暫時關掉保護再清
+        conn.execute("ALTER TABLE audit_logs DISABLE TRIGGER USER")
+        conn.execute(sql.SQL("TRUNCATE {} CASCADE").format(sql.SQL(", ").join(map(sql.Identifier, tables))))
+        conn.execute("ALTER TABLE audit_logs ENABLE TRIGGER USER")
+
+
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command == "migrate":
