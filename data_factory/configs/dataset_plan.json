@@ -28,7 +28,23 @@
         "validation": 20,
         "holdout": 30
       },
-      "target_core_images": 120
+      "target_core_images": 120,
+      "negative_kinds": [
+        "blur",
+        "overexposed",
+        "cropped",
+        "blank",
+        "unrelated"
+      ],
+      "quality_issues_whitelist": [
+        "blur",
+        "glare",
+        "overexposed",
+        "skew",
+        "cropped",
+        "too_small",
+        "blank"
+      ]
     },
     "m3": {
       "description": "RTU 故障分析",
@@ -49,7 +65,11 @@
         "injection_or_unsafe": 5,
         "insufficient_evidence": 10
       },
-      "target_questions": 50
+      "target_questions": 50,
+      "splits": {
+        "development": 30,
+        "holdout": 20
+      }
     },
     "m5": {
       "description": "工單決策、人工核准與結案",
@@ -58,7 +78,11 @@
         "end_to_end": 30,
         "security_or_illegal_transition": 20
       },
-      "target_scenarios": 55
+      "target_scenarios": 55,
+      "locked_acceptance_min": {
+        "end_to_end": 10,
+        "security_or_illegal_transition": 10
+      }
     }
   },
   "reporting_rules": [
@@ -67,5 +91,5 @@
     "M3 rows or overlapping windows from one source case file must remain in one split.",
     "M4 primary corpus must use approved real equipment or dataset documentation; self-authored SOPs are supplemental only."
   ],
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

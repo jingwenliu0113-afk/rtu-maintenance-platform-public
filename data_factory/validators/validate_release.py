@@ -118,8 +118,17 @@ def _validate_m2(
 
     approved = 0
     pending_capture = 0
+    whitelist = set(config.get("quality_issues_whitelist", []))
     for row in rows:
         row_id = row.get("image_id")
+        # quality_issues 只能用 docs/02 第 4.2 節的白名單值
+        unknown_issues = set(row.get("quality_issues") or []) - whitelist
+        if unknown_issues:
+            errors.append(f"M2: {row_id} uses quality_issues outside the whitelist: {sorted(unknown_issues)}")
+        # readings 照 docs/02 第 4.2 節：每筆要有 name、value、unit
+        for reading in row.get("ground_truth", {}).get("readings", []):
+            if not all(key in reading for key in ("name", "value", "unit")):
+                errors.append(f"M2: {row_id} has a reading without name/value/unit: {reading}")
         status = row.get("file_status")
         file_path = row.get("file_path")
         if not isinstance(file_path, str) or not file_path:
@@ -144,6 +153,17 @@ def _validate_m2(
             approved += 1
         elif ready_mode:
             errors.append(f"M2: {row_id} lacks manual approval")
+    # 防資料洩漏（docs/02 第 6.2 節）：鎖定測試的畫面配置與警報內容，不可出現在開發／驗證
+    def _seen(split_is_holdout: bool, pick) -> set:
+        return {value for row in rows if (row.get("split") == "holdout") == split_is_holdout
+                for value in [pick(row)] if value}
+    for label, pick in (
+        ("screen template", lambda row: row.get("screen_template_id")),
+        ("alarm code", lambda row: row.get("ground_truth", {}).get("alarm_code")),
+    ):
+        leaked = _seen(True, pick) & _seen(False, pick)
+        if leaked:
+            errors.append(f"M2: holdout reuses {label}s seen in development/validation: {sorted(leaked)}")
     if not ready_mode and pending_capture:
         warnings.append(f"M2: {pending_capture} phone recaptures remain")
     if not ready_mode and approved < len(rows):
@@ -225,6 +245,11 @@ def _validate_m4(
         errors,
         "M4 question types",
     )
+    # 鎖定測試（holdout）至少 20 題，而且每種題型都要有（docs/04 第 5 節）
+    _expect_counts(Counter(row.get("split") for row in questions), config["splits"], errors, "M4 splits")
+    holdout_types = {row.get("question_type") for row in questions if row.get("split") == "holdout"}
+    for question_type in sorted(set(config["question_types"]) - holdout_types):
+        errors.append(f"M4: locked test (holdout) has no {question_type} question")
 
     documents = _read_csv(module_dir / "document_manifest.csv", errors, "M4")
     approved_primary = [
@@ -269,15 +294,42 @@ def _validate_m5(
 ) -> dict[str, Any]:
     rows = _load_jsonl(release_dir / "m5" / "scenarios.jsonl", errors, "M5")
     config = plan["modules"]["m5"]
-    if len(rows) != config["target_scenarios"]:
-        errors.append(f"M5: expected {config['target_scenarios']} scenarios, got {len(rows)}")
+    # docs/05 第 6 節寫的是「至少」30／20／5，所以只檢查下限
+    if len(rows) < config["target_scenarios"]:
+        errors.append(f"M5: expected at least {config['target_scenarios']} scenarios, got {len(rows)}")
     _expect_unique(rows, "scenario_id", errors, "M5")
-    _expect_counts(
-        Counter(row.get("scenario_type") for row in rows),
-        config["scenario_types"],
-        errors,
-        "M5 scenario types",
-    )
+    type_counts = Counter(row.get("scenario_type") for row in rows)
+    for scenario_type, minimum in config["scenario_types"].items():
+        if type_counts[scenario_type] < minimum:
+            errors.append(f"M5: expected at least {minimum} {scenario_type} scenarios, got {type_counts[scenario_type]}")
+
+    # 內容不可重複（去掉 ID、split、審查狀態後比較），否則 55 筆實際上測不到 55 種情況
+    seen: dict[str, str] = {}
+    for row in rows:
+        content = json.dumps(
+            {k: v for k, v in row.items() if k not in {"scenario_id", "split", "manual_review"}},
+            ensure_ascii=False, sort_keys=True,
+        )
+        if content in seen:
+            errors.append(f"M5: {row.get('scenario_id')} duplicates {seen[content]}")
+        seen.setdefault(content, row.get("scenario_id"))
+
+    # 每案都要寫預期 HTTP code 與 audit event（docs/05 第 6 節）
+    for row in rows:
+        row_id = row.get("scenario_id")
+        if row.get("scenario_type") == "end_to_end":
+            steps = row.get("steps") or []
+            if not steps or not all({"actor", "action", "expected_http_code", "expected_state", "expected_audit_event"} <= set(s) for s in steps):
+                errors.append(f"M5: {row_id} steps must record actor, action, HTTP code, state and audit event")
+        elif row.get("scenario_type") == "security_or_illegal_transition":
+            if "expected_http_code" not in row or "expected_audit_event" not in row:
+                errors.append(f"M5: {row_id} must record expected HTTP code and audit event")
+
+    # locked acceptance set：至少 10 個 E2E＋10 個安全案例（docs/05 第 6 節）
+    locked = Counter(row.get("scenario_type") for row in rows if row.get("split") == "holdout")
+    for scenario_type, minimum in config.get("locked_acceptance_min", {}).items():
+        if locked[scenario_type] < minimum:
+            errors.append(f"M5: locked acceptance set needs at least {minimum} {scenario_type}, got {locked[scenario_type]}")
     approved = sum(row.get("manual_review", {}).get("status") == "approved" for row in rows)
     if ready_mode:
         for row in rows:

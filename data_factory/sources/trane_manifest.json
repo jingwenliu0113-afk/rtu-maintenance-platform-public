@@ -8,7 +8,8 @@
       "manual_id": "DOI-10.25984-1881324",
       "role": "primary",
       "source_owner": "Lawrence Berkeley National Laboratory",
-      "title": "LBNL FDD Data Sets: Roof Top Unit"
+      "title": "LBNL FDD Data Sets: Roof Top Unit",
+      "document_version": "2022-09-01"
     },
     {
       "approved_for_poc": true,
@@ -18,7 +19,8 @@
       "manual_id": "RT-SVU03L-EN",
       "role": "primary",
       "source_owner": "Trane",
-      "title": "Precedent Gas/Electric 3 to 10 Tons Owner Manual"
+      "title": "Precedent Gas/Electric 3 to 10 Tons Owner Manual",
+      "document_version": null
     },
     {
       "approved_for_poc": true,
@@ -28,7 +30,8 @@
       "manual_id": "RT-SVD03N-EN",
       "role": "primary",
       "source_owner": "Trane",
-      "title": "ReliaTel Service and Diagnostic Support Manual"
+      "title": "ReliaTel Service and Diagnostic Support Manual",
+      "document_version": null
     },
     {
       "approved_for_poc": false,
@@ -38,7 +41,8 @@
       "manual_id": "DEMO-SOP-V1",
       "role": "supplemental",
       "source_owner": "Project team",
-      "title": "Demo internal approval and escalation SOP"
+      "title": "Demo internal approval and escalation SOP",
+      "document_version": null
     }
   ],
   "policy": {

@@ -12,7 +12,7 @@ from data_factory.common import DATA_FACTORY_ROOT, load_dataset_plan, read_json,
 from data_factory.generators.generate_m1 import build_m1_drafts
 from data_factory.generators.generate_m2 import generate_m2_dataset
 from data_factory.generators.generate_m5 import build_m5_scenarios
-from data_factory.pipelines.ingest_m4 import build_question_plan
+from data_factory.pipelines.ingest_m4 import build_question_plan, ingest_documents
 from data_factory.pipelines.prepare_m3 import extract_matching_cases, inspect_archive
 from data_factory.validators.validate_release import _validate_m1
 
@@ -40,6 +40,19 @@ def test_m1_builds_80_unique_cases_with_frozen_splits() -> None:
     assert all(row["manual_review"]["status"] == "pending" for row in rows)
     # 鎖定測試跟其他資料一樣從 AI 草稿開始，靠 owner 逐筆核對（2026-09-24 組長決定）
     assert all(row["manual_review"]["provenance"] == "ai_draft_requires_full_review" for row in rows)
+
+
+def test_m1_every_split_covers_every_core_scenario_type() -> None:
+    """各 split 都要有每一類情境；「缺欄位」尤其不能全擠在 development，否則鎖定測試測不到。"""
+    from data_factory.generators.generate_m1 import STRATIFY_TAGS
+
+    rows = build_m1_drafts()
+    for tag in STRATIFY_TAGS:
+        per_split = Counter(row["split"] for row in rows if tag in row["tags"])
+        for split in ("development", "validation", "selection_pool", "holdout"):
+            assert per_split[split] >= 1, f"{tag} 在 {split} 一筆都沒有：{dict(per_split)}"
+    holdout_missing = sum(1 for row in rows if row["split"] == "holdout" and "missing_required_field" in row["tags"])
+    assert holdout_missing >= 5, f"鎖定測試裡的缺欄位案件只有 {holdout_missing} 筆"
 
 
 def _approved_m1_release(tmp_path: Path) -> Path:
@@ -98,6 +111,56 @@ def test_m2_generates_independent_core_images_and_capture_queue(tmp_path: Path) 
         assert not (tmp_path / row["file_path"]).exists()
 
 
+def test_m2_labels_follow_docs02_schema(tmp_path: Path) -> None:
+    """標註格式照 docs/02 第 4.2 節：quality_issues 用白名單、readings 是 name/value/unit 清單、溫度用攝氏。"""
+    import re
+
+    plan = load_dataset_plan()
+    whitelist = set(plan["modules"]["m2"]["quality_issues_whitelist"])
+    rows = generate_m2_dataset(tmp_path)
+    for row in rows:
+        assert set(row["quality_issues"]) <= whitelist, f"{row['image_id']}：{row['quality_issues']}"
+        alarm = row["ground_truth"]["alarm_code"]
+        assert alarm is None or re.fullmatch(r"E\d{2}", alarm), f"{row['image_id']} 警報碼格式不對：{alarm}"
+        for reading in row["ground_truth"]["readings"]:
+            assert {"name", "value", "unit"} <= set(reading) and reading["unit"] in {"C", "%"}, reading
+    for row in rows:
+        if row["kind"] == "clean_generated":
+            assert len(row["ground_truth"]["readings"]) == 3 and all("bbox" in r for r in row["ground_truth"]["readings"])
+            assert row["ground_truth"]["screen_region"] and row["ground_truth"]["normalized_text"]
+
+
+def test_m2_every_split_has_all_negative_kinds(tmp_path: Path) -> None:
+    """負例要涵蓋 docs/02 第 6.1 節五種（模糊、過曝、截斷、空白、非設備畫面），每個 split 都要有。"""
+    kinds = set(load_dataset_plan()["modules"]["m2"]["negative_kinds"])
+    rows = [row for row in generate_m2_dataset(tmp_path) if row["kind"] == "negative"]
+    for split in ("development", "validation", "holdout"):
+        assert {row["negative_kind"] for row in rows if row["split"] == split} == kinds, split
+
+
+def test_m2_holdout_uses_unseen_screens_and_alarms(tmp_path: Path) -> None:
+    """鎖定測試的畫面配置與警報碼都不可出現在開發／驗證（docs/02 第 6.2 節）。"""
+    rows = generate_m2_dataset(tmp_path)
+    for field in ("screen_template_id", "alarm_code"):
+        pick = (lambda row: row.get(field)) if field == "screen_template_id" else (lambda row: row["ground_truth"].get(field))
+        holdout = {pick(row) for row in rows if row["split"] == "holdout"} - {None}
+        others = {pick(row) for row in rows if row["split"] != "holdout"} - {None}
+        assert holdout and not holdout & others, f"{field} 洩漏：{holdout & others}"
+
+
+def test_m2_validator_catches_leaked_holdout(tmp_path: Path) -> None:
+    """把一張鎖定測試改成開發用的版面，驗證器要擋下來。"""
+    from data_factory.validators.validate_release import _validate_m2
+
+    rows = generate_m2_dataset(tmp_path / "m2")
+    dev_template = next(row["screen_template_id"] for row in rows if row["split"] == "development")
+    next(row for row in rows if row["split"] == "holdout" and row["screen_template_id"])["screen_template_id"] = dev_template
+    write_jsonl(tmp_path / "m2" / "labels.jsonl", rows)
+    errors: list[str] = []
+    _validate_m2(tmp_path, load_dataset_plan(), False, errors, [])
+    assert any("holdout reuses screen templates" in error for error in errors), errors
+
+
 def test_m4_uses_real_primary_documents_and_builds_50_question_slots() -> None:
     rows = build_question_plan()
     assert Counter(row["question_type"] for row in rows) == {
@@ -120,6 +183,55 @@ def test_m4_uses_real_primary_documents_and_builds_50_question_slots() -> None:
     assert manifest["policy"]["self_authored_documents_may_replace_primary"] is False
 
 
+def test_m4_locked_test_has_20_questions_covering_every_type() -> None:
+    """docs/04 第 5 節：至少 20 題鎖定測試，而且每種題型都要有代表。"""
+    rows = build_question_plan()
+    assert Counter(row["split"] for row in rows) == {"development": 30, "holdout": 20}
+    holdout_types = Counter(row["question_type"] for row in rows if row["split"] == "holdout")
+    assert set(holdout_types) == {row["question_type"] for row in rows}, holdout_types
+
+
+def test_m4_manifest_keeps_human_fields_and_resets_when_file_changes(tmp_path: Path) -> None:
+    """重跑清冊不可蓋掉人工填的欄位；但檔案內容變了，授權與索引核准要自動清掉重來。"""
+    import csv
+
+    source_dir, output = tmp_path / "sources", tmp_path / "document_manifest.csv"
+    source_dir.mkdir()
+    pdf = source_dir / "LBNL_FDD_Data_Sets_RTU.pdf"
+    pdf.write_bytes(b"%PDF-1.4 version one")
+    ingest_documents(source_dir, output)
+
+    def lbnl_row() -> dict:
+        with output.open(encoding="utf-8", newline="") as handle:
+            return next(row for row in csv.DictReader(handle) if row["document_id"] == "LBNL-RTU-DATASET-GUIDE-2022")
+
+    def edit(**changes) -> None:
+        with output.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        for row in rows:
+            if row["document_id"] == "LBNL-RTU-DATASET-GUIDE-2022":
+                row.update(changes)
+        with output.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    row = lbnl_row()
+    assert row["local_status"] == "available_pending_license_review" and row["sha256"] and row["downloaded_at"]
+    assert row["document_version"] == "2022-09-01", "來源清冊的版本要先帶入"
+
+    edit(page_count="26", license_review="ok: 公開資料", index_approved="true")
+    ingest_documents(source_dir, output)
+    row = lbnl_row()
+    assert (row["page_count"], row["license_review"], row["index_approved"]) == ("26", "ok: 公開資料", "true")
+
+    pdf.write_bytes(b"%PDF-1.4 version two")
+    ingest_documents(source_dir, output)
+    row = lbnl_row()
+    assert (row["license_review"], row["index_approved"]) == ("", "false"), "檔案換了卻沒要求重新確認"
+    assert row["page_count"] == "26", "頁數這類人工欄位不該被清掉"
+
+
 def test_m5_builds_exact_workflow_security_and_concurrency_counts() -> None:
     rows = build_m5_scenarios()
     assert len(rows) == 55
@@ -129,6 +241,51 @@ def test_m5_builds_exact_workflow_security_and_concurrency_counts() -> None:
         "security_or_illegal_transition": 20,
         "concurrency_or_idempotency": 5,
     }
+
+
+def test_m5_scenarios_are_all_distinct() -> None:
+    """55 筆就要是 55 種情況；只改 ID 的重複情境不算數。"""
+    rows = build_m5_scenarios()
+    contents = {
+        json.dumps({k: v for k, v in row.items() if k not in {"scenario_id", "split", "manual_review"}}, sort_keys=True)
+        for row in rows
+    }
+    assert len(contents) == len(rows)
+
+
+def test_m5_e2e_covers_every_path_and_condition() -> None:
+    """E2E 要涵蓋退回補件、拒絕、退回作業，以及 docs/05 第 6 節列的八種上游情況（含缺資料）。"""
+    rows = [row for row in build_m5_scenarios() if row["scenario_type"] == "end_to_end"]
+    assert {row["path"] for row in rows} == {"approve_and_close", "request_more_information", "reject", "return_to_work"}
+    assert {row["condition"] for row in rows} >= {
+        "normal", "oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias",
+        "low_confidence", "missing_data", "rag_insufficient_evidence", "model_unavailable",
+    }
+
+
+def test_m5_expected_http_codes_follow_the_contract() -> None:
+    """建立草稿 201；相同 key 重送回原本的 201；引用別的案件一律 404（docs/05、docs/06）。"""
+    rows = {row["scenario_id"]: row for row in build_m5_scenarios()}
+    for row in rows.values():
+        for step in row.get("steps", []):
+            if step["action"] == "create_draft":
+                assert step["expected_http_code"] == 201, row["scenario_id"]
+        if row.get("category") == "cross_case":
+            assert row["expected_http_code"] == 404, row["scenario_id"]
+    assert rows["M5-CON-001"]["expected_http_codes"] == [201, 201]
+
+
+def test_m5_locked_acceptance_set_covers_paths_conditions_and_categories() -> None:
+    """locked acceptance set 至少 10 個 E2E＋10 個安全案例，而且涵蓋每條路徑、每種情況、每個安全類別。"""
+    rows = build_m5_scenarios()
+    e2e = [row for row in rows if row["scenario_type"] == "end_to_end"]
+    sec = [row for row in rows if row["scenario_type"] == "security_or_illegal_transition"]
+    locked_e2e = [row for row in e2e if row["split"] == "holdout"]
+    locked_sec = [row for row in sec if row["split"] == "holdout"]
+    assert len(locked_e2e) >= 10 and len(locked_sec) >= 10
+    assert {row["path"] for row in locked_e2e} == {row["path"] for row in e2e}
+    assert {row["condition"] for row in locked_e2e} == {row["condition"] for row in e2e}
+    assert {row["category"] for row in locked_sec} == {row["category"] for row in sec}
 
 
 def _make_lbnl_fixture(path: Path) -> None:

@@ -110,62 +110,159 @@ class Canvas:
         path.write_bytes(content)
 
 
-def _panel_values(index: int) -> dict[str, Any]:
-    fault_index = index % 4
-    alarms = [None, "A101", "A205", "A310"]
+# ---------------------------------------------------------------------------
+# 畫面內容與版面
+#
+# 防資料洩漏（docs/02 第 6.2 節）：鎖定測試（holdout）用「沒看過的畫面配置」和「沒看過的警報內容」。
+#   開發／驗證：A 版面、0–2 號配色、DEV_ALARMS
+#   鎖定測試：  B 版面、3–4 號配色、HOLDOUT_ALARMS
+# 警報碼格式照契約範例（E07）；這些是自製的示範代碼，不對應真實故障，也不能拿來判斷故障類別。
+# ---------------------------------------------------------------------------
+
+DEV_ALARMS = (None, "E07", "E12", "E23")
+HOLDOUT_ALARMS = (None, "E05", "E18", "E31")
+
+BACKGROUNDS = [(12, 20, 26), (2, 32, 28), (25, 25, 42), (38, 20, 16), (16, 28, 44)]
+ACCENTS = [(67, 217, 173), (255, 196, 61), (91, 177, 255), (255, 140, 90), (180, 150, 255)]
+DEV_THEMES = (0, 1, 2)
+HOLDOUT_THEMES = (3, 4)
+
+LAYOUTS: dict[str, dict[str, Any]] = {
+    "A": {
+        "frame": (22, 20, 596, 320),
+        "title": ("RTU CONTROL", 52, 48),
+        "lines": {"UNIT": (55, 110), "ALARM": (55, 150), "SAT": (55, 190), "RAT": (55, 230),
+                  "OAD": (335, 190), "STATUS": (335, 230)},
+    },
+    "B": {
+        "frame": (60, 12, 520, 336),
+        "title": ("ROOFTOP UNIT", 150, 30),
+        "lines": {"ALARM": (90, 80), "STATUS": (90, 120), "UNIT": (90, 160), "SAT": (90, 200),
+                  "RAT": (90, 240), "OAD": (90, 280)},
+    },
+}
+
+# 負例要涵蓋 docs/02 第 6.1 節的五種：嚴重模糊、過曝、截斷、空白、非設備畫面
+NEGATIVE_KINDS = ("blur", "overexposed", "cropped", "blank", "unrelated")
+
+TEXT_COLOR = (220, 244, 236)
+ALERT_COLOR = (255, 112, 104)
+OK_COLOR = (130, 230, 160)
+
+
+def _panel_values(index: int, alarms: tuple[str | None, ...]) -> dict[str, Any]:
+    alarm = alarms[index % len(alarms)]
     return {
         "asset_id": f"RTU-{(index % 30) + 1:02d}",
-        "alarm_code": alarms[fault_index],
-        "supply_air_temp_f": round(54.0 + (index % 9) * 0.7, 1),
-        "return_air_temp_f": round(72.0 + (index % 7) * 0.8, 1),
-        "oa_damper_pct": [35, 5, 48, 22][fault_index],
-        "status": "NORMAL" if fault_index == 0 else "FAULT",
+        "alarm_code": alarm,
+        "status": "FAULT" if alarm else "NORMAL",
+        # 讀值照 docs/02 第 4.2 節的 readings 格式，溫度用攝氏（docs/03 第 4.1 節）
+        "readings": [
+            {"name": "SAT", "value": round(12.0 + (index % 9) * 0.4, 1), "unit": "C"},   # 送風溫度
+            {"name": "RAT", "value": round(22.0 + (index % 7) * 0.5, 1), "unit": "C"},   # 回風溫度
+            {"name": "OAD", "value": [35, 5, 48, 22][index % 4], "unit": "%"},            # 外氣風門開度
+        ],
     }
 
 
-def _draw_panel(path: Path, values: dict[str, Any], theme: int = 0) -> list[dict[str, Any]]:
-    backgrounds = [(12, 20, 26), (2, 32, 28), (25, 25, 42)]
-    accents = [(67, 217, 173), (255, 196, 61), (91, 177, 255)]
-    canvas = Canvas(color=backgrounds[theme % len(backgrounds)])
-    canvas.rectangle(22, 20, 596, 320, (30, 44, 52))
-    canvas.rectangle(36, 34, 568, 48, (8, 13, 17))
-    regions: list[dict[str, Any]] = []
+def _reading_text(reading: dict[str, Any]) -> str:
+    value = reading["value"]
+    shown = f"{value:.1f}" if isinstance(value, float) else str(value)
+    return f"{reading['name']} {shown} {reading['unit']}"
 
-    def add(label: str, value: str, x: int, y: int, color=(220, 244, 236)) -> None:
-        text = f"{label}: {value}"
-        bbox = canvas.text(x, y, text, scale=3, color=color)
+
+def _clip_box(box: list[int]) -> list[int] | None:
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(WIDTH, box[2]), min(HEIGHT, box[3])
+    return [x0, y0, x1, y1] if x1 > x0 and y1 > y0 else None
+
+
+def _polygon(box: list[int] | None) -> list[list[int]] | None:
+    if box is None:
+        return None
+    x0, y0, x1, y1 = box
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def _draw_panel(
+    canvas: Canvas,
+    values: dict[str, Any],
+    layout_id: str,
+    theme: int,
+    *,
+    offset_x: int = 0,
+    washed_out: bool = False,
+    screen_off: bool = False,
+) -> dict[str, Any]:
+    """畫一個設備畫面，回傳這張圖的標註：螢幕位置、每行文字與 bbox、讀值、標準化文字。"""
+    layout = LAYOUTS[layout_id]
+    fx, fy, fw, fh = layout["frame"]
+    fx += offset_x
+    canvas.rectangle(fx, fy, fw, fh, (236, 236, 232) if washed_out else (30, 44, 52))
+    screen = _polygon(_clip_box([fx, fy, fx + fw, fy + fh]))
+    if screen_off:
+        canvas.rectangle(fx + 14, fy + 14, fw - 28, fh - 28, (4, 6, 8))
+        return {"screen_region": screen, "text_regions": [], "readings": [], "normalized_text": ""}
+
+    def paint(color: tuple[int, int, int]) -> tuple[int, int, int]:
+        return (218, 218, 214) if washed_out else color   # 過曝：字和背景幾乎同色
+
+    readings = {reading["name"]: reading for reading in values["readings"]}
+    line_text = {
+        "UNIT": (f"UNIT {values['asset_id']}", TEXT_COLOR),
+        "ALARM": (f"ALARM {values['alarm_code'] or 'NONE'}", ALERT_COLOR if values["alarm_code"] else OK_COLOR),
+        "STATUS": (f"STATUS {values['status']}", ALERT_COLOR if values["status"] == "FAULT" else OK_COLOR),
+        **{name: (_reading_text(reading), TEXT_COLOR) for name, reading in readings.items()},
+    }
+    title, tx, ty = layout["title"]
+    regions = [{"text": title, "bbox": canvas.text(tx + offset_x, ty, title, scale=3, color=paint(ACCENTS[theme]))}]
+    reading_boxes = []
+    for key, (x, y) in layout["lines"].items():
+        text, color = line_text[key]
+        bbox = canvas.text(x + offset_x, y, text, scale=3, color=paint(color))
         regions.append({"text": text, "bbox": bbox})
+        if key in readings:
+            reading_boxes.append({**readings[key], "bbox": bbox})
+    ordered = sorted(regions, key=lambda region: (region["bbox"][1], region["bbox"][0]))   # 由上而下、由左而右
+    return {
+        "screen_region": screen,
+        "text_regions": ordered,
+        "readings": reading_boxes,
+        "normalized_text": " ".join(region["text"] for region in ordered),
+    }
 
-    canvas.text(52, 48, "RTU CONTROL", scale=3, color=accents[theme % len(accents)])
-    add("UNIT", values["asset_id"], 55, 110)
-    add("ALARM", values["alarm_code"] or "NONE", 55, 150, (255, 112, 104) if values["alarm_code"] else (130, 230, 160))
-    add("SUPPLY", f"{values['supply_air_temp_f']:.1f} F", 55, 190)
-    add("RETURN", f"{values['return_air_temp_f']:.1f} F", 55, 230)
-    add("OA DAMPER", f"{values['oa_damper_pct']} %", 335, 190)
-    add("STATUS", values["status"], 335, 230, (255, 112, 104) if values["status"] == "FAULT" else (130, 230, 160))
-    canvas.write_png(path)
-    return regions
 
-
-def _draw_negative(path: Path, index: int) -> tuple[str, list[str]]:
-    canvas = Canvas()
-    kind = index % 3
-    if kind == 0:
-        canvas.rectangle(0, 0, WIDTH, HEIGHT, (251, 251, 247))
-        status, issues = "needs_recapture", ["overexposed", "no_readable_screen"]
-    elif kind == 1:
+def _draw_negative(
+    path: Path, index: int, kind: str, layout_id: str, theme: int, alarms: tuple[str | None, ...]
+) -> tuple[str, list[str], list[list[int]] | None]:
+    """畫一張負例，回傳 (quality_status, quality_issues, screen_region)。"""
+    values = _panel_values(200 + index, alarms)
+    if kind == "blur":
+        canvas = Canvas()
         rng = random.Random(9000 + index)
         for _ in range(1200):
             x, y = rng.randrange(WIDTH), rng.randrange(HEIGHT)
             shade = rng.randrange(10, 65)
             canvas.rectangle(x, y, rng.randrange(2, 15), rng.randrange(2, 10), (shade, shade, shade))
-        status, issues = "needs_recapture", ["severe_blur", "no_readable_screen"]
+        result = ("needs_recapture", ["blur"], None)
+    elif kind == "overexposed":
+        canvas = Canvas(color=(248, 248, 244))
+        annotation = _draw_panel(canvas, values, layout_id, theme, washed_out=True)
+        result = ("needs_recapture", ["overexposed"], annotation["screen_region"])
+    elif kind == "cropped":
+        canvas = Canvas(color=BACKGROUNDS[theme])
+        annotation = _draw_panel(canvas, values, layout_id, theme, offset_x=430)   # 畫面大半在圖外
+        result = ("needs_recapture", ["cropped"], annotation["screen_region"])
+    elif kind == "blank":
+        canvas = Canvas(color=BACKGROUNDS[theme])
+        annotation = _draw_panel(canvas, values, layout_id, theme, screen_off=True)   # 螢幕沒顯示
+        result = ("needs_recapture", ["blank"], annotation["screen_region"])
     else:
+        canvas = Canvas()
         canvas.rectangle(30, 30, 580, 300, (245, 239, 220))
         canvas.text(130, 140, "MEETING ROOM", scale=6, color=(35, 35, 35))
-        status, issues = "unrelated", ["not_equipment_screen"]
+        result = ("unrelated", [], None)
     canvas.write_png(path)
-    return status, issues
+    return result
 
 
 def _split_for(kind: str, ordinal: int) -> str:
@@ -182,6 +279,17 @@ def _split_for(kind: str, ordinal: int) -> str:
     return "holdout"
 
 
+def _template_for(split: str, ordinal: int) -> tuple[str, int, tuple[str | None, ...]]:
+    """依 split 決定版面、配色、警報碼組；鎖定測試的組合一律不出現在開發／驗證。"""
+    if split == "holdout":
+        return "B", HOLDOUT_THEMES[ordinal % len(HOLDOUT_THEMES)], HOLDOUT_ALARMS
+    return "A", DEV_THEMES[ordinal % len(DEV_THEMES)], DEV_ALARMS
+
+
+def _pending_review() -> dict[str, Any]:
+    return {"status": "pending", "reviewer": None, "notes": None}
+
+
 def generate_m2_dataset(output_dir: Path, plan: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     plan = plan or load_dataset_plan()
     config = plan["modules"]["m2"]
@@ -189,62 +297,113 @@ def generate_m2_dataset(output_dir: Path, plan: dict[str, Any] | None = None) ->
     rows: list[dict[str, Any]] = []
 
     for index in range(counts["clean_generated"]):
-        values = _panel_values(index)
+        split = _split_for("clean_generated", index)
+        layout_id, theme, alarms = _template_for(split, index)
+        values = _panel_values(index, alarms)
         relative = Path("images") / "clean" / f"m2_clean_{index + 1:03d}.png"
-        regions = _draw_panel(output_dir / relative, values, theme=index % 3)
+        canvas = Canvas(color=BACKGROUNDS[theme])
+        annotation = _draw_panel(canvas, values, layout_id, theme)
+        canvas.write_png(output_dir / relative)
         rows.append(
             {
                 "image_id": f"M2-CLEAN-{index + 1:03d}",
                 "source_scene_id": f"M2-SCENE-CLEAN-{index + 1:03d}",
                 "kind": "clean_generated",
-                "split": _split_for("clean_generated", index),
+                "split": split,
+                "screen_template_id": f"{layout_id}{theme}",
+                "origin": "自製合成畫面（data_factory/generators/generate_m2.py），無第三方版權",
+                "synthetic": True,
+                "augmentation": None,
                 "file_path": relative.as_posix(),
                 "file_status": "ready",
                 "quality_status": "readable",
                 "quality_issues": [],
-                "ground_truth": {**values, "text_regions": regions},
-                "manual_review": {"status": "pending", "reviewer": None, "notes": None},
+                "ground_truth": {
+                    "asset_id": values["asset_id"],
+                    "alarm_code": values["alarm_code"],
+                    "status": values["status"],
+                    **annotation,
+                },
+                "manual_review": _pending_review(),
             }
         )
 
-    capture_target_dir = output_dir / "capture_targets"
     for index in range(counts["phone_recapture"]):
-        values = _panel_values(100 + index)
+        split = _split_for("phone_recapture", index)
+        layout_id, theme, alarms = _template_for(split, index + 1)
+        values = _panel_values(100 + index, alarms)
         target_relative = Path("capture_targets") / f"m2_phone_target_{index + 1:03d}.png"
-        regions = _draw_panel(capture_target_dir / target_relative.name, values, theme=(index + 1) % 3)
-        expected_relative = Path("images") / "phone" / f"m2_phone_{index + 1:03d}.png"
+        canvas = Canvas(color=BACKGROUNDS[theme])
+        annotation = _draw_panel(canvas, values, layout_id, theme)
+        canvas.write_png(output_dir / target_relative)
+        holdout = split == "holdout"
         rows.append(
             {
                 "image_id": f"M2-PHONE-{index + 1:03d}",
                 "source_scene_id": f"M2-SCENE-PHONE-{index + 1:03d}",
                 "kind": "phone_recapture",
-                "split": _split_for("phone_recapture", index),
-                "file_path": expected_relative.as_posix(),
+                "split": split,
+                "screen_template_id": f"{layout_id}{theme}",
+                "origin": "手機實拍自製畫面（拍攝目標由 generate_m2.py 產生）",
+                "synthetic": False,
+                "augmentation": None,
+                "file_path": (Path("images") / "phone" / f"m2_phone_{index + 1:03d}.png").as_posix(),
                 "file_status": "pending_capture",
                 "capture_target_path": target_relative.as_posix(),
-                "capture_instruction": "Display this target full-screen and photograph it once; do not reuse a clean-dataset scene.",
+                "capture_batch": "holdout" if holdout else "development",
+                "capture_instruction": (
+                    "鎖定測試用：要和開發／驗證的目標分開、另找一個時段拍（換地點、光線或手機）。"
+                    "把這張目標全螢幕顯示後拍一次。"
+                    if holdout
+                    else "把這張目標全螢幕顯示後拍一次；不要重複使用乾淨資料的畫面。"
+                ),
                 "quality_status": "pending_human_label",
                 "quality_issues": [],
-                "ground_truth": {**values, "reference_text_regions": regions},
-                "manual_review": {"status": "pending", "reviewer": None, "notes": None},
+                "ground_truth": {
+                    "asset_id": values["asset_id"],
+                    "alarm_code": values["alarm_code"],
+                    "status": values["status"],
+                    # 數值已知；照片裡的位置不同，螢幕範圍與 bbox 要拍完後人工標
+                    "readings": values["readings"],
+                    "normalized_text": annotation["normalized_text"],
+                    "screen_region": None,
+                    "reference_text_regions": annotation["text_regions"],
+                    "bbox_pending_human_label": True,
+                },
+                "manual_review": _pending_review(),
             }
         )
 
     for index in range(counts["negative"]):
+        split = _split_for("negative", index)
+        layout_id, theme, alarms = _template_for(split, index)
+        kind = NEGATIVE_KINDS[index % len(NEGATIVE_KINDS)]
         relative = Path("images") / "negative" / f"m2_negative_{index + 1:03d}.png"
-        status, issues = _draw_negative(output_dir / relative, index)
+        status, issues, screen_region = _draw_negative(output_dir / relative, index, kind, layout_id, theme, alarms)
         rows.append(
             {
                 "image_id": f"M2-NEG-{index + 1:03d}",
                 "source_scene_id": f"M2-SCENE-NEG-{index + 1:03d}",
                 "kind": "negative",
-                "split": _split_for("negative", index),
+                "negative_kind": kind,
+                "split": split,
+                "screen_template_id": f"{layout_id}{theme}" if kind in ("overexposed", "cropped", "blank") else None,
+                "origin": "自製合成負例（data_factory/generators/generate_m2.py）",
+                "synthetic": True,
+                "augmentation": None,
                 "file_path": relative.as_posix(),
                 "file_status": "ready",
                 "quality_status": status,
                 "quality_issues": issues,
-                "ground_truth": {"alarm_code": None, "text_regions": []},
-                "manual_review": {"status": "pending", "reviewer": None, "notes": None},
+                # 不可讀或無關的圖：系統應拒絕，不輸出警報碼與讀值（docs/02 第 5.3 節）
+                "ground_truth": {
+                    "alarm_code": None,
+                    "readings": [],
+                    "screen_region": screen_region,
+                    "text_regions": [],
+                    "normalized_text": "",
+                },
+                "manual_review": _pending_review(),
             }
         )
 

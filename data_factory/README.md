@@ -99,17 +99,35 @@ python -m data_factory.pipelines.prepare_m3 \
 
 ## M4 真實文件
 
-下載的 PDF 放在 `data_factory/work/m4_sources/`，不直接 commit。建立來源與 hash 清冊：
+下載的 PDF 放在 `data_factory/work/m4_sources/`，不 commit（repo 只記網址、ID、SHA-256）。
+
+**1. 下載並建立清冊（owner）**
 
 ```bash
-python -m data_factory.pipelines.ingest_m4 \
+python -m data_factory.pipelines.ingest_m4 --download \
   --source-dir data_factory/work/m4_sources \
   --output data_factory/releases/draft-v001/m4/document_manifest.csv
 ```
 
+程式會自動填 `local_status`、`downloaded_at`、`sha256`、`bytes`。
+
+**2. 打開每份 PDF，在清冊填人工欄位（owner）**（docs/04 第 3 節要求）
+
+| 欄位 | 填什麼 |
+|---|---|
+| `document_version` | 封面上的版本或日期（來源清冊已知的會先帶入） |
+| `page_count` | 總頁數 |
+| `license_review` | 確認可以本機使用後填，例如 `ok: Trane 公開 E-Library，僅本機使用` |
+
+**3. 組長確認後把 `index_approved` 改成 `true`**，才可以建索引；正式放行檢查要求主要文件都是 `true`。
+
+重跑指令**不會蓋掉**人工欄位。但如果檔案內容變了（sha256 不同），`license_review` 和 `index_approved` 會自動清掉，要重新確認。
+
+鎖定測試：`question_plan.jsonl` 的 50 格已標好 `split`（30 development、20 holdout，每種題型都有），owner 開發只跑 development。
+
 ## 放行觀念
 
 - `draft`：數量、ID、split與檔案結構正確。
-- `ready`：所有應人工審查資料已簽閱；M2 實拍完成；M3 四類檔案齊全；M4 真實文件、標準答案與引用位置齊全。
+- `ready`：所有應人工審查的資料都已由 owner 核對並標為 `approved`；M2 實拍完成；M3 四類檔案齊全；M4 真實文件、標準答案與引用位置齊全。
 
 正式指標只能使用 `ready` release。

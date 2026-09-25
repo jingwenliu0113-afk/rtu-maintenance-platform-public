@@ -9,7 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from data_factory.common import allocate_splits, load_dataset_plan, read_jsonl, write_jsonl
+from data_factory.common import load_dataset_plan, read_jsonl, write_jsonl
 
 
 FAULTS = [
@@ -140,10 +140,50 @@ def _scenario(index: int, split: str, seed: int) -> dict[str, Any]:
     }
 
 
+# 分層用的標籤，越前面越重要。「缺欄位」是 M1 最核心的能力，一定要每個 split 都有。
+STRATIFY_TAGS = (
+    "missing_required_field",
+    "prompt_injection_or_overreach",
+    "conflicting_information",
+    "colloquial_or_typo",
+)
+
+
+def _interleaved_quota_order(splits: dict[str, int]) -> list[str]:
+    """依配額把 split 名稱均勻交錯排開（每一步挑「最落後於應有比例」的 split）。"""
+    total = sum(splits.values())
+    assigned = {name: 0 for name in splits}
+    order: list[str] = []
+    for step in range(total):
+        name = max(splits, key=lambda s: splits[s] * (step + 1) / total - assigned[s])
+        assigned[name] += 1
+        order.append(name)
+    return order
+
+
+def stratified_splits(tag_lists: list[list[str]], splits: dict[str, int]) -> list[str]:
+    """
+    依標籤分層分配 split，讓每個 split 都有同比例的各類情境。
+
+    直接依序切（前 30 筆給 development……）會讓「缺欄位」24 筆全部落在 development，
+    鎖定測試就測不到 M1 最核心的「只追問缺漏、不亂填」（docs/01 第 6 節）。
+    做法：把同一種標籤組合的案件排在一起，再依配額交錯發給各 split。結果是確定的，不用亂數。
+    """
+    if sum(splits.values()) != len(tag_lists):
+        raise ValueError(f"split total {sum(splits.values())} does not equal {len(tag_lists)} rows")
+    key = lambda i: tuple(tag not in tag_lists[i] for tag in STRATIFY_TAGS) + (i,)
+    ordered_rows = sorted(range(len(tag_lists)), key=key)
+    result = [""] * len(tag_lists)
+    for row_index, split in zip(ordered_rows, _interleaved_quota_order(splits)):
+        result[row_index] = split
+    return result
+
+
 def build_m1_drafts(plan: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     plan = plan or load_dataset_plan()
     config = plan["modules"]["m1"]
-    splits = allocate_splits(config["target_conversations"], config["splits"])
+    total = config["target_conversations"]
+    splits = stratified_splits([_tags_for_index(index) for index in range(total)], config["splits"])
     return [_scenario(index, split, plan["seed"]) for index, split in enumerate(splits)]
 
 
