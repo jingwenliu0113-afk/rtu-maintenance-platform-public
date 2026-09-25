@@ -5,6 +5,7 @@ M5 工單流程｜第 1 步測試：假資料版 API
 - 一律回共同格式（SuccessEnvelope／ErrorEnvelope）
 - 狀態碼照 docs/06 第 5.2 節：第一次建立工單草稿回 201，其他動作和查詢回 200
 - 缺必填欄位、或填了不存在的選項，回 400
+- 主程式（main.py）已經接上 M5
 
 在本機執行（在 rtu-maintenance-platform 資料夾裡）：
     pytest app/modules/work_order -v
@@ -18,7 +19,8 @@ from app.common.errors import register_error_handlers
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
 from app.modules.work_order.router import router
 
-# M5 還沒接上 main.py，先用一個測試專用的小 app 掛上 M5 的 router。接上之後，這些測試照樣成立。
+# 用一個只掛 M5 的小 app 來測：其他模組就算壞了，也不影響 M5 的測試。
+# 主程式有沒有接上 M5，由最後一個測試檢查。
 m5_app = FastAPI()
 register_error_handlers(m5_app)
 m5_app.include_router(router)
@@ -197,3 +199,11 @@ def test_audit_event_has_contract_fields():
         "fallback_used", "previous_hash", "event_hash",
     }
     assert required <= event.keys(), f"稽核紀錄缺少：{sorted(required - event.keys())}"
+
+
+def test_m5_is_mounted_on_main_app():
+    """組長把 M5 接上 main.py 之後，主程式也找得到 M5 的網址，不會回 404。"""
+    from app.main import app  # 只有這個測試需要主程式
+
+    response = TestClient(app).get("/api/v1/work-orders")
+    assert response.status_code == 200, f"主程式找不到 M5 的網址（回了 {response.status_code}），main.py 還沒接上 M5"
