@@ -112,6 +112,8 @@ OpenAPI 文件是唯一介面真相。所有端點使用 `/api/v1`；任何欄�
 | `PATCH` | `/api/v1/evidence/{evidence_id}/review` | 人工確認、修正、駁回或要求重拍，寫入稽核紀錄 |
 | `GET` | `/api/v1/cases/{case_id}/evidence` | 列出案件證據，供後續模組依 `evidence_id` 引用 |
 
+成功的 HTTP status：上傳圖片會建立新的 `evidence_id`，回 `201 Created`；OCR、人工修正與查詢都是對既有證據的動作或查詢，回 `200 OK`（`docs/06` 第 5.2 節）。
+
 ### 5.2 OCR 成功回應 envelope
 
 ```json
