@@ -563,6 +563,17 @@ def test_decision_suggestion_access_and_other_case_ids():
     assert client.post(f"/api/v1/cases/{other_case}/decision-suggestions", json=request).status_code == 404
 
 
+def test_system_agent_can_submit_decision_suggestions():
+    """AI（system_agent）可以提交無副作用的建議，再用它建立草稿（docs/06 第 3 節）；報修者不行。"""
+    case_id = new_case()
+    request = register_upstream(case_id)
+    act_as("system_agent")
+    response = client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=request)
+    assert response.status_code == 200, response.text
+    act_as("reporter_a")
+    assert client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=request).status_code == 403
+
+
 def test_rule_baseline_flow_from_suggestion_to_closed():
     """規則版整條流程：規則產生建議 → 系統用建議帶入草稿 → 主管核准 → 指派 → 技師作業、送驗 → 主管結案（tasks/M5 第 4 步）。"""
     case_id = new_case()
