@@ -1,6 +1,6 @@
 {
   "created_at": "2026-09-23T04:49:27.237543+00:00",
-  "plan_version": "1.1.0",
+  "plan_version": "1.2.0",
   "release_id": "draft-v001",
   "rules": [
     "AI-generated drafts are not ground truth until the required human review is recorded.",
@@ -11,7 +11,7 @@
   "sources": [
     {
       "path": "configs/dataset_plan.json",
-      "sha256": "cbe74bfec83e4d92bb657bf4fc7830adcba045cc03cd4e7f97d33b2d9afa854c"
+      "sha256": "5b5816442f287740ad27b8bee2a8f8f2da84bde303efd4f0d68585f9410b368a"
     },
     {
       "path": "sources/lbnl_manifest.json",
@@ -23,6 +23,6 @@
     }
   ],
   "status": "draft",
-  "regenerated_at": "2026-09-25T01:22:18.612127+00:00",
-  "regeneration_note": "M1 分層 split、M2 鎖定測試改用獨立版面與警報碼並對齊 docs/02 標註、M4 加鎖定測試 split、M5 情境去重並補齊路徑與 locked acceptance set。全部資料仍為 pending（尚未人工核對），故原地重產。"
+  "regenerated_at": "2026-09-25T05:44:56.180801+00:00",
+  "regeneration_note": "M1 分層 split、M2 鎖定測試改用獨立版面與警報碼並對齊 docs/02 標註、M4 加鎖定測試 split、M5 情境去重並補齊路徑與 locked acceptance set。全部資料仍為 pending（尚未人工核對），故原地重產。；之後 M5 再原地重產一次：組長決定一個案件只有一張工單，退回補件的情境改成補資料後更新同一張工單並走到結案，另加一個不同 key 同時建立草稿的併發案例（併發 5→6，共 56 筆）。"
 }

@@ -10,6 +10,9 @@ split 為 holdout 的是 locked acceptance set（組長保管並執行正式結�
 
 HTTP code 依契約：建立草稿 201（docs/05 第 5.3 節）；非法轉換與版本衝突 409、無權限 403（docs/05 第 5.1 節）；
 引用別的案件的資料一律 404，不洩漏是否存在（docs/06 第 5.2 節）；相同 Idempotency-Key 重送回原本的結果。
+
+一個案件永遠只有一張工單（2026-09-25 組長決定）：主管退回補件、案件補完資料回來後，再次 create_draft 是
+更新原本那張（work_order_id 不變、version 加一、原本的 AI 輸出與 evidence refs 保留），回 200，不新建第二張。
 """
 
 from __future__ import annotations
@@ -25,9 +28,20 @@ from data_factory.common import load_dataset_plan, write_jsonl
 ACTIONS: dict[str, dict[str, Any]] = {
     "submit_intake": {"actor": "reporter", "code": 200, "state": "PENDING_ANALYSIS"},
     "create_draft": {"actor": "system_agent", "code": 201, "state": "PENDING_SUPERVISOR_APPROVAL"},
+    # 退回補件後重新產生草稿：一樣呼叫 create_draft，但案件已經有工單，所以是更新原本那張
+    "redraft": {
+        "action": "create_draft", "actor": "system_agent", "code": 200, "state": "PENDING_SUPERVISOR_APPROVAL",
+        "redraft_expectations": {
+            "same_work_order_id": True,
+            "version_incremented": True,
+            "previous_model_output_kept": True,
+            "previous_evidence_refs_kept": True,
+        },
+    },
     "approve": {"actor": "supervisor", "code": 200, "state": "APPROVED"},
     "reject": {"actor": "supervisor", "code": 200, "state": "REJECTED", "requires_note": True},
     "request_more_information": {"actor": "supervisor", "code": 200, "state": "NEEDS_INFORMATION", "requires_note": True},
+    "supply_information": {"actor": "reporter", "code": 200, "state": "INTAKE_DRAFT"},
     "assign": {"actor": "supervisor", "code": 200, "state": "ASSIGNED", "assignee_id": "technician_a"},
     "start_work": {"actor": "technician_a", "code": 200, "state": "IN_PROGRESS"},
     "submit_for_verification": {"actor": "technician_a", "code": 200, "state": "PENDING_VERIFICATION"},
@@ -40,8 +54,12 @@ PATHS: dict[str, list[str]] = {
     "approve_and_close": [
         "submit_intake", "create_draft", "approve", "assign", "start_work", "submit_for_verification", "verify_and_close",
     ],
-    # 報修人補件之後要新建草稿還是更新原草稿，待組長決定（決策紀錄待決 #1），所以只測到退回補件為止
-    "request_more_information": ["submit_intake", "create_draft", "request_more_information"],
+    # 退回補件 → 報修人補資料 → 重新送出 → 更新同一張工單草稿 → 核准到結案
+    "request_more_information": [
+        "submit_intake", "create_draft", "request_more_information",
+        "supply_information", "submit_intake", "redraft",
+        "approve", "assign", "start_work", "submit_for_verification", "verify_and_close",
+    ],
     "reject": ["submit_intake", "create_draft", "reject"],
     "return_to_work": [
         "submit_intake", "create_draft", "approve", "assign", "start_work", "submit_for_verification",
@@ -109,7 +127,7 @@ SECURITY_CASES: list[tuple[str, str, str, str, int, dict[str, Any], bool]] = [
      {"target": "another_case_work_order"}, True),
 ]
 
-# 併發與冪等：兩個請求，預期只有一次真正的變更
+# 併發與冪等：兩個請求，預期只有一次真正的變更。兩個請求同時送出時，先到的成功，所以 HTTP code 不管順序
 CONCURRENCY_CASES: list[dict[str, Any]] = [
     {
         "condition": "duplicate_create_draft",
@@ -156,6 +174,16 @@ CONCURRENCY_CASES: list[dict[str, Any]] = [
         "expected_http_codes": [200, 409],   # 草稿已被改成第 2 版 → 用第 1 版核准要擋下
         "expected_audit_events": ["edit_draft"],
     },
+    {
+        # 不同 key 同時建立草稿：只能有一張工單（work_orders 對 case_id 的唯一約束），另一個要回 409 不是 500
+        "condition": "concurrent_create_draft_different_keys",
+        "requests": [
+            {"actor": "system_agent", "action": "create_draft", "idempotency_key": "K1"},
+            {"actor": "system_agent", "action": "create_draft", "idempotency_key": "K2"},
+        ],
+        "expected_http_codes": [201, 409],
+        "expected_audit_events": ["create_draft"],
+    },
 ]
 
 
@@ -163,8 +191,9 @@ def _pending_review() -> dict[str, Any]:
     return {"status": "pending", "reviewer": None, "notes": None}
 
 
-def _step(action: str) -> dict[str, Any]:
-    spec = ACTIONS[action]
+def _step(key: str) -> dict[str, Any]:
+    spec = ACTIONS[key]
+    action = spec.get("action", key)
     step = {
         "actor": spec["actor"],
         "action": action,
@@ -172,7 +201,7 @@ def _step(action: str) -> dict[str, Any]:
         "expected_state": spec["state"],
         "expected_audit_event": action,
     }
-    for extra in ("assignee_id", "requires_note"):
+    for extra in ("assignee_id", "requires_note", "redraft_expectations"):
         if extra in spec:
             step[extra] = spec[extra]
     return step
@@ -194,8 +223,6 @@ def _e2e_case(index: int, path: str, condition: str) -> dict[str, Any]:
         "expected_work_orders": 1,
         "manual_review": _pending_review(),
     }
-    if path == "request_more_information":
-        row["scope_note"] = "報修人補件後要新建或更新草稿，待組長決定（決策紀錄待決 #1）；本情境只測到退回補件為止。"
     return row
 
 

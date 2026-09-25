@@ -22,7 +22,7 @@
     },
     "m5": {
       "approved": 0,
-      "rows": 55
+      "rows": 56
     }
   },
   "errors": [],
@@ -37,6 +37,6 @@
     "M3: official archive is not yet inspected/extracted",
     "M4: 3 approved primary documents have not been downloaded",
     "M4: 50 questions still require document-grounded annotation",
-    "M5: 55 scenarios still require human approval"
+    "M5: 56 scenarios still require human approval"
   ]
 }

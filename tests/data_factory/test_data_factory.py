@@ -23,7 +23,7 @@ def test_dataset_plan_totals_are_internally_consistent() -> None:
     assert sum(modules["m2"]["core_images"].values()) == modules["m2"]["target_core_images"] == 120
     assert sum(modules["m2"]["splits"].values()) == 120
     assert sum(modules["m4"]["question_types"].values()) == modules["m4"]["target_questions"] == 50
-    assert sum(modules["m5"]["scenario_types"].values()) == modules["m5"]["target_scenarios"] == 55
+    assert sum(modules["m5"]["scenario_types"].values()) == modules["m5"]["target_scenarios"] == 56
 
 
 def test_m1_builds_80_unique_cases_with_frozen_splits() -> None:
@@ -234,17 +234,17 @@ def test_m4_manifest_keeps_human_fields_and_resets_when_file_changes(tmp_path: P
 
 def test_m5_builds_exact_workflow_security_and_concurrency_counts() -> None:
     rows = build_m5_scenarios()
-    assert len(rows) == 55
-    assert len({row["scenario_id"] for row in rows}) == 55
+    assert len(rows) == 56
+    assert len({row["scenario_id"] for row in rows}) == 56
     assert Counter(row["scenario_type"] for row in rows) == {
         "end_to_end": 30,
         "security_or_illegal_transition": 20,
-        "concurrency_or_idempotency": 5,
+        "concurrency_or_idempotency": 6,
     }
 
 
 def test_m5_scenarios_are_all_distinct() -> None:
-    """55 筆就要是 55 種情況；只改 ID 的重複情境不算數。"""
+    """每一筆都要是不同的情況；只改 ID 的重複情境不算數。"""
     rows = build_m5_scenarios()
     contents = {
         json.dumps({k: v for k, v in row.items() if k not in {"scenario_id", "split", "manual_review"}}, sort_keys=True)
@@ -264,15 +264,59 @@ def test_m5_e2e_covers_every_path_and_condition() -> None:
 
 
 def test_m5_expected_http_codes_follow_the_contract() -> None:
-    """建立草稿 201；相同 key 重送回原本的 201；引用別的案件一律 404（docs/05、docs/06）。"""
+    """第一次建立草稿 201、退回補件後更新同一張 200；相同 key 重送回原本的 201；引用別的案件一律 404（docs/05、docs/06）。"""
     rows = {row["scenario_id"]: row for row in build_m5_scenarios()}
     for row in rows.values():
-        for step in row.get("steps", []):
-            if step["action"] == "create_draft":
-                assert step["expected_http_code"] == 201, row["scenario_id"]
+        drafts = [step for step in row.get("steps", []) if step["action"] == "create_draft"]
+        if drafts:
+            assert drafts[0]["expected_http_code"] == 201, row["scenario_id"]
+            assert all(step["expected_http_code"] == 200 for step in drafts[1:]), row["scenario_id"]
         if row.get("category") == "cross_case":
             assert row["expected_http_code"] == 404, row["scenario_id"]
     assert rows["M5-CON-001"]["expected_http_codes"] == [201, 201]
+
+
+def test_m5_request_more_information_redrafts_the_same_work_order() -> None:
+    """一個案件只有一張工單：退回補件 → 補資料 → 更新原本那張（版本加一）→ 核准到結案。"""
+    rows = [row for row in build_m5_scenarios() if row.get("path") == "request_more_information"]
+    assert rows
+    for row in rows:
+        states = [step["expected_state"] for step in row["steps"]]
+        assert states[:6] == [
+            "PENDING_ANALYSIS", "PENDING_SUPERVISOR_APPROVAL", "NEEDS_INFORMATION",
+            "INTAKE_DRAFT", "PENDING_ANALYSIS", "PENDING_SUPERVISOR_APPROVAL",
+        ], row["scenario_id"]
+        assert row["expected_final_state"] == "CLOSED"
+        assert row["expected_work_orders"] == 1
+        redraft = row["steps"][5]
+        assert redraft["action"] == "create_draft" and redraft["expected_http_code"] == 200
+        assert all(redraft["redraft_expectations"].values()), row["scenario_id"]
+        assert "scope_note" not in row
+
+
+def test_m5_concurrent_drafts_with_different_keys_make_one_work_order() -> None:
+    """不同 key 同時建立草稿：一個 201、一個 409，不能出現第二張工單。"""
+    case = next(row for row in build_m5_scenarios() if row.get("condition") == "concurrent_create_draft_different_keys")
+    assert [request["idempotency_key"] for request in case["requests"]] == ["K1", "K2"]
+    assert sorted(case["expected_http_codes"]) == [201, 409]
+    assert case["expected_duplicate_work_orders"] == 0
+
+
+def test_m5_validator_rejects_a_second_work_order(tmp_path: Path) -> None:
+    """把退回補件後的草稿改成「新建一張」（201），驗證器要擋下來。"""
+    from data_factory.validators.validate_release import _validate_m5
+
+    rows = build_m5_scenarios()
+    row = next(row for row in rows if row.get("path") == "request_more_information")
+    redraft = next(step for step in row["steps"][1:] if step.get("redraft_expectations"))
+    redraft["expected_http_code"] = 201
+    del redraft["redraft_expectations"]
+    row["expected_work_orders"] = 2
+    write_jsonl(tmp_path / "m5" / "scenarios.jsonl", rows)
+    errors: list[str] = []
+    _validate_m5(tmp_path, load_dataset_plan(), False, errors, [])
+    assert any("exactly one work order" in error for error in errors), errors
+    assert any("re-draft must update the same work order" in error for error in errors), errors
 
 
 def test_m5_locked_acceptance_set_covers_paths_conditions_and_categories() -> None:

@@ -74,11 +74,11 @@
     "m5": {
       "description": "工單決策、人工核准與結案",
       "scenario_types": {
-        "concurrency_or_idempotency": 5,
+        "concurrency_or_idempotency": 6,
         "end_to_end": 30,
         "security_or_illegal_transition": 20
       },
-      "target_scenarios": 55,
+      "target_scenarios": 56,
       "locked_acceptance_min": {
         "end_to_end": 10,
         "security_or_illegal_transition": 10
@@ -91,5 +91,5 @@
     "M3 rows or overlapping windows from one source case file must remain in one split.",
     "M4 primary corpus must use approved real equipment or dataset documentation; self-authored SOPs are supplemental only."
   ],
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

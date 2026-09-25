@@ -303,7 +303,7 @@ def _validate_m5(
         if type_counts[scenario_type] < minimum:
             errors.append(f"M5: expected at least {minimum} {scenario_type} scenarios, got {type_counts[scenario_type]}")
 
-    # 內容不可重複（去掉 ID、split、審查狀態後比較），否則 55 筆實際上測不到 55 種情況
+    # 內容不可重複（去掉 ID、split、審查狀態後比較），否則筆數再多也測不到那麼多種情況
     seen: dict[str, str] = {}
     for row in rows:
         content = json.dumps(
@@ -321,9 +321,23 @@ def _validate_m5(
             steps = row.get("steps") or []
             if not steps or not all({"actor", "action", "expected_http_code", "expected_state", "expected_audit_event"} <= set(s) for s in steps):
                 errors.append(f"M5: {row_id} steps must record actor, action, HTTP code, state and audit event")
+            # 一個案件永遠只有一張工單：第一次 create_draft 回 201，之後的 create_draft 是更新同一張（200）
+            if row.get("expected_work_orders") != 1:
+                errors.append(f"M5: {row_id} must expect exactly one work order per case")
+            drafts = [s for s in steps if s.get("action") == "create_draft"]
+            if drafts and drafts[0].get("expected_http_code") != 201:
+                errors.append(f"M5: {row_id} first create_draft must expect 201")
+            for redraft in drafts[1:]:
+                expectations = redraft.get("redraft_expectations") or {}
+                if redraft.get("expected_http_code") != 200 or not expectations.get("same_work_order_id") \
+                        or not expectations.get("version_incremented"):
+                    errors.append(f"M5: {row_id} re-draft must update the same work order (200, same ID, version incremented)")
         elif row.get("scenario_type") == "security_or_illegal_transition":
             if "expected_http_code" not in row or "expected_audit_event" not in row:
                 errors.append(f"M5: {row_id} must record expected HTTP code and audit event")
+        elif row.get("scenario_type") == "concurrency_or_idempotency":
+            if row.get("expected_duplicate_work_orders") != 0:
+                errors.append(f"M5: {row_id} must expect no duplicate work orders")
 
     # locked acceptance set：至少 10 個 E2E＋10 個安全案例（docs/05 第 6 節）
     locked = Counter(row.get("scenario_type") for row in rows if row.get("split") == "holdout")
