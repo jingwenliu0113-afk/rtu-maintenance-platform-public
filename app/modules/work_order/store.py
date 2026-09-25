@@ -1,24 +1,31 @@
 """
-M5 工單流程 — 資料與稽核紀錄（第 2 步先放在記憶體；第 3 步換成共用的 PostgreSQL）
+M5 工單流程 — 資料與稽核紀錄（第 3 步起存在共用的 PostgreSQL，docs/06 第 6 節）
 
-存四種東西：
-- 案件狀態：案件的流程狀態只有這一份（docs/05 第 4.1 節），工單不另外存一套狀態
-- 決策建議：規則版（之後是 AI）產生的建議，原樣保留，草稿用 decision_suggestion_id 引用
-- 工單：一個案件只有一張（docs/05 第 5.3 節）
-- 稽核紀錄：每次建議、每個動作、每次被擋下都記一筆；同一個案件的紀錄串成雜湊鏈，偷改會被發現
+用到的資料表：
+- cases：案件的流程狀態只有這一份（docs/05 第 4.1 節），工單不另外存一套狀態
+- decision_suggestions：規則版（之後是 AI）產生的建議，原樣保留
+- work_orders：一個案件只有一張，資料庫的 UNIQUE 直接擋下第二張
+- state_transitions：每一次狀態改變
+- audit_logs：稽核紀錄，只能新增；同一個案件的紀錄串成雜湊鏈，偷改會被發現
+- idempotency_keys：防重複送出；同一個人用同一個 key 重送，回傳第一次的結果
 
-所有會改資料的操作，都先經過 state_machine.check_action 檢查。
-伺服器重開，記憶體裡的資料就會清空。
+每個會改資料的操作，都在同一個交易（transaction）裡完成：改狀態、改工單、寫稽核紀錄、記住結果；
+任何一步失敗就全部復原，不會出現「狀態改了但沒有紀錄」。
+兩個請求同時改同一個案件時，資料庫會讓它們排隊（先鎖住案件那一列），一次只做一個。
+被狀態機或版本檢查擋下的操作，交易會復原，再另外開一個交易留下安全紀錄。
 """
 
 import copy
 import hashlib
 import json
-import threading
 from datetime import datetime, timezone
-from typing import Any
-from uuid import uuid4
+from typing import Any, Callable
+from uuid import UUID, uuid4
 
+import psycopg
+from psycopg.types.json import Jsonb
+
+from app.common import db
 from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState
@@ -41,44 +48,74 @@ REQUIRED_FIELDS = {
     "submit_for_verification": ("completion",),
     "verify_and_close": ("note", "verification_checklist"),
 }
-
-_lock = threading.Lock()  # 兩個請求同時進來時，一次只讓一個改資料
-_cases: dict[str, CaseState] = {}
-_suggestions: dict[str, dict[str, Any]] = {}
-_work_orders: dict[str, dict[str, Any]] = {}
-_work_order_by_case: dict[str, str] = {}
-_audit_events: list[dict[str, Any]] = []
+# work_orders 表上獨立的欄位；其他內容放在 data（JSONB）
+WORK_ORDER_COLUMNS = ("work_order_id", "case_id", "version", "created_by")
 
 
-def reset() -> None:
-    """清空全部資料（測試用）。"""
-    with _lock:
-        _cases.clear()
-        _suggestions.clear()
-        _work_orders.clear()
-        _work_order_by_case.clear()
-        _audit_events.clear()
-
-
-def set_case_state(case_id: str, state: CaseState) -> None:
-    """設定案件狀態。第 2 步先用它模擬 M1 把案件送過來；之後改成共用的案件資料表。"""
-    with _lock:
-        _cases[case_id] = state
-
-
-def require_case(case_id: str) -> CaseState:
-    """回傳案件目前的狀態；找不到案件回 404。"""
-    state = _cases.get(case_id)
-    if state is None:
-        raise ApiError(404, "CASE_NOT_FOUND", "找不到這個案件", module=MODULE)
-    return state
-
-
-# ---------- 稽核紀錄 ----------
+# ---------- 小工具 ----------
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
+
+def _uuid(value: str, code: str, message: str) -> str:
+    """ID 一律是 UUID；格式不對就當作找不到（404），不讓資料庫出錯。"""
+    try:
+        return str(UUID(str(value)))
+    except ValueError:
+        raise ApiError(404, code, message, module=MODULE) from None
+
+
+def _case_not_found() -> ApiError:
+    return ApiError(404, "CASE_NOT_FOUND", "找不到這個案件", module=MODULE)
+
+
+def _work_order_not_found() -> ApiError:
+    return ApiError(404, "WORK_ORDER_NOT_FOUND", "找不到這張工單", module=MODULE)
+
+
+def _fingerprint(request: dict[str, Any]) -> str:
+    """請求內容的「指紋」：同一個 Idempotency-Key 如果換了內容，指紋就不一樣。"""
+    return hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+# ---------- 案件 ----------
+
+def set_case_state(case_id: str, state: CaseState) -> None:
+    """設定案件狀態（沒有就新增）。現在先用它模擬 M1 把案件送過來；之後由 M1 自己寫 cases 表。"""
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO cases (case_id, state) VALUES (%s, %s) "
+            "ON CONFLICT (case_id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()",
+            (_uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件"), state))
+
+
+def _case_state(conn: psycopg.Connection, case_id: str, lock: bool = False) -> CaseState:
+    """讀案件狀態；lock=True 時鎖住這個案件，讓同時進來的請求排隊。"""
+    case_id = _uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件")
+    row = conn.execute("SELECT state FROM cases WHERE case_id = %s" + (" FOR UPDATE" if lock else ""),
+                       (case_id,)).fetchone()
+    if row is None:
+        raise _case_not_found()
+    return row[0]
+
+
+def require_case(case_id: str) -> CaseState:
+    """回傳案件目前的狀態；找不到案件回 404。"""
+    with db.connect() as conn:
+        return _case_state(conn, case_id)
+
+
+def _set_state(conn: psycopg.Connection, case_id: str, before: CaseState, after: CaseState,
+               action: str, actor: Actor, request_id: str) -> None:
+    conn.execute("UPDATE cases SET state = %s, updated_at = now() WHERE case_id = %s", (after, case_id))
+    conn.execute(
+        "INSERT INTO state_transitions (transition_id, case_id, from_state, to_state, action, actor_id, role, request_id) "
+        "VALUES (gen_random_uuid(), %s, %s, %s, %s, %s, %s, %s)",
+        (case_id, before, after, action, actor.actor_id, actor.role, request_id))
+
+
+# ---------- 稽核紀錄 ----------
 
 def _hash(event: dict[str, Any]) -> str:
     """一筆紀錄的「指紋」：內容改了任何一個字，指紋就不一樣。"""
@@ -86,11 +123,12 @@ def _hash(event: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _record(case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
+def _record(conn: psycopg.Connection, case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
             before: dict[str, Any], after: dict[str, Any], request_id: str,
             evidence_refs: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
-    """寫一筆稽核紀錄，接在同一個案件的上一筆後面（雜湊鏈）。"""
-    previous = next((event for event in reversed(_audit_events) if event["case_id"] == case_id), None)
+    """寫一筆稽核紀錄，接在同一個案件的上一筆後面（雜湊鏈）。呼叫前要先鎖住案件，順序才不會亂。"""
+    previous = conn.execute(
+        "SELECT event_hash FROM audit_logs WHERE case_id = %s ORDER BY sequence_no DESC LIMIT 1", (case_id,)).fetchone()
     if evidence_refs is None:
         evidence_refs = work_order["evidence_refs"] if work_order else []
     event = {
@@ -110,10 +148,15 @@ def _record(case_id: str, work_order: dict[str, Any] | None, action: str, actor:
         "index_version": None,  # 第 8 步接上 M4 後填上知識庫索引版本
         "fallback_used": False,
         **extra,
-        "previous_hash": previous["event_hash"] if previous else None,
+        "previous_hash": previous[0] if previous else None,
     }
     event["event_hash"] = _hash(event)
-    _audit_events.append(event)
+    conn.execute(
+        "INSERT INTO audit_logs (audit_event_id, case_id, module, action, actor_id, role, before, after, "
+        "request_id, correlation_id, data, previous_hash, event_hash) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (event["audit_event_id"], case_id, MODULE, action, actor.actor_id, actor.role, Jsonb(before), Jsonb(after),
+         request_id, event["correlation_id"], Jsonb(event), event["previous_hash"], event["event_hash"]))
     return event
 
 
@@ -127,25 +170,80 @@ def verify_audit_chain(events: list[dict[str, Any]]) -> bool:
     return True
 
 
-# ---------- 檢查 ----------
+# ---------- 工單 ----------
 
-def _snapshot(case_id: str, work_order: dict[str, Any] | None) -> dict[str, Any]:
+def _row_to_work_order(row: tuple) -> dict[str, Any]:
+    work_order_id, case_id, version, created_by, data = row
+    return {"work_order_id": str(work_order_id), "case_id": str(case_id), "version": version,
+            "created_by": created_by, **data}
+
+
+def _load_work_order(conn: psycopg.Connection, where: str, value: str, lock: bool = False) -> dict[str, Any] | None:
+    row = conn.execute(
+        f"SELECT work_order_id, case_id, version, created_by, data FROM work_orders WHERE {where} = %s"
+        + (" FOR UPDATE" if lock else ""), (value,)).fetchone()
+    return _row_to_work_order(row) if row else None
+
+
+def _save_work_order(conn: psycopg.Connection, work_order: dict[str, Any], insert: bool) -> None:
+    data = {key: value for key, value in work_order.items() if key not in WORK_ORDER_COLUMNS}
+    if insert:
+        conn.execute("INSERT INTO work_orders (work_order_id, case_id, version, created_by, data) "
+                     "VALUES (%s, %s, %s, %s, %s)",
+                     (work_order["work_order_id"], work_order["case_id"], work_order["version"],
+                      work_order["created_by"], Jsonb(data)))
+    else:
+        conn.execute("UPDATE work_orders SET version = %s, data = %s, updated_at = now() WHERE work_order_id = %s",
+                     (work_order["version"], Jsonb(data), work_order["work_order_id"]))
+
+
+def _lock_work_order(conn: psycopg.Connection, work_order_id: str) -> tuple[dict[str, Any], CaseState]:
+    """鎖住工單所屬的案件，再鎖住工單（順序固定，兩個請求才不會互相卡住）。回傳 (工單, 案件狀態)。"""
+    work_order_id = _uuid(work_order_id, "WORK_ORDER_NOT_FOUND", "找不到這張工單")
+    found = _load_work_order(conn, "work_order_id", work_order_id)
+    if found is None:
+        raise _work_order_not_found()
+    state = _case_state(conn, found["case_id"], lock=True)
+    return _load_work_order(conn, "work_order_id", work_order_id, lock=True), state
+
+
+def _snapshot(state: CaseState, work_order: dict[str, Any] | None) -> dict[str, Any]:
     """稽核紀錄裡的「修改前／修改後」。"""
     return {
-        "case_state": _cases[case_id],
+        "case_state": state,
         "version": work_order["version"] if work_order else 0,
         "assignee_id": work_order["assignee_id"] if work_order else None,
     }
 
 
-def _check(case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor, request_id: str) -> CaseState:
-    """過狀態機；被擋下時不改任何資料，但留下一筆安全紀錄（docs/05 第 10 節），再把錯誤回給呼叫的人。"""
+def _view(work_order: dict[str, Any], state: CaseState) -> dict[str, Any]:
+    """回給 API 的工單內容（複製一份）；狀態一律從案件取，因為狀態只有一份。"""
+    return {**copy.deepcopy(work_order), "case_state": state}
+
+
+def _draft_snapshot(work_order: dict[str, Any]) -> dict[str, Any]:
+    return {"version": work_order["version"], **{name: copy.deepcopy(work_order[name]) for name in DRAFT_FIELDS}}
+
+
+# ---------- 被擋下的操作 ----------
+
+class _Rejected(Exception):
+    """狀態機或版本檢查擋下了這個操作：交易復原後，要另外留一筆安全紀錄。"""
+
+    def __init__(self, error: ApiError, case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
+                 request_id: str) -> None:
+        super().__init__(error.message)
+        self.error, self.case_id, self.work_order = error, case_id, work_order
+        self.action, self.actor, self.request_id = action, actor, request_id
+
+
+def _check(case_id: str, state: CaseState, work_order: dict[str, Any] | None, action: str, actor: Actor,
+           request_id: str) -> CaseState:
+    """過狀態機（403／409）；被擋下時丟出 _Rejected。"""
     try:
-        return check_action(_cases[case_id], action, actor,
-                            assignee_id=work_order["assignee_id"] if work_order else None)
+        return check_action(state, action, actor, assignee_id=work_order["assignee_id"] if work_order else None)
     except ApiError as error:
-        _reject(case_id, work_order, action, actor, request_id, error)
-        raise
+        raise _Rejected(error, case_id, work_order, action, actor, request_id) from None
 
 
 def _check_version(case_id: str, work_order: dict[str, Any], action: str, actor: Actor,
@@ -154,15 +252,17 @@ def _check_version(case_id: str, work_order: dict[str, Any], action: str, actor:
     if expected_version != work_order["version"]:
         error = ApiError(409, "VERSION_CONFLICT", "工單已經被別人改過，請重新整理後再操作", module=MODULE,
                          details={"expected_version": expected_version, "current_version": work_order["version"]})
-        _reject(case_id, work_order, action, actor, request_id, error)
-        raise error
+        raise _Rejected(error, case_id, work_order, action, actor, request_id)
 
 
-def _reject(case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
-            request_id: str, error: ApiError) -> None:
-    snapshot = _snapshot(case_id, work_order)
-    _record(case_id, work_order, "security_rejection", actor, snapshot, snapshot, request_id,
-            attempted_action=action, reason=error.code)
+def _write_rejection(rejected: _Rejected) -> None:
+    """另外開一個交易，留下安全紀錄：狀態不變，但記下誰想做什麼、為什麼被擋（docs/05 第 10 節）。"""
+    with db.connect() as conn, conn.transaction():
+        state = _case_state(conn, rejected.case_id, lock=True)
+        snapshot = _snapshot(state, rejected.work_order)
+        _record(conn, rejected.case_id, rejected.work_order, "security_rejection", rejected.actor,
+                snapshot, snapshot, rejected.request_id,
+                attempted_action=rejected.action, reason=rejected.error.code)
 
 
 def _missing_field_error(names: list[str], problem: str, message: str) -> ApiError:
@@ -170,22 +270,43 @@ def _missing_field_error(names: list[str], problem: str, message: str) -> ApiErr
                     details={"fields": [{"field": f"body.{name}", "problem": problem} for name in names]})
 
 
-def _require_work_order(work_order_id: str) -> dict[str, Any]:
-    work_order = _work_orders.get(work_order_id)
-    if work_order is None:
-        raise ApiError(404, "WORK_ORDER_NOT_FOUND", "找不到這張工單", module=MODULE)
-    return work_order
+# ---------- 防重複送出 ----------
 
+def _mutate(actor: Actor, idempotency_key: str, request: dict[str, Any],
+            operation: Callable[[psycopg.Connection], tuple[int, dict[str, Any], dict[str, Any]]]
+            ) -> dict[str, Any]:
+    """
+    執行一個會改資料的操作，整個放在同一個交易裡，回傳 {"status_code", "work_order", "event"}。
+    同一個人用同一個 Idempotency-Key 重送：直接回傳第一次的結果，不會再做一次。
+    """
+    fingerprint = _fingerprint(request)
+    try:
+        with db.connect() as conn, conn.transaction():
+            # 先「佔住」這個 key；別人正在用同一個 key 的話，會在這裡等它做完
+            claimed = conn.execute(
+                "INSERT INTO idempotency_keys (actor_id, idempotency_key, fingerprint) VALUES (%s, %s, %s) "
+                "ON CONFLICT DO NOTHING RETURNING 1", (actor.actor_id, idempotency_key, fingerprint)).fetchone()
+            if not claimed:
+                saved = conn.execute(
+                    "SELECT fingerprint, response FROM idempotency_keys WHERE actor_id = %s AND idempotency_key = %s",
+                    (actor.actor_id, idempotency_key)).fetchone()
+                if saved[0] != fingerprint:
+                    raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "這個 Idempotency-Key 已經用在不同的請求上",
+                                   module=MODULE)
+                return saved[1]
 
-def _view(work_order: dict[str, Any]) -> dict[str, Any]:
-    """回給 API 的工單內容（複製一份）；狀態一律從案件取，因為狀態只有一份。"""
-    view = copy.deepcopy(work_order)
-    view["case_state"] = _cases[work_order["case_id"]]
-    return view
-
-
-def _draft_snapshot(work_order: dict[str, Any]) -> dict[str, Any]:
-    return {"version": work_order["version"], **{name: copy.deepcopy(work_order[name]) for name in DRAFT_FIELDS}}
+            status_code, work_order, event = operation(conn)
+            result = {"status_code": status_code, "work_order": work_order, "event": event}
+            conn.execute("UPDATE idempotency_keys SET status_code = %s, response = %s "
+                         "WHERE actor_id = %s AND idempotency_key = %s",
+                         (status_code, Jsonb(result), actor.actor_id, idempotency_key))
+            return result
+    except _Rejected as rejected:
+        _write_rejection(rejected)
+        raise rejected.error from None
+    except psycopg.errors.UniqueViolation:
+        # 萬一兩個請求同時通過了檢查，資料庫的 UNIQUE 也會擋下第二張工單（docs/05 第 5.3 節）
+        raise ApiError(409, "CONFLICT", "這個案件已經有工單了", module=MODULE) from None
 
 
 # ---------- 決策建議 ----------
@@ -193,8 +314,9 @@ def _draft_snapshot(work_order: dict[str, Any]) -> dict[str, Any]:
 def save_suggestion(case_id: str, suggestion: dict[str, Any], evidence_refs: list[dict[str, Any]],
                     model_version: str, actor: Actor, request_id: str) -> dict[str, Any]:
     """保留一份決策建議（原樣，不可修改），並記一筆稽核紀錄。建議不會改案件狀態。"""
-    with _lock:
-        require_case(case_id)
+    with db.connect() as conn, conn.transaction():
+        state = _case_state(conn, case_id, lock=True)
+        case_id = _uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件")
         record = {
             "decision_suggestion_id": str(uuid4()),
             "case_id": case_id,
@@ -203,39 +325,46 @@ def save_suggestion(case_id: str, suggestion: dict[str, Any], evidence_refs: lis
             "model_version": model_version,
             "created_at": _now(),
         }
-        _suggestions[record["decision_suggestion_id"]] = record
-        work_order = _work_orders.get(_work_order_by_case.get(case_id, ""))
-        snapshot = _snapshot(case_id, work_order)
-        _record(case_id, work_order, "decision_suggestion", actor, snapshot, snapshot, request_id,
+        conn.execute("INSERT INTO decision_suggestions (decision_suggestion_id, case_id, model_version, data) "
+                     "VALUES (%s, %s, %s, %s)",
+                     (record["decision_suggestion_id"], case_id, model_version, Jsonb(record)))
+        work_order = _load_work_order(conn, "case_id", case_id)
+        snapshot = _snapshot(state, work_order)
+        _record(conn, case_id, work_order, "decision_suggestion", actor, snapshot, snapshot, request_id,
                 evidence_refs=evidence_refs, model_version=model_version,
                 decision_suggestion_id=record["decision_suggestion_id"])
-        return copy.deepcopy(record)
+        return record
 
 
 def get_suggestion(case_id: str, decision_suggestion_id: str) -> dict[str, Any]:
     """讀一份決策建議。找不到、或是別的案件的，都回 404（docs/06 第 5.2 節）。"""
-    with _lock:
-        record = _suggestions.get(decision_suggestion_id)
-        if record is None or record["case_id"] != case_id:
-            raise ApiError(404, "SUGGESTION_NOT_FOUND", "找不到這份決策建議", module=MODULE)
-        return copy.deepcopy(record)
+    not_found = ApiError(404, "SUGGESTION_NOT_FOUND", "找不到這份決策建議", module=MODULE)
+    try:
+        suggestion_id = str(UUID(str(decision_suggestion_id)))
+    except ValueError:
+        raise not_found from None
+    with db.connect() as conn:
+        row = conn.execute("SELECT case_id, data FROM decision_suggestions WHERE decision_suggestion_id = %s",
+                           (suggestion_id,)).fetchone()
+    if row is None or str(row[0]) != _uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件"):
+        raise not_found
+    return row[1]
 
 
 # ---------- 會改資料的操作 ----------
 
 def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: list[dict[str, Any]],
-                           actor: Actor, request_id: str) -> tuple[dict[str, Any], bool]:
+                           actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
     """
-    建立工單草稿，案件狀態變成「等待主管核准」。
-    案件已經有工單時（主管退回補件、案件補完資料回來），更新同一張、版本加一；
+    建立工單草稿，案件狀態變成「等待主管核准」：第一次回 201。
+    案件已經有工單時（主管退回補件、案件補完資料回來），更新同一張、版本加一，回 200；
     最早的內容、之前每一版和證據引用都保留，只追加不刪除。
-    回傳 (工單, 是不是新建的)。
     """
-    with _lock:
-        require_case(case_id)
-        work_order = _work_orders.get(_work_order_by_case.get(case_id, ""))
-        before = _snapshot(case_id, work_order)
-        next_state = _check(case_id, work_order, "create_draft", actor, request_id)
+    def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        state = _case_state(conn, case_id, lock=True)
+        work_order = _load_work_order(conn, "case_id", case_id, lock=True)
+        before = _snapshot(state, work_order)
+        next_state = _check(case_id, state, work_order, "create_draft", actor, request_id)
 
         created = work_order is None
         if created:
@@ -243,18 +372,16 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
                 "work_order_id": str(uuid4()),
                 "case_id": case_id,
                 "version": 1,
+                "created_by": actor.actor_id,
                 **copy.deepcopy(draft),
                 "evidence_refs": copy.deepcopy(evidence_refs),
                 "original_output": copy.deepcopy(draft),  # 最早的內容，之後不能蓋掉
                 "draft_history": [],
-                "created_by": actor.actor_id,
                 "assignee_id": None,
                 "completion": None,
                 "verification": None,
                 "notes": [],
             }
-            _work_orders[work_order["work_order_id"]] = work_order
-            _work_order_by_case[case_id] = work_order["work_order_id"]
         else:
             work_order["draft_history"].append(_draft_snapshot(work_order))
             work_order.update(copy.deepcopy(draft))
@@ -263,19 +390,25 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
                                             if (ref["type"], ref["id"]) not in known]
             work_order["version"] += 1
 
-        _cases[case_id] = next_state
-        _record(case_id, work_order, "create_draft", actor, before, _snapshot(case_id, work_order), request_id)
-        return _view(work_order), created
+        _save_work_order(conn, work_order, insert=created)
+        _set_state(conn, case_id, state, next_state, "create_draft", actor, request_id)
+        event = _record(conn, case_id, work_order, "create_draft", actor, before, _snapshot(next_state, work_order),
+                        request_id)
+        return (201 if created else 200), _view(work_order, next_state), event
+
+    case_id = _uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件")
+    request = {"operation": "create_draft", "case_id": case_id, "draft": draft, "evidence_refs": evidence_refs}
+    return _mutate(actor, idempotency_key, request, operation)
 
 
 def edit_draft(work_order_id: str, expected_version: int, changes: dict[str, Any], edit_reason: str,
-               actor: Actor, request_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """主管修改待核准草稿：版本加一、狀態不變。修改前的內容留在 draft_history。回傳 (工單, 稽核紀錄)。"""
-    with _lock:
-        work_order = _require_work_order(work_order_id)
+               actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
+    """主管修改待核准草稿：版本加一、狀態不變。修改前的內容留在 draft_history。"""
+    def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        work_order, state = _lock_work_order(conn, work_order_id)
         case_id = work_order["case_id"]
-        before = _snapshot(case_id, work_order)
-        _check(case_id, work_order, "edit_draft", actor, request_id)
+        before = _snapshot(state, work_order)
+        _check(case_id, state, work_order, "edit_draft", actor, request_id)
         _check_version(case_id, work_order, "edit_draft", actor, expected_version, request_id)
         if not changes:
             raise _missing_field_error(list(EDITABLE_FIELDS), "no_change", "至少要修改一個欄位")
@@ -284,23 +417,28 @@ def edit_draft(work_order_id: str, expected_version: int, changes: dict[str, Any
         work_order["draft_history"].append(_draft_snapshot(work_order))
         work_order.update(copy.deepcopy(changes))
         work_order["version"] += 1
-        event = _record(case_id, work_order, "edit_draft", actor,
-                        {**before, **changed_before}, {**_snapshot(case_id, work_order), **changes},
+        _save_work_order(conn, work_order, insert=False)
+        event = _record(conn, case_id, work_order, "edit_draft", actor,
+                        {**before, **changed_before}, {**_snapshot(state, work_order), **changes},
                         request_id, edit_reason=edit_reason)
-        return _view(work_order), event
+        return 200, _view(work_order, state), event
+
+    request = {"operation": "edit_draft", "work_order_id": work_order_id, "expected_version": expected_version,
+               "changes": changes, "edit_reason": edit_reason}
+    return _mutate(actor, idempotency_key, request, operation)
 
 
 def perform_action(work_order_id: str, action: str, expected_version: int, payload: dict[str, Any],
-                   actor: Actor, request_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+                   actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
     """
-    核准、退回、指派、開始作業、送驗、結案等動作。回傳 (工單, 稽核紀錄)。
+    核准、退回、指派、開始作業、送驗、結案等動作。
     檢查順序：狀態機（403／409）→ 版本（409）→ 必填欄位（400）→ 才真的改資料。
     """
-    with _lock:
-        work_order = _require_work_order(work_order_id)
+    def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        work_order, state = _lock_work_order(conn, work_order_id)
         case_id = work_order["case_id"]
-        before = _snapshot(case_id, work_order)
-        next_state = _check(case_id, work_order, action, actor, request_id)
+        before = _snapshot(state, work_order)
+        next_state = _check(case_id, state, work_order, action, actor, request_id)
         _check_version(case_id, work_order, action, actor, expected_version, request_id)
 
         missing = [name for name in REQUIRED_FIELDS.get(action, ()) if not payload.get(name)]
@@ -321,9 +459,15 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
                                         "by": actor.actor_id, "at": _now()})
 
         work_order["version"] += 1
-        _cases[case_id] = next_state
-        event = _record(case_id, work_order, action, actor, before, _snapshot(case_id, work_order), request_id)
-        return _view(work_order), event
+        _save_work_order(conn, work_order, insert=False)
+        _set_state(conn, case_id, state, next_state, action, actor, request_id)
+        event = _record(conn, case_id, work_order, action, actor, before, _snapshot(next_state, work_order),
+                        request_id)
+        return 200, _view(work_order, next_state), event
+
+    request = {"operation": "action", "work_order_id": work_order_id, "action": action,
+               "expected_version": expected_version, "payload": payload}
+    return _mutate(actor, idempotency_key, request, operation)
 
 
 # ---------- 查詢 ----------
@@ -340,34 +484,43 @@ def _visible(actor: Actor, work_order: dict[str, Any]) -> bool:
 
 def get_work_order(work_order_id: str, actor: Actor) -> dict[str, Any]:
     _require_reader(actor)
-    with _lock:
-        work_order = _work_orders.get(work_order_id)
+    work_order_id = _uuid(work_order_id, "WORK_ORDER_NOT_FOUND", "找不到這張工單")
+    with db.connect() as conn:
+        work_order = _load_work_order(conn, "work_order_id", work_order_id)
         if work_order is None or not _visible(actor, work_order):
-            raise ApiError(404, "WORK_ORDER_NOT_FOUND", "找不到這張工單", module=MODULE)  # 看不到的，當作不存在
-        return _view(work_order)
+            raise _work_order_not_found()  # 看不到的，當作不存在
+        return _view(work_order, _case_state(conn, work_order["case_id"]))
 
 
 def list_case_work_orders(case_id: str, actor: Actor) -> list[dict[str, Any]]:
     _require_reader(actor)
-    with _lock:
-        require_case(case_id)
-        work_order = _work_orders.get(_work_order_by_case.get(case_id, ""))
-        return [_view(work_order)] if work_order and _visible(actor, work_order) else []
+    with db.connect() as conn:
+        state = _case_state(conn, case_id)
+        work_order = _load_work_order(conn, "case_id", _uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件"))
+        return [_view(work_order, state)] if work_order and _visible(actor, work_order) else []
 
 
 def list_work_orders(actor: Actor, case_state: CaseState | None = None) -> list[dict[str, Any]]:
     _require_reader(actor)
-    with _lock:
-        return [
-            _view(work_order) for work_order in _work_orders.values()
-            if _visible(actor, work_order) and case_state in (None, _cases[work_order["case_id"]])
-        ]
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT w.work_order_id, w.case_id, w.version, w.created_by, w.data, c.state "
+            "FROM work_orders w JOIN cases c ON c.case_id = w.case_id "
+            "WHERE %s::text IS NULL OR c.state = %s ORDER BY w.created_at",
+            (case_state, case_state)).fetchall()
+    orders = [_view(_row_to_work_order(row[:5]), row[5]) for row in rows]
+    return [order for order in orders if _visible(actor, order)]
 
 
 def list_audit_events(work_order_id: str, actor: Actor) -> tuple[str, list[dict[str, Any]]]:
-    """一張工單所屬案件的全部稽核紀錄（照時間順序）。回傳 (case_id, 紀錄)。"""
+    """一張工單所屬案件的全部稽核紀錄（照順序）。回傳 (case_id, 紀錄)。"""
     if actor.role not in AUDIT_READ_ROLES:
         raise ApiError(403, "FORBIDDEN", "只有主管和稽核可以查看稽核紀錄", module=MODULE)
-    with _lock:
-        case_id = _require_work_order(work_order_id)["case_id"]
-        return case_id, [copy.deepcopy(event) for event in _audit_events if event["case_id"] == case_id]
+    work_order_id = _uuid(work_order_id, "WORK_ORDER_NOT_FOUND", "找不到這張工單")
+    with db.connect() as conn:
+        work_order = _load_work_order(conn, "work_order_id", work_order_id)
+        if work_order is None:
+            raise _work_order_not_found()
+        rows = conn.execute("SELECT data FROM audit_logs WHERE case_id = %s ORDER BY sequence_no",
+                            (work_order["case_id"],)).fetchall()
+    return work_order["case_id"], [row[0] for row in rows]
