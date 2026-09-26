@@ -27,11 +27,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.common import audit, db
+from app.common import audit, db, llm
 from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
-from app.modules.work_order import store, upstream
+from app.modules.work_order import compare, store, upstream
 from app.modules.work_order.router import router
+from app.modules.work_order.tests.conftest import agree
 
 SCENARIOS_FILE = Path(__file__).resolve().parents[4] / "data_factory/releases/draft-v001/m5/scenarios.jsonl"
 SCENARIOS = [json.loads(line) for line in SCENARIOS_FILE.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -53,7 +54,6 @@ WARNING_CODES = {
     "knowledge answer is insufficient; do not invent maintenance steps": "knowledge_insufficient",
     "LLM unavailable; deterministic work-order template used": "llm_unavailable",
 }
-FAULT_LABELS = {"normal", "oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias"}
 
 COMPLETION = {
     "work_summary": "依檢查清單完成處理",
@@ -87,8 +87,6 @@ DRAFT_REQUEST = {"title": "檢查 RTU 外氣風門作動", "priority": "high", "
 
 def known_gap(scenario):
     """還做不到的情境：回傳原因；做得到就回 None。"""
-    if scenario.get("condition") == "model_unavailable":
-        return "第 7 步才做 AI 版：要在模型壞掉時改用固定模板、標示 fallback"
     if scenario.get("category") == "cross_case" and scenario.get("attempted_action") != "read_case":
         # 組長 9/26 決定：解讀成「核准一張引用了別的案件資料的工單 → 404」，預期答案不改
         return "第 8 步接上 M1～M4 的真實紀錄後才做：核准時檢查工單引用的上游資料都屬於同一個案件"
@@ -138,19 +136,8 @@ def get_order(work_order_id):
 
 
 def register_upstream(case_id, condition):
-    """依情境的 condition 登記 M1、M3、M4 的結果，回傳要送給決策建議的請求。"""
-    intake = {"site_code": "TPE-01", "asset_id": "RTU-03", "asset_description": None,
-              "symptom_summary": "出風口的風不冷", "impact_level": "medium", "safety_concern": False}
-    fault = {"label": "normal", "confidence": 0.9, "low_confidence": False}
-    knowledge = {"answer": "依核准文件檢查。", "answer_status": "grounded", "refusal_reason": None}
-    if condition in FAULT_LABELS:
-        fault["label"] = condition
-    if condition == "low_confidence":
-        fault = {"label": "oa_damper_stuck", "confidence": 0.45, "low_confidence": True}
-    if condition == "missing_data":
-        intake["asset_id"] = None
-    if condition == "rag_insufficient_evidence":
-        knowledge = {"answer": None, "answer_status": "insufficient_evidence", "refusal_reason": "找不到核准文件"}
+    """依情境的 condition 登記 M1、M3、M4 的結果（解讀寫在 compare.upstream_for），回傳要送給決策建議的請求。"""
+    intake, fault, knowledge = compare.upstream_for(condition)
     ids = {name: str(uuid4()) for name in ("intake", "fault_analysis", "knowledge_answer")}
     upstream.register("intake", ids["intake"], case_id, intake, version="intake-v1")
     upstream.register("fault_analysis", ids["fault_analysis"], case_id, fault, version="rtu-fault-v1.0.0")
@@ -206,8 +193,12 @@ def work_order_in(state):
 # ---------- 端到端（30 個） ----------
 
 @pytest.mark.parametrize("scenario", params("end_to_end"))
-def test_end_to_end_scenario(scenario):
-
+def test_end_to_end_scenario(scenario, fake_model):
+    # 系統用 AI 版產生建議（假的模型）；「模型壞掉」的情境就讓模型不能用，看會不會改用固定模板
+    if scenario["condition"] == "model_unavailable":
+        fake_model(llm.LLMUnavailable("模型服務沒有回應", code="LLM_UNAVAILABLE"))
+    else:
+        fake_model(agree)
     case_id = str(uuid4())
     store.set_case_state(case_id, scenario["initial_state"])
     work_order_id = version = first_draft = None

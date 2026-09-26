@@ -2,10 +2,11 @@
 M5 工單流程 — 展示資料（試主管頁、技師頁用）
 
 在本機執行（資料庫要先啟動：docker compose up -d）：
-    python -m app.modules.work_order.demo
+    python -m app.modules.work_order.demo          # 規則版產生草稿
+    python -m app.modules.work_order.demo --ai     # AI 版（要先開 Ollama；沒開就自動改用固定模板）
 
 每次執行新增 2 個案件，各有一張「等待主管核准」的工單草稿，
-由系統 Agent 用規則版產生（跟正式流程一樣：先產生決策建議，再用建議建立草稿）：
+由系統 Agent 產生（跟正式流程一樣：先產生決策建議，再用建議建立草稿）：
 1. 外氣風門卡住，上游資料齊全
 2. 上游有問題：故障分析信心不足、報修資料缺欄位、查手冊沒有依據 → 草稿上有警告
 
@@ -13,11 +14,12 @@ M5 工單流程 — 展示資料（試主管頁、技師頁用）
 每次都建立新的案件，不改舊的資料（docs/06 第 4 節：展示要重跑就用新的 case_id）。
 """
 
+import sys
 from typing import Any
 from uuid import uuid4
 
 from app.common.auth import SYSTEM_AGENT
-from app.modules.work_order import baseline, store
+from app.modules.work_order import agent, router, store
 
 # 上游紀錄的版本（跟測試用的一樣）
 VERSIONS = {"intake": "intake-v1", "fault_analysis": "rtu-fault-v1.0.0", "knowledge_answer": "rtu-kb-v1.0.0"}
@@ -41,16 +43,22 @@ SAMPLES = {
 }
 
 
-def create_sample(kind: str) -> dict[str, Any]:
-    """新增一個案件和一張等待主管核准的草稿，回傳工單內容。kind 是 SAMPLES 的其中一個。"""
+def create_sample(kind: str, method: str = "rule_baseline") -> dict[str, Any]:
+    """
+    新增一個案件和一張等待主管核准的草稿，回傳工單內容。kind 是 SAMPLES 的其中一個。
+    method：rule_baseline（規則版）或 llm（AI 版，模型不能用時自動改用固定模板）。
+    """
     sample = SAMPLES[kind]
     case_id = str(uuid4())
     store.set_case_state(case_id, "PENDING_ANALYSIS")  # 模擬 M1～M4 已經做完
-    evidence_refs = [{"type": "record", "record_type": name, "id": str(uuid4()), "version": version}
-                     for name, version in VERSIONS.items()]
+    records = {name: {"record_type": name, "id": str(uuid4()), "version": version, "data": sample[name]}
+               for name, version in VERSIONS.items()}
+    evidence_refs = [{"type": "record", "record_type": name, "id": record["id"], "version": record["version"]}
+                     for name, record in records.items()]
 
-    suggestion = baseline.suggest(sample["intake"], sample["fault_analysis"], sample["knowledge_answer"])
-    record = store.save_suggestion(case_id, suggestion, evidence_refs, baseline.RULES_VERSION, SYSTEM_AGENT,
+    suggestion = agent.suggest(records["intake"], records["fault_analysis"], records["knowledge_answer"],
+                               method=method)
+    record = store.save_suggestion(case_id, suggestion, evidence_refs, suggestion["model_version"], SYSTEM_AGENT,
                                    str(uuid4()))
     draft = {
         "decision_suggestion_id": record["decision_suggestion_id"],
@@ -59,20 +67,22 @@ def create_sample(kind: str) -> dict[str, Any]:
         "description": suggestion["description"],
         "recommended_actions": suggestion["suggested_actions"],
         "safety_notes": suggestion["safety_notes"],
-        "warnings": suggestion["warnings"],
-        "warning_codes": suggestion["warning_codes"],
     }
-    result = store.create_or_update_draft(case_id, draft, evidence_refs, SYSTEM_AGENT, str(uuid4()), str(uuid4()))
+    origin = router.apply_suggestion(draft, suggestion)  # 警告和草稿來源：跟透過 API 建立的一樣
+    result = store.create_or_update_draft(case_id, draft, evidence_refs, SYSTEM_AGENT, str(uuid4()), str(uuid4()),
+                                          origin=origin)
     return result["work_order"]
 
 
-def create_samples() -> list[dict[str, Any]]:
+def create_samples(method: str = "rule_baseline") -> list[dict[str, Any]]:
     """兩種各新增一張：資料齊全的、上游有問題的。"""
-    return [create_sample(kind) for kind in SAMPLES]
+    return [create_sample(kind, method) for kind in SAMPLES]
 
 
 if __name__ == "__main__":
-    for work_order in create_samples():
+    for work_order in create_samples("llm" if "--ai" in sys.argv[1:] else "rule_baseline"):
         warnings = f"，{len(work_order['warnings'])} 個警告" if work_order["warnings"] else ""
-        print(f"已新增：{work_order['title']}（案件 {work_order['case_id'][:8]}{warnings}）")
+        origin = work_order["origin"]
+        source = "固定模板（AI 沒有用上）" if origin["fallback_used"] else ("AI" if origin["method"] == "llm" else "規則版")
+        print(f"已新增：{work_order['title']}（案件 {work_order['case_id'][:8]}，{source}{warnings}）")
     print("打開 http://127.0.0.1:8000/demo/supervisor/work-orders ，在上方切換成「主管 A」就看得到。")

@@ -4,21 +4,22 @@ M5 工單決策與結案 — API 路由
 - 「誰在操作」一律從登入 session 取得（current_actor），不相信 request 裡自己填的角色或 actor_id。
 - 狀態機規則在 state_machine.py；資料和稽核紀錄在 store.py（存在共用的 PostgreSQL）。
 - 會改資料的請求都要帶 Idempotency-Key header：同一個 key 重送，回傳第一次的結果（docs/05 第 5.1 節）。
-- 決策建議由規則版產生（baseline.py）；上游結果從 upstream.py 讀（第 8 步接上真的 M1～M4）。
-  第 7 步加上 AI 版，規則版的優先級當安全下限。
+- 決策建議預設用 AI 版（agent.py：受限 Agent，模型不能用或輸出不合格時自動改用規則版的固定模板）；
+  規則版（baseline.py）的優先級是安全下限，也可以指定只用規則版來比較。
+  上游結果從 upstream.py 讀（第 8 步接上真的 M1～M4）。
 """
 
 import time
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState, Evidence, SuccessEnvelope
-from app.modules.work_order import baseline, store, upstream
+from app.modules.work_order import agent, store, upstream
 from app.modules.work_order.state_machine import MODULE, Action
 
 router = APIRouter(prefix="/api/v1", tags=["M5 工單決策"])
@@ -32,6 +33,13 @@ Priority = Literal["low", "medium", "high", "critical"]
 # 會改資料的請求一定要帶的 header；沒帶會自動回 400
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", description="同一個請求重送時用同一個值")]
 
+# 一定要寫內容的文字：空的、只有空白都回 400（前後的空白會去掉）
+NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+# 草稿的欄位 → 決策建議裡對應的欄位（用來看建立草稿時，有沒有改掉建議的內容）
+SUGGESTION_FIELDS = {"title": "suggested_title", "priority": "suggested_priority", "description": "description",
+                     "recommended_actions": "suggested_actions", "safety_notes": "safety_notes"}
+
 
 class DecisionSuggestionRequest(BaseModel):
     """請求格式照 docs/05 第 5.2 節：M1～M4 各自的紀錄 ID。缺了必填欄位，會自動回 400 ErrorEnvelope。"""
@@ -39,12 +47,14 @@ class DecisionSuggestionRequest(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     fault_analysis_id: str
     knowledge_answer_id: str
+    # 選填：llm＝AI 版（預設；模型不能用時自動改用固定模板）；rule_baseline＝只用規則版（比較用）
+    method: Literal["llm", "rule_baseline"] = "llm"
 
 
 class WorkOrderDraftRequest(BaseModel):
     """請求格式照 docs/05 第 5.3 節。"""
     decision_suggestion_id: str | None = None  # 規則版或 fallback 建草稿時，沒有決策建議
-    title: str
+    title: NonBlank
     priority: Priority
     description: str = ""
     recommended_actions: list[str] = Field(default_factory=list)
@@ -55,12 +65,12 @@ class WorkOrderDraftRequest(BaseModel):
 class DraftEditRequest(BaseModel):
     """請求格式照 docs/05 第 5.4 節。沒填的欄位代表不修改，但至少要改一個。"""
     expected_version: int
-    title: str | None = None
+    title: NonBlank | None = None
     priority: Priority | None = None
     description: str | None = None
     recommended_actions: list[str] | None = None
     safety_notes: list[str] | None = None
-    edit_reason: str
+    edit_reason: NonBlank
 
 
 class ChecklistItem(BaseModel):
@@ -70,9 +80,9 @@ class ChecklistItem(BaseModel):
 
 
 class Completion(BaseModel):
-    """技師送驗時交的完工回報（docs/05 第 5.5 節）。"""
-    work_summary: str
-    checklist_results: list[ChecklistItem]
+    """技師送驗時交的完工回報（docs/05 第 5.5 節）。做了什麼一定要寫，至少要有一項檢查結果。"""
+    work_summary: NonBlank
+    checklist_results: list[ChecklistItem] = Field(min_length=1)
     attachments: list[str]
     technician_note: str
 
@@ -97,8 +107,8 @@ class WorkOrderActionRequest(BaseModel):
 def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
                                actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
-    依 M1～M4 的結果，用規則版產生工單建議。主管和 AI（system_agent）可以用（docs/06 第 3 節）。
-    只是建議，不會改案件狀態；建議原樣保留，並記一筆稽核紀錄。
+    依 M1～M4 的結果產生工單建議（預設 AI 版，不能用時改用固定模板）。主管和 AI（system_agent）可以用（docs/06 第 3 節）。
+    只是建議，不會改案件狀態；建議原樣保留（包含模型的原始輸出），並記一筆稽核紀錄。
     """
     started = time.perf_counter()
     if actor.role not in ("supervisor", "system_agent"):
@@ -116,26 +126,41 @@ def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
         for record in (intake, *photos, fault_analysis, knowledge_answer)
     ]
 
-    suggestion = baseline.suggest(intake["data"], fault_analysis["data"], knowledge_answer["data"])
-    record = store.save_suggestion(case_id, suggestion, evidence_refs, baseline.RULES_VERSION, actor, request_id)
+    suggestion = agent.suggest(intake, fault_analysis, knowledge_answer, method=body.method)
+    record = store.save_suggestion(case_id, suggestion, evidence_refs, suggestion["model_version"], actor, request_id)
     return SuccessEnvelope(
         request_id=request_id,
         case_id=case_id,
         module="work_order_decision",
-        # 上游有問題（信心不足、缺資料、查手冊沒依據）時回 needs_review，不硬猜（docs/06 第 5.2 節）
+        # 上游有問題（信心不足、缺資料、查手冊沒依據）或 AI 沒有用上時回 needs_review，不硬猜（docs/06 第 5.2 節）
         status="needs_review" if suggestion["warning_codes"] else "success",
-        data={"decision_suggestion_id": record["decision_suggestion_id"], **suggestion},
-        confidence=None,  # 規則版沒有模型信心分數，不虛構
+        # 模型的原始輸出（agent_trace）存在建議紀錄裡，不放進回應
+        data={"decision_suggestion_id": record["decision_suggestion_id"],
+              **{key: value for key, value in suggestion.items() if key != "agent_trace"}},
+        confidence=None,  # 規則版和這個模型都沒有校準過的信心分數，不虛構
         evidence=evidence_refs,
         # 不論怎麼產生，決策建議一定要人工確認（docs/05 第 5.2 節）
         needs_human_review=True,
         warnings=suggestion["warnings"],
-        model_version=baseline.RULES_VERSION,
+        model_version=suggestion["model_version"],
         processing_ms=int((time.perf_counter() - started) * 1000),
     )
 
 
 # ---------- 5.3 建立待核准草稿 ----------
+
+def apply_suggestion(draft: dict[str, Any], suggestion: dict[str, Any]) -> dict[str, Any]:
+    """
+    草稿引用決策建議時：把建議的警告帶進草稿（系統檢查的 warnings、模型自己寫的 model_warnings 分開放），
+    回傳草稿來源 origin。changed_fields：建立時跟建議不一樣的欄位（空的＝完全照建議），
+    換掉內容就不能看起來像 AI 原樣寫的。API 和展示資料（demo.py）都用這裡，兩邊才會一樣。
+    """
+    draft["warnings"], draft["warning_codes"] = suggestion["warnings"], suggestion["warning_codes"]
+    draft["model_warnings"] = suggestion.get("model_warnings") or []
+    return {"method": suggestion["method"], "model_version": suggestion["model_version"],
+            "fallback_used": bool(suggestion.get("fallback_used")),
+            "changed_fields": [field for field, key in SUGGESTION_FIELDS.items() if draft[field] != suggestion.get(key)]}
+
 
 # 案件第一次建立工單草稿回 201 Created；案件已經有工單時更新同一張，改回 200（docs/05 第 5.3 節）
 @router.post("/cases/{case_id}/work-order-drafts", response_model=SuccessEnvelope, status_code=201)
@@ -148,13 +173,15 @@ def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response:
     """
     draft = body.model_dump(exclude={"evidence_refs"})
     evidence_refs = [ref.model_dump(exclude_none=True) for ref in body.evidence_refs]
-    draft["warnings"], draft["warning_codes"] = [], []
+    draft["warnings"], draft["warning_codes"], draft["model_warnings"] = [], [], []
+    origin = None  # 草稿是怎麼來的：AI、固定模板（fallback）、規則版；主管自己填的就是 None
     if body.decision_suggestion_id:
         suggestion = store.get_suggestion(case_id, body.decision_suggestion_id)  # 別的案件的建議回 404
-        draft["warnings"], draft["warning_codes"] = suggestion["warnings"], suggestion["warning_codes"]
         evidence_refs = suggestion["evidence_refs"] + evidence_refs
+        origin = apply_suggestion(draft, suggestion)
 
-    result = store.create_or_update_draft(case_id, draft, evidence_refs, actor, str(uuid4()), idempotency_key)
+    result = store.create_or_update_draft(case_id, draft, evidence_refs, actor, str(uuid4()), idempotency_key,
+                                          origin=origin)
     response.status_code = result["status_code"]  # 第一次建立 201；更新同一張 200；重送時跟第一次一樣
     work_order = result["work_order"]
     evidence = work_order.pop("evidence_refs")

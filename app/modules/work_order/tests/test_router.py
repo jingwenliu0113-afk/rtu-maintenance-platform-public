@@ -179,6 +179,13 @@ def test_draft_with_unknown_priority_returns_400():
     assert response.status_code == 400, response.text
 
 
+@pytest.mark.parametrize("title", ["", "   "])
+def test_draft_with_blank_title_returns_400(title):
+    """標題不能是空的（只有空白也不行）。"""
+    response = create_draft(new_case(), title=title)
+    assert response.status_code == 400, response.text
+
+
 def test_unknown_action_returns_400():
     """表上沒有的動作（例如想讓 AI 自己結案的 auto_close）回 400。"""
     _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
@@ -342,6 +349,18 @@ def test_action_without_required_field_returns_400(action, state, missing):
     assert f"body.{missing}" in str(response.json()["error"]["details"])
 
 
+@pytest.mark.parametrize("completion", [
+    {**COMPLETION, "work_summary": ""},
+    {**COMPLETION, "work_summary": "   "},
+    {**COMPLETION, "checklist_results": []},
+])
+def test_blank_completion_report_returns_400(completion):
+    """完工回報要寫做了什麼、至少一項檢查結果；空的不能送驗（docs/05 第 5.5 節）。"""
+    _, work_order_id, version = work_order_in("IN_PROGRESS")
+    response = do(work_order_id, "submit_for_verification", "technician_a", version, completion=completion)
+    assert response.status_code == 400, response.text
+
+
 def test_assign_only_to_a_technician():
     """只能指派給技師帳號；指派給主管或不存在的人，回 400。"""
     _, work_order_id, version = work_order_in("APPROVED")
@@ -372,6 +391,18 @@ def test_edit_without_any_change_returns_400():
     """至少要改一個欄位；只寫理由不改內容，回 400。"""
     _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
     response = edit(work_order_id, "supervisor_a", expected_version=version, edit_reason="只寫理由")
+    assert response.status_code == 400, response.text
+
+
+@pytest.mark.parametrize("changes", [
+    {"title": "改標題", "edit_reason": ""},
+    {"title": "改標題", "edit_reason": "   "},
+    {"title": "   ", "edit_reason": "補充檢查範圍"},
+])
+def test_edit_with_blank_reason_or_title_returns_400(changes):
+    """修改理由一定要寫（只有空白不算）；標題也不能改成空的（docs/05 第 5.4 節）。"""
+    _, work_order_id, version = work_order_in("PENDING_SUPERVISOR_APPROVAL")
+    response = edit(work_order_id, "supervisor_a", expected_version=version, **changes)
     assert response.status_code == 400, response.text
 
 
@@ -519,8 +550,10 @@ def register_upstream(case_id, *, label="oa_damper_stuck", low_confidence=False,
 
 
 def suggest_for(case_id, **upstream_changes):
+    """第 4 步的測試測的是規則版：指定 method=rule_baseline（AI 版的測試在 test_agent.py）。"""
     act_as("supervisor_a")
-    return client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=register_upstream(case_id, **upstream_changes))
+    return client.post(f"/api/v1/cases/{case_id}/decision-suggestions",
+                       json={**register_upstream(case_id, **upstream_changes), "method": "rule_baseline"})
 
 
 def create_draft_from(case_id, suggestion, actor_id="system_agent"):
