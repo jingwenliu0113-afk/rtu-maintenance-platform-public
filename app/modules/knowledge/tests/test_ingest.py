@@ -1,0 +1,237 @@
+"""
+M4 第 2 步｜擷取與切段落的測試
+
+不需要 PDF、poppler 和資料庫：用自己編的小例子測規則（GitHub 自動檢查上沒有手冊）。
+真的手冊切得對不對，用檢查程式看：python -m app.modules.knowledge.ingest.check_chunks --all
+
+在本機執行（在 rtu-maintenance-platform 資料夾裡）：
+    pytest app/modules/knowledge -q
+"""
+
+import hashlib
+import re
+
+import pytest
+
+from app.modules.knowledge.ingest import chunker, poppler
+from app.modules.knowledge.ingest.check_chunks import glued_words, lines_in_order
+from app.modules.knowledge.ingest.chunker import chunk_document
+from app.modules.knowledge.ingest.extract import LAYOUTS, Layout, PageText, TextLine, classify_lines
+from app.modules.knowledge.ingest.poppler import BoxLine, PopplerError
+
+POPPLER_VERSION = ("pdftotext version 25.07.0\n"
+                   "Copyright 2005-2025 The Poppler Developers - http://poppler.freedesktop.org\n"
+                   "Copyright 1996-2011, 2022 Glyph & Cog, LLC")
+XPDF_VERSION = "pdftotext version 4.06 [www.xpdfreader.com]\nCopyright 1996-2025 Glyph & Cog, LLC"
+
+
+# ---------- poppler ----------
+
+def test_poppler_version_is_accepted():
+    assert poppler.check_is_poppler(POPPLER_VERSION) == "25.07.0"
+
+
+def test_xpdf_is_rejected():
+    """Git 附的 xpdf 切出來的文字跟 Mac 的 poppler 不一樣，換機器引用會對不上，所以直接擋下。"""
+    with pytest.raises(PopplerError, match="不是 poppler"):
+        poppler.check_is_poppler(XPDF_VERSION)
+
+
+def test_missing_pdftotext_explains_how_to_install(monkeypatch):
+    monkeypatch.delenv("PDFTOTEXT", raising=False)
+    monkeypatch.setattr(poppler.shutil, "which", lambda name: None)
+    with pytest.raises(PopplerError, match="winget install oschwartz10612.Poppler"):
+        poppler.find_pdftotext()
+
+
+def test_wrong_pdftotext_path_explains_what_to_fix(monkeypatch, tmp_path):
+    monkeypatch.setenv("PDFTOTEXT", str(tmp_path / "no-such-pdftotext.exe"))
+    with pytest.raises(PopplerError, match="PDFTOTEXT"):
+        poppler.find_pdftotext()
+
+
+def test_parse_bbox_keeps_pages_heights_and_positions():
+    html = """<html><body><doc>
+    <page width="612" height="792"><flow><block>
+      <line><word xMin="54" yMin="100" xMax="90" yMax="114.0">Big</word>
+            <word xMin="95" yMin="100" xMax="140" yMax="114.0">Heading</word></line>
+      <line><word xMin="54" yMin="130" xMax="80" yMax="138.4">R&amp;D</word></line>
+    </block></flow></page>
+    <page width="612" height="792"></page>
+    </doc></body></html>"""
+    pages = poppler.parse_bbox(html)
+    assert len(pages) == 2
+    assert pages[0] == [BoxLine("Big Heading", 14.0, 54.0, 100.0), BoxLine("R&D", 8.4, 54.0, 130.0)]
+    assert pages[1] == []
+
+
+# ---------- 每一行是標題還是正文 ----------
+
+COLUMNS = Layout(
+    heading_heights={14.0: 1, 11.2: 2},
+    header_max_y=50,
+    page_label=re.compile(r"(?:(\d+) DOC-1|DOC-1 (\d+))"),
+)
+
+
+def test_raw_lines_get_heading_levels_from_font_height():
+    boxes = [
+        BoxLine("Chapter Name", 10.3, 300, 36),            # 頁首的章名
+        BoxLine("Big Heading", 14.0, 54, 100),
+        BoxLine("Sub Heading Part One", 11.2, 54, 120),
+        BoxLine("Part Two", 11.2, 54, 134),
+        BoxLine("Body text line one.", 8.4, 54, 150),
+        BoxLine("T", 1.8, 200, 300),                        # 接線圖裡的小標籤
+    ]
+    raw = ("64 DOC-1\nBig Heading\nSub Heading   Part One\nPart Two\nBody text line one.\nT\n"
+           "Introduction . . . . . . . . 12\nChapter Name\n")
+    result = classify_lines(raw, boxes, COLUMNS, page=64, locator="raw")
+    assert result.printed_page == 64
+    assert result.chapter == "Chapter Name"
+    assert result.lines == [
+        TextLine("Big Heading", 1),
+        TextLine("Sub Heading Part One", 2),   # 空白不同也對得上
+        TextLine("Part Two", 2),
+        TextLine("Body text line one.", 0),
+    ]
+
+
+def test_numbered_headings_and_footer_page_number():
+    """LBNL：編號標題跟正文一樣大；表格的欄位名稱跟標題一樣大，但不在左邊界；頁尾數字是印刷頁碼。"""
+    layout = LAYOUTS["LBNL-RTU-DATASET-GUIDE-2022"]
+    boxes = [
+        BoxLine("E1 - Building and system information", 11.0, 72, 167),
+        BoxLine("E1.1 System type and diagram", 11.0, 72, 190),
+        BoxLine("The RTU is a packaged unit.", 11.0, 72, 204),
+        BoxLine("Items", 12.0, 200, 300),
+        BoxLine("3", 10.0, 535, 744),
+    ]
+    raw = "E1 - Building and system information\nE1.1 System type and diagram\nThe RTU is a packaged unit.\nItems\n3\n"
+    result = classify_lines(raw, boxes, layout, page=4, locator="raw")
+    assert result.printed_page == 3
+    assert [(line.text, line.level) for line in result.lines] == [
+        ("E1 - Building and system information", 2),
+        ("E1.1 System type and diagram", 3),
+        ("The RTU is a packaged unit.", 0),
+        ("Items", 0),
+    ]
+
+
+def test_panel_label_is_printed_page_not_content():
+    """Precedent：每格左上角的大數字是印刷頁碼，不是內容。"""
+    layout = LAYOUTS["TRANE-PRECEDENT-OWNER-RT-SVU03L-EN"]
+    boxes = [BoxLine("6", 12.1, 612, 400), BoxLine("Air Filters", 10.1, 612, 420),
+             BoxLine("Filters are to be used with this unit.", 7.3, 612, 440)]
+    text = "6\n    Air Filters\n    Filters are to be used with this unit.\n"
+    result = classify_lines(text, boxes, layout, page=1, locator="panel 612,396,306,396")
+    assert result.printed_page == 6
+    assert result.lines == [TextLine("Air Filters", 2), TextLine("Filters are to be used with this unit.", 0)]
+
+
+def test_every_primary_document_has_a_layout():
+    assert set(LAYOUTS) == {"TRANE-RELIATEL-SERVICE-RT-SVD03N-EN", "LBNL-RTU-DATASET-GUIDE-2022",
+                            "TRANE-PRECEDENT-OWNER-RT-SVU03L-EN"}
+
+
+# ---------- 切段落 ----------
+
+def body(text):
+    return TextLine(text, 0)
+
+
+def heading(text, level=2):
+    return TextLine(text, level)
+
+
+def unit(page, lines, printed_page=None, locator="raw"):
+    return PageText(page=page, printed_page=printed_page, locator=locator, lines=lines)
+
+
+SENTENCE = "Check the damper actuator linkage and the command signal."
+
+
+def test_each_heading_starts_a_new_chunk():
+    chunks = chunk_document("DOC", [unit(42, [heading("Damper"), body(SENTENCE), heading("Filters"),
+                                              body("Replace the filters every three months.")], printed_page=42)])
+    assert [chunk.chunk_id for chunk in chunks] == ["DOC-p042-c01", "DOC-p042-c02"]
+    assert [chunk.section for chunk in chunks] == ["Damper", "Filters"]
+    assert chunks[0].text == f"Damper\n{SENTENCE}"
+    assert chunks[0].printed_page == 42
+
+
+def test_heading_continues_on_next_page():
+    chunks = chunk_document("DOC", [unit(1, [heading("Chapter", 1), heading("Damper"), body(SENTENCE)]),
+                                    unit(2, [body("Then check the feedback signal from the actuator.")])])
+    assert chunks[1].page == 2
+    assert chunks[1].section == "Damper"
+    assert chunks[1].heading_path == ["Chapter", "Damper"]
+
+
+def test_bigger_heading_clears_smaller_ones():
+    chunks = chunk_document("DOC", [unit(1, [heading("Chapter", 1), heading("Damper"), body(SENTENCE),
+                                             heading("Next Chapter", 1), body(SENTENCE)])])
+    assert chunks[1].heading_path == ["Next Chapter"]
+
+
+def test_consecutive_heading_lines_are_joined():
+    """ReliaTel 的標題常常斷成兩行：Economizer Fault Detection and／Diagnostics。"""
+    chunks = chunk_document("DOC", [unit(64, [heading("Economizer Fault Detection and", 3),
+                                              heading("Diagnostics", 3), body(SENTENCE)])])
+    assert chunks[0].section == "Economizer Fault Detection and Diagnostics"
+
+
+def test_chunks_never_cross_pages():
+    chunks = chunk_document("DOC", [unit(1, [heading("Damper"), body(SENTENCE)]), unit(2, [body(SENTENCE)])])
+    assert [(chunk.page, chunk.ordinal) for chunk in chunks] == [(1, 1), (2, 1)]
+
+
+def test_long_section_is_split_with_overlap():
+    lines = [body((f"Line {number:02d}: " + "x " * 45).strip()) for number in range(30)]
+    chunks = chunk_document("DOC", [unit(1, [heading("Long Section")] + lines)])
+    assert len(chunks) > 1
+    assert all(chunk.section == "Long Section" for chunk in chunks)
+    assert all(chunk.char_count <= chunker.MAX_CHARS + 100 for chunk in chunks)
+    for before, after in zip(chunks, chunks[1:]):
+        assert after.text.split("\n")[0] in before.text.split("\n")  # 下一段開頭重疊前一段的最後幾行
+
+
+def test_short_tail_is_merged_without_repeating_overlap_lines():
+    """切開後剩下的短尾巴併回前一段時，重疊的那幾行不能重複出現（重複了，頁碼檢查會對不上）。"""
+    lines = [body((f"Line {number:02d} " + "y " * 40).strip()) for number in range(13)]
+    chunks = chunk_document("DOC", [unit(1, [heading("Section")] + lines)])
+    for chunk in chunks:
+        chunk_lines = chunk.text.split("\n")
+        assert len(chunk_lines) == len(set(chunk_lines)), chunk.text
+    assert chunks[-1].text.endswith(lines[-1].text)
+
+
+def test_noise_and_table_of_contents_are_not_chunks():
+    chunks = chunk_document("DOC", [
+        unit(3, [heading("Warnings"), body("WARNING")]),                                   # 單獨一個字
+        unit(4, [heading("Table of Contents", 1), body("Damper Inspection Economizer Setup Filters")]),
+        unit(5, [body("Potentiometer R13 Input Static Pressure Setpoint")]),              # 目錄延續到下一頁
+        unit(6, [heading("Only A Heading")]),                                              # 只有標題
+    ])
+    assert chunks == []
+
+
+def test_chunk_hash_and_size_match_text():
+    chunk = chunk_document("DOC", [unit(1, [heading("Damper"), body(SENTENCE)])])[0]
+    assert chunk.sha256 == hashlib.sha256(chunk.text.encode("utf-8")).hexdigest()
+    assert chunk.char_count == len(chunk.text)
+
+
+# ---------- 檢查程式 ----------
+
+def test_glued_words_are_detected():
+    """pypdf 讀 ReliaTel 會把字黏在一起；網址不算。"""
+    assert glued_words("Thispublicationcoversinstallationandservice of units") == [
+        "Thispublicationcoversinstallationandservice"]
+    assert glued_words("See https://support.trane.com/hc/en-us/articleattachmentsverylongname") == []
+    assert glued_words(SENTENCE) == []
+
+
+def test_lines_must_appear_in_order_on_the_page():
+    page = "Damper\nCheck the damper actuator\nlinkage and the command signal.\nFilters"
+    assert lines_in_order("Damper\nlinkage and the command signal.", page) is None
+    assert lines_in_order("linkage and the command signal.\nDamper", page) == "Damper"
