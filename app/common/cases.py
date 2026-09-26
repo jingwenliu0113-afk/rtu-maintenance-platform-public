@@ -3,6 +3,7 @@
 
 一個案件現在是什麼狀態、狀態怎麼變過來的、五個模組各有哪些紀錄，一次看完。
 這裡只列編號、版本和重點欄位；各模組紀錄的完整內容，用各模組自己的查詢 API 看。
+工單摘要另外帶主管與技師的備註、完工回報和結案結果（整合頁要顯示人工決策與結案結果，docs/06 第 9 節）。
 
 誰可以看（docs/06 第 3 節）：
 - 主管、稽核：全部案件，完整視圖
@@ -67,7 +68,9 @@ def _full_view(conn: psycopg.Connection, case: dict[str, Any]) -> dict[str, Any]
     case_id = case["case_id"]
     work_order = _rows(conn, "SELECT work_order_id, version, created_by, data->>'title' AS title, "
                              "data->>'priority' AS priority, data->>'assignee_id' AS assignee_id, "
-                             "COALESCE(data->'warnings', '[]'::jsonb) AS warnings, created_at, updated_at "
+                             "COALESCE(data->'warnings', '[]'::jsonb) AS warnings, "
+                             "COALESCE(data->'notes', '[]'::jsonb) AS notes, data->'completion' AS completion, "
+                             "data->'verification' AS verification, created_at, updated_at "
                              "FROM work_orders WHERE case_id = %s", case_id)
     return {
         "case": case,
@@ -97,6 +100,15 @@ def _write_security_rejection(case_id: str, actor: Actor, reason: str) -> None:
         event = audit.new_event(case_id, "security_rejection", actor, snapshot, snapshot, request_id,
                                 work_order_id=None, attempted_action="read_case", reason=reason)
         audit.append(conn, "common", event)
+
+
+def list_recent(limit: int = 20) -> list[dict[str, Any]]:
+    """最近有變動的案件（整合頁的清單用；只給看得到全部案件的主管、稽核）。"""
+    with db.connect() as conn:
+        cursor = conn.execute("SELECT case_id, state, site_code, reporter_id, created_at, updated_at FROM cases "
+                              "ORDER BY updated_at DESC LIMIT %s", (limit,))
+        names = [column.name for column in cursor.description]
+        return [{name: _plain(value) for name, value in zip(names, row)} for row in cursor.fetchall()]
 
 
 def get_case_view(case_id: str, actor: Actor) -> dict[str, Any]:

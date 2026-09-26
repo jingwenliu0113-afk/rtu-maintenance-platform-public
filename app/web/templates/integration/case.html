@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% set case = view.case %}
+{% set wo = view.work_order %}
+{% set PRIORITY = {"low": "低", "medium": "中", "high": "高", "critical": "緊急"} %}
+{% block title %}整合頁 {{ case.case_id[:8] }}｜RTU 維運平台{% endblock %}
+{% block content %}
+<p class="mb-2"><a href="/demo/cases">← 回到案件清單</a></p>
+
+<section id="case-summary" class="mb-4">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h1 class="h4 mb-0">案件 <code>{{ case.case_id[:8] }}</code></h1>
+    <span class="badge text-bg-primary">{{ case.state|state_label }}</span>
+  </div>
+  <dl class="row small mb-0">
+    <dt class="col-sm-3">案件編號</dt><dd class="col-sm-9"><code>{{ case.case_id }}</code></dd>
+    <dt class="col-sm-3">地點</dt><dd class="col-sm-9">{{ case.site_code or "（缺）" }}</dd>
+    <dt class="col-sm-3">報修者</dt><dd class="col-sm-9">{{ case.reporter_id|account_name if case.reporter_id else "（缺）" }}</dd>
+    <dt class="col-sm-3">建立時間</dt><dd class="col-sm-9">{{ case.created_at|taipei_time }}</dd>
+    <dt class="col-sm-3">最後更新</dt><dd class="col-sm-9">{{ case.updated_at|taipei_time }}</dd>
+    <dt class="col-sm-3">總處理時間</dt><dd class="col-sm-9">{{ total.label }}：{{ total.seconds|duration }}</dd>
+  </dl>
+</section>
+
+<h2 class="h5">各模組的輸出</h2>
+<p class="small text-body-secondary">只列重點欄位；完整內容請到各模組自己的頁面看。還沒接上的模組會寫「還沒有資料」。</p>
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <section id="module-m1" class="border rounded p-3 h-100">
+      <h3 class="h6">M1 報修受理</h3>
+      {% if view.intake %}
+      <ul class="small mb-0">
+        {% for item in view.intake %}<li>報修資料 <code>{{ item.case_input_id[:8] }}</code>（第 {{ item.version }} 版，{{ item.created_at|taipei_time }}）</li>{% endfor %}
+      </ul>
+      {% else %}<p class="small text-body-secondary mb-0">還沒有資料</p>{% endif %}
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section id="module-m2" class="border rounded p-3 h-100">
+      <h3 class="h6">M2 照片辨識</h3>
+      {% if view.evidence or view.ocr_results %}
+      <ul class="small mb-0">
+        {% for item in view.evidence %}<li>照片 <code>{{ item.evidence_id[:8] }}</code>（{{ item.content_type }}，SHA-256 <code>{{ (item.sha256 or "")[:12] }}</code>，{{ item.created_by|account_name }}，{{ item.created_at|taipei_time }}）</li>{% endfor %}
+        {% for item in view.ocr_results %}<li>辨識結果 <code>{{ item.ocr_result_id[:8] }}</code>（模型 {{ item.model_version or "（缺）" }}，人工確認：{{ item.review_status }}）</li>{% endfor %}
+      </ul>
+      {% else %}<p class="small text-body-secondary mb-0">還沒有資料</p>{% endif %}
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section id="module-m3" class="border rounded p-3 h-100">
+      <h3 class="h6">M3 故障分析</h3>
+      {% if view.fault_analyses %}
+      <ul class="small mb-0">
+        {% for item in view.fault_analyses %}
+        <li>{{ item.label or "（沒有結果）" }}，信心 {{ "%.2f"|format(item.confidence) if item.confidence is not none else "（缺）" }}{% if item.low_confidence %}，<strong class="text-danger">信心不足</strong>{% endif %}（模型 {{ item.model_version or "（缺）" }}）</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="small text-body-secondary mb-0">還沒有資料</p>{% endif %}
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section id="module-m4" class="border rounded p-3 h-100">
+      <h3 class="h6">M4 查手冊</h3>
+      {% if view.citations %}
+      <ul class="small mb-0">
+        {% for item in view.citations %}<li>引用 {{ item.document_id }}{% if item.page %} 第 {{ item.page }} 頁{% endif %}{% if item.section %}「{{ item.section }}」{% endif %}（答案 <code>{{ item.knowledge_answer_id[:8] }}</code>）</li>{% endfor %}
+      </ul>
+      {% else %}<p class="small text-body-secondary mb-0">還沒有資料</p>{% endif %}
+    </section>
+  </div>
+  <div class="col-12">
+    <section id="module-m5" class="border rounded p-3">
+      <h3 class="h6">M5 工單流程</h3>
+      {% if wo %}
+      <p class="small mb-1"><strong>{{ wo.title }}</strong>（優先級 {{ PRIORITY.get(wo.priority, wo.priority) }}，第 {{ wo.version }} 版，
+        指派技師：{{ wo.assignee_id|account_name if wo.assignee_id else "（還沒指派）" }}，警告 {{ wo.warnings|length }} 個）
+        <a href="/demo/supervisor/work-orders?work_order_id={{ wo.work_order_id }}">到主管頁看這張工單</a></p>
+      {% if wo.completion %}
+      <p class="small mb-1">技師完工回報：{{ wo.completion.work_summary }}
+        {% for item in wo.completion.checklist_results %}｜{{ item.item }}：{{ "通過" if item.passed else "沒通過" }}{% endfor %}</p>
+      {% endif %}
+      {% if wo.verification %}
+      <p class="small mb-0">主管結案：{{ wo.verification.note }}
+        {% for item in wo.verification.checklist %}｜{{ item.item }}：{{ "通過" if item.passed else "沒通過" }}{% endfor %}</p>
+      {% endif %}
+      {% else %}<p class="small text-body-secondary mb-0">還沒有資料</p>{% endif %}
+    </section>
+  </div>
+</div>
+
+<section id="human-decisions" class="mb-4">
+  <h2 class="h5">人工決策</h2>
+  <p class="small text-body-secondary">主管、技師、報修者做的決定和操作（系統 Agent 做的不算）。</p>
+  {% if decisions %}
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>時間（台北）</th><th>誰</th><th>做了什麼</th><th>備註</th></tr></thead>
+      <tbody>
+        {% for item in decisions %}
+        <tr>
+          <td>{{ item.event.timestamp|taipei_time }}</td>
+          <td>{{ item.event.actor_id|account_name }}（{{ item.event.role|role_label }}）</td>
+          <td>{{ item.event.action|action_label }}</td>
+          <td>{{ item.note or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="small text-body-secondary">還沒有人工決策。</p>{% endif %}
+</section>
+
+<section id="processing-times" class="mb-4">
+  <h2 class="h5">每個狀態停了多久</h2>
+  {% if durations %}
+  <table class="table table-sm w-auto">
+    <thead><tr><th>狀態</th><th>停了多久</th></tr></thead>
+    <tbody>
+      {% for item in durations %}
+      <tr><td>{{ item.state|state_label }}</td><td>{{ item.seconds|duration }}{% if item.ongoing %}（到現在，還在這個狀態）{% endif %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="small text-body-secondary">還沒有狀態變化。</p>{% endif %}
+</section>
+
+<section id="timeline" class="mb-4">
+  <h2 class="h5">完整時間線</h2>
+  <p class="small">
+    {% if chain_ok %}<span class="badge text-bg-success">防竄改檢查：通過</span> 五個模組的稽核紀錄接在同一條雜湊鏈上，沒有被改過或抽掉。
+    {% else %}<span class="badge text-bg-danger">防竄改檢查：不通過</span> 稽核紀錄可能被改過或少了一筆，請通知組長。{% endif %}
+  </p>
+  {% if events %}
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>時間（台北）</th><th>模組</th><th>動作</th><th>誰</th><th>狀態變化</th><th>模型／備援</th></tr></thead>
+      <tbody>
+        {% for module, event in events %}
+        {% set before = event.before.case_state if event.before is mapping else none %}
+        {% set after = event.after.case_state if event.after is mapping else none %}
+        <tr data-audit-action="{{ event.action }}">
+          <td>{{ event.timestamp|taipei_time }}</td>
+          <td>{{ module|module_label }}</td>
+          <td>{{ event.action|action_label }}{% if event.attempted_action %}（想做：{{ event.attempted_action|action_label }}）{% endif %}</td>
+          <td>{{ event.actor_id|account_name }}（{{ event.role|role_label }}）</td>
+          <td>{% if before and after and before != after %}{{ before|state_label }} → {{ after|state_label }}{% elif after %}{{ after|state_label }}（沒變）{% endif %}</td>
+          <td>{{ event.model_version or "" }}{% if event.fallback_used %} <span class="badge text-bg-warning">改用固定模板</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="small text-body-secondary">還沒有稽核紀錄。</p>{% endif %}
+</section>
+{% endblock %}

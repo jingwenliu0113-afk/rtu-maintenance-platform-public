@@ -44,6 +44,7 @@ NAV_LINKS = [
     {"label": "M3 故障分析", "url": "/demo/fault-analysis"},
     {"label": "M5 主管工單", "url": "/demo/supervisor/work-orders"},
     {"label": "M5 技師工單", "url": "/demo/technician/work-orders"},
+    {"label": "整合頁", "url": "/demo/cases"},
 ]
 
 # 畫面上顯示的中文名稱（案件狀態照 docs/06 第 4 節，全組共用）

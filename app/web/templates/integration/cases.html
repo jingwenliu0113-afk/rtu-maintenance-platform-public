@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}整合頁｜RTU 維運平台{% endblock %}
+{% block content %}
+<h1 class="h4">整合頁：案件從報修到結案</h1>
+<p class="text-body-secondary">選一個案件，看五個模組的輸出、人工決策、處理時間和完整時間線（docs/06 第 9 節）。</p>
+
+<form class="row g-2 align-items-end mb-4" method="get" action="/demo/cases">
+  <div class="col-sm-8 col-lg-5">
+    <label class="form-label" for="case-id">案件編號（case_id）</label>
+    <input class="form-control" id="case-id" name="case_id" placeholder="例如 3f2a…" required>
+  </div>
+  <div class="col-auto"><button class="btn btn-primary" type="submit">打開</button></div>
+</form>
+
+<section id="recent-cases">
+  <h2 class="h5">最近有變動的案件</h2>
+  {% if cases %}
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead><tr><th>案件編號</th><th>狀態</th><th>地點</th><th>報修者</th><th>最後更新（台北時間）</th></tr></thead>
+      <tbody>
+        {% for case in cases %}
+        <tr>
+          <td><a href="/demo/cases/{{ case.case_id }}"><code>{{ case.case_id[:8] }}</code></a></td>
+          <td>{{ case.state|state_label }}</td>
+          <td>{{ case.site_code or "（缺）" }}</td>
+          <td>{{ case.reporter_id|account_name if case.reporter_id else "（缺）" }}</td>
+          <td>{{ case.updated_at|taipei_time }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-body-secondary">還沒有案件。</p>
+  {% endif %}
+</section>
+{% endblock %}

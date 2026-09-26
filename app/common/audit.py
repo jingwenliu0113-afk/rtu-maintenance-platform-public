@@ -90,6 +90,13 @@ def list_for_case(case_id: str) -> list[dict[str, Any]]:
         return [row[0] for row in rows]
 
 
+def list_with_module(case_id: str) -> list[tuple[str, dict[str, Any]]]:
+    """跟 list_for_case 一樣，另外附上是哪個模組寫的（整合頁的時間線用）。紀錄本身不動，防竄改檢查照樣能用。"""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT module, data FROM audit_logs WHERE case_id = %s ORDER BY sequence_no", (case_id,))
+        return [(row[0], row[1]) for row in rows]
+
+
 def verify_chain(events: list[dict[str, Any]]) -> bool:
     """檢查一串紀錄有沒有被偷改：每一筆的指紋要對，而且要接得上前一筆。"""
     previous_hash = None

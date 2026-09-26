@@ -10,6 +10,7 @@
 | `__init__.py` | 範本設定、`page_actor`（現在是誰）、`role_required`（沒登入 401／角色不對 403 的頁面）、中文名稱、台北時間、上方導覽 `NAV_LINKS` |
 | `templates/base.html` | 共用版型：上方導覽＋Demo 帳號切換 |
 | `templates/role_required.html` | 請使用者切換帳號的頁面 |
+| `pages.py`、`templates/integration/` | 整合頁：一個案件從報修到結案的完整時間線（見下面「整合頁」） |
 | `static/web/demo.js` | 帳號切換；`api-form` 表單呼叫 API |
 | `static/web/demo.css` | 少量共用樣式，其他一律用 Bootstrap |
 | `static/vendor/bootstrap/` | Bootstrap（放在 repo 裡，Mac 斷網展示也能用） |
@@ -52,6 +53,16 @@ def your_page(request: Request):
 - 可以用的篩選器：`state_label`（案件狀態中文）、`role_label`、`account_name`（supervisor_a → 主管 A）、`taipei_time`（轉台北時間）。
 - 使用者輸入的內容會自動轉成文字顯示，不會被當成 HTML 執行；不要用 `|safe`。
 - 只載入 repo 裡的檔案，不要用網路上的 CDN（展示時 Mac 不連外網）。
+
+## 整合頁
+
+`/demo/cases`（最近的案件）、`/demo/cases/{case_id}`（一個案件），只給主管、稽核看（docs/06 第 9 節第 9 步）。一頁看完：
+
+- 案件摘要與總處理時間
+- M1～M5 各模組的輸出：資料來自共用案件頁 `app/common/cases.py`，你的紀錄存進共用資料表（`case_inputs`、`evidence`、`ocr_results`、`fault_analyses`、`citations`、`work_orders`）就會出現
+- 人工決策：誰、什麼時候、做了什麼、寫了什麼備註
+- 每個狀態停了多久
+- 完整時間線：五個模組寫進同一條稽核紀錄，並做防竄改檢查。**寫稽核紀錄一律用 `app/common/audit.py`**，模組代號照 `app/common/schemas.py` 的 `ModuleName`，時間線才會顯示你的模組名稱
 
 ## 按鈕要改資料：用 api-form
 
