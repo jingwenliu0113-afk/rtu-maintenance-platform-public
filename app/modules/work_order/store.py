@@ -25,7 +25,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app.common import audit, db
+from app.common import audit, case_state, db
 from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState
@@ -109,11 +109,8 @@ def require_case(case_id: str) -> CaseState:
 
 def _set_state(conn: psycopg.Connection, case_id: str, before: CaseState, after: CaseState,
                action: str, actor: Actor, request_id: str) -> None:
-    conn.execute("UPDATE cases SET state = %s, updated_at = now() WHERE case_id = %s", (after, case_id))
-    conn.execute(
-        "INSERT INTO state_transitions (transition_id, case_id, from_state, to_state, action, actor_id, role, request_id) "
-        "VALUES (gen_random_uuid(), %s, %s, %s, %s, %s, %s, %s)",
-        (case_id, before, after, action, actor.actor_id, actor.role, request_id))
+    """改狀態、記一筆狀態歷程：跟 M1 用同一個共用函式（整個平台只有那裡寫 cases.state）。"""
+    case_state.write_transition(conn, case_id, before, after, action, actor, request_id)
 
 
 # ---------- 稽核紀錄（寫法在共用的 app/common/audit.py：五個模組寫進同一條雜湊鏈） ----------

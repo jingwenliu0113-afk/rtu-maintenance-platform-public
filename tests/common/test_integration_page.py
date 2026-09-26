@@ -18,8 +18,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import web
-from app.common import db
+from app.common import case_state, db
+from app.common.auth import DEMO_ACCOUNTS
 from app.main import app
+from app.modules.work_order.state_machine import RULES
 from app.web import pages as web_pages
 
 _browsers: dict[str, TestClient] = {}
@@ -195,6 +197,29 @@ def test_each_module_output_is_shown():
     assert "文件互相衝突" in m4 and "兩份手冊寫的不一樣" in m4 and "rtu-kb-v1.0.0" in m4
     for module in ("module-m1", "module-m2", "module-m5"):
         assert "還沒有資料" in section(html, module), module
+
+
+def test_every_state_machine_action_has_a_chinese_name():
+    """狀態機的每個動作（含 M1 的 3 個），在時間線和人工決策都顯示中文名稱。"""
+    missing = set(RULES) - set(web_pages.ACTION_LABELS)
+    assert not missing, f"app/web/pages.py 的 ACTION_LABELS 少了：{sorted(missing)}"
+
+
+def test_m1_transitions_show_on_the_timeline():
+    """M1 透過共用介面改的狀態，也出現在時間線上（M1 的中文名稱、動作的中文名稱）。"""
+    case_id = str(uuid4())
+    with db.connect() as conn:
+        conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code) "
+                     "VALUES (%s, 'INTAKE_DRAFT', 'reporter_a', 'TY-OFFICE-01')", (case_id,))
+    for action, details in (("mark_information_missing", {"missing_fields": ["asset_id"]}),
+                            ("supply_information", {}), ("submit_intake", {})):
+        case_state.transition(case_id, action, DEMO_ACCOUNTS["reporter_a"], str(uuid4()), module="intake",
+                              idempotency_key=str(uuid4()), **details)
+    html = page(case_id).text
+    assert timeline_actions(html) == ["mark_information_missing", "supply_information", "submit_intake"]
+    timeline = section(html, "timeline")
+    assert "M1 報修受理" in timeline
+    assert "標記缺少資料" in timeline and "補交資料" in timeline and "送出報修" in timeline
 
 
 def test_broken_audit_chain_is_flagged(monkeypatch):

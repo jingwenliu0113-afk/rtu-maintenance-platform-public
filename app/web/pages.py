@@ -46,7 +46,8 @@ MODULE_LABELS = {
 # 動作的中文名稱（時間線、人工決策用）
 ACTION_LABELS = {
     "submit_intake": "送出報修",
-    "supply_information": "補充資料",
+    "mark_information_missing": "標記缺少資料",
+    "supply_information": "補交資料",
     "decision_suggestion": "產生決策建議",
     "create_draft": "建立草稿",
     "edit_draft": "修改草稿",
