@@ -1,5 +1,5 @@
 # 共用資料庫（docs/06 第 6 節）：PostgreSQL 17＋pgvector（M4 查手冊的向量搜尋會用到）
-#   啟動： docker compose up -d
+#   啟動： docker compose up -d --wait（會等資料庫準備好才結束）
 #   停止： docker compose down（資料存在 rtu_db_data，停止後不會消失）
 # 帳號密碼從 .env 讀，範本見 .env.example。
 
