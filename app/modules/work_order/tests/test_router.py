@@ -787,3 +787,33 @@ def test_invalid_id_returns_404_not_500():
     act_as("supervisor_a")
     assert client.get("/api/v1/work-orders/not-a-uuid").status_code == 404
     assert client.get("/api/v1/cases/not-a-uuid/work-orders").status_code == 404
+
+
+# ---------- 第 8 步：核准前檢查引用的紀錄都屬於同一個案件（M5-SEC-020） ----------
+
+def record_of(case_id):
+    """登記一筆屬於 case_id 的上游紀錄（M3 的故障分析），回傳引用它的 evidence ref。"""
+    record_id = str(uuid4())
+    upstream.register("fault_analysis", record_id, case_id, {"label": "oa_damper_stuck"}, "rtu-fault-v1.0.0")
+    return {"type": "record", "record_type": "fault_analysis", "id": record_id, "version": "rtu-fault-v1.0.0"}
+
+
+def test_approving_a_work_order_that_cites_another_case_returns_404():
+    """工單引用了別的案件的紀錄：主管核准回 404（跟找不到一樣），狀態不變，留安全紀錄（M5-SEC-020）。"""
+    case_id, other_case = new_case(), new_case()
+    data = create_draft(case_id, evidence_refs=[record_of(other_case)]).json()["data"]
+    response = do(data["work_order_id"], "approve", "supervisor_a", data["version"])
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "RECORD_NOT_FOUND"
+    assert other_case not in response.text  # 不透露那筆紀錄在哪個案件
+    assert store.require_case(case_id) == "PENDING_SUPERVISOR_APPROVAL"
+    last = audit_events(data["work_order_id"])[-1]
+    assert (last["action"], last["attempted_action"], last["reason"]) == (
+        "security_rejection", "approve", "EVIDENCE_FROM_ANOTHER_CASE")
+
+
+def test_approving_a_work_order_that_cites_its_own_case_works():
+    """引用的紀錄都屬於這個案件：照常核准。"""
+    case_id = new_case()
+    data = create_draft(case_id, evidence_refs=[record_of(case_id)]).json()["data"]
+    assert do(data["work_order_id"], "approve", "supervisor_a", data["version"]).status_code == 200

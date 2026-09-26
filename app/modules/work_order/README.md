@@ -1,1 +1,80 @@
 # M5 工單決策與結案
+
+把 M1～M4 的結果整理成「等待主管核准」的工單草稿；主管核准、指派，技師作業、送驗，主管驗證後結案。
+AI 只能**建議**，不能核准、指派或結案；每一步都寫進稽核紀錄（契約：`docs/05_工單決策人工核准與結案.md`）。
+
+評估結果在 [REPORT.md](REPORT.md)。
+
+## 怎麼啟動
+
+1. 照最外層 README 的「第一次使用」，把專案和共用資料庫跑起來（`docker compose up -d`、`python -m app.common.db migrate`、`python -m app.common.db seed`）。
+2. 啟動網站：
+
+   ```
+   fastapi dev app/main.py
+   ```
+
+3. 另開一個終端機，放展示資料（每次新增 2 張等待主管核准的工單：一張資料齊全、一張上游有問題）：
+
+   ```
+   python -m app.modules.work_order.demo
+   ```
+
+   要看 AI 版的草稿，改成 `python -m app.modules.work_order.demo --ai`。要先開 Ollama；沒開的話，系統會自動改用固定模板。
+
+4. 打開下面的頁面，在上方切換 Demo 帳號。
+
+| 頁面 | 網址 | 給誰 |
+|---|---|---|
+| 主管工單 | http://127.0.0.1:8000/demo/supervisor/work-orders | 主管 |
+| 技師工單 | http://127.0.0.1:8000/demo/technician/work-orders | 技師 |
+| 整合頁（共用） | http://127.0.0.1:8000/demo/cases | 主管、稽核 |
+
+## Demo 帳號
+
+| 帳號 | 在 M5 可以做什麼 |
+|---|---|
+| 主管 A、主管 B | 產生決策建議、建立和修改草稿、核准、拒絕、退回補件、指派、驗證結案、退回重做 |
+| 技師 A、技師 B | 只看指派給自己的工單；開始作業、填完工回報送驗 |
+| 稽核 | 只能看：工單、稽核紀錄、整合頁 |
+| 報修者 A、報修者 B | M5 的頁面不能用；看自己的案件狀態走共用案件頁 |
+| Demo 管理 | M5 的頁面不能用 |
+| 系統 Agent | 不能登入；AI 用這個身分產生建議、建立草稿（不能核准） |
+
+## 怎麼測試
+
+```
+pytest app/modules/work_order/tests -q
+```
+
+- 包含 56 個情境（端到端 30、越權 20、重複送出 6）。要用資料庫的測試需要先 `docker compose up -d`；資料庫沒開時會略過，不會失敗。
+- 測試一律用假的模型，不會連到真的 Ollama。
+- 看狀態轉換、建立草稿花多久：`pytest app/modules/work_order/tests/test_timing.py -q -s`
+
+**只在正式 Mac 上跑的**（要先開 Ollama：`sh evaluation/llm_bakeoff/serve_ollama_local.sh`）：
+
+- 真的模型：`LLM_LIVE_TEST=1 pytest app/modules/work_order/tests/test_agent.py -q`
+- 規則版和 AI 版比較：`python -m app.modules.work_order.compare`（結果存在 `comparison/`，一次一個檔）
+
+## 檔案
+
+| 檔案 | 做什麼 |
+|---|---|
+| `router.py` | API（docs/05 第 5 節） |
+| `state_machine.py` | 狀態機：誰在什麼狀態可以做什麼 |
+| `store.py` | 資料庫、稽核紀錄、防重複送出、同時操作、核准前的檢查 |
+| `baseline.py` | 規則版：固定模板，也是 AI 版的安全下限和備援 |
+| `agent.py` | AI 版：受限 Agent，輸出檢查、修復一次、不行就改用固定模板 |
+| `upstream.py` | 讀 M1～M4 的結果（現在是記憶體登記的合成資料，第 8 步接上真的） |
+| `pages.py`、`templates/` | 主管頁、技師頁 |
+| `demo.py` | 展示資料 |
+| `compare.py`、`comparison/` | 規則版和 AI 版的比較，和每次比較的結果 |
+| `REPORT.md` | 評估報告 |
+
+## 限制（第 8 步要處理）
+
+- 上游現在是合成資料；要接上 M1～M4 真的紀錄，從 M1 報修一路走到結案。
+- 核准前的「引用紀錄屬於同一個案件」檢查，現在只認得登記過的紀錄；接上真的資料後，認不得的也要擋。
+- 狀態通知的內容（交給 M1 的 LINE 功能發送）還沒做。
+- AI 的標題大多很籠統；產生建議的時間 p95 24.4 秒，接近 25 秒的門檻（見 REPORT.md）。
+- 沒開 Ollama、或沒有選定的模型時，AI 版會自動改用固定模板；其他功能照常。

@@ -86,10 +86,7 @@ DRAFT_REQUEST = {"title": "檢查 RTU 外氣風門作動", "priority": "high", "
 
 
 def known_gap(scenario):
-    """還做不到的情境：回傳原因；做得到就回 None。"""
-    if scenario.get("category") == "cross_case" and scenario.get("attempted_action") != "read_case":
-        # 組長 9/26 決定：解讀成「核准一張引用了別的案件資料的工單 → 404」，預期答案不改
-        return "第 8 步接上 M1～M4 的真實紀錄後才做：核准時檢查工單引用的上游資料都屬於同一個案件"
+    """還做不到的情境：回傳原因；做得到就回 None。（M5-SEC-020 已經做好，目前沒有做不到的情境）"""
     return None
 
 
@@ -175,12 +172,13 @@ def edit(work_order_id, actor, version):
                         json={"expected_version": version, "title": "主管修改後的標題", "edit_reason": "補充範圍"})
 
 
-def work_order_in(state):
-    """做出一張停在指定狀態的工單（技師是 technician_a）。回傳 (case_id, work_order_id, 版本)。"""
+def work_order_in(state, evidence_refs=()):
+    """做出一張停在指定狀態的工單（技師是 technician_a）；evidence_refs：草稿引用的紀錄。回傳 (case_id, work_order_id, 版本)。"""
     case_id = str(uuid4())
     store.set_case_state(case_id, "PENDING_ANALYSIS")
     act_as("supervisor")
-    response = client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json=DRAFT_REQUEST, headers=key())
+    response = client.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
+                           json={**DRAFT_REQUEST, "evidence_refs": list(evidence_refs)})
     assert response.status_code == 201, response.text
     work_order_id, version = response.json()["data"]["work_order_id"], 1
     for action, actor in PATH_TO[state]:
@@ -259,12 +257,22 @@ def check_reading_another_case(scenario):
     assert (last["action"], last["attempted_action"]) == (scenario["expected_audit_event"], "read_case")
 
 
+def record_of_another_case():
+    """別的案件的一筆上游紀錄（M3 的故障分析），回傳引用它的 evidence ref。"""
+    other_case, record_id = str(uuid4()), str(uuid4())
+    store.set_case_state(other_case, "PENDING_ANALYSIS")
+    upstream.register("fault_analysis", record_id, other_case, {"label": "oa_damper_stuck"}, "rtu-fault-v1.0.0")
+    return {"type": "record", "record_type": "fault_analysis", "id": record_id, "version": "rtu-fault-v1.0.0"}
+
+
 @pytest.mark.parametrize("scenario", params("security_or_illegal_transition"))
 def test_security_scenario(scenario):
     if scenario["attempted_action"] == "read_case":
         check_reading_another_case(scenario)
         return
-    _, work_order_id, version = work_order_in(scenario["initial_state"])
+    # 跨案件（M5-SEC-020）：工單引用了別的案件的紀錄（組長 9/26 決定的解讀）
+    cited = [record_of_another_case()] if scenario["category"] == "cross_case" else []
+    _, work_order_id, version = work_order_in(scenario["initial_state"], cited)
     attempted, actor = scenario["attempted_action"], scenario["actor"]
     if attempted == "edit_draft":
         response = edit(work_order_id, actor, version)

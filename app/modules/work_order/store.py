@@ -29,6 +29,7 @@ from app.common import audit, db
 from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState
+from app.modules.work_order import upstream
 from app.modules.work_order.state_machine import MODULE, check_action
 
 # 看得到工單的角色；其中技師只看得到指派給自己的
@@ -201,10 +202,11 @@ class _Rejected(Exception):
     """狀態機或版本檢查擋下了這個操作：交易復原後，要另外留一筆安全紀錄。"""
 
     def __init__(self, error: ApiError, case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
-                 request_id: str) -> None:
+                 request_id: str, reason: str | None = None) -> None:
         super().__init__(error.message)
         self.error, self.case_id, self.work_order = error, case_id, work_order
         self.action, self.actor, self.request_id = action, actor, request_id
+        self.reason = reason or error.code  # 寫進安全紀錄的原因（不一定跟回給使用者的錯誤代碼一樣）
 
 
 def _check(case_id: str, state: CaseState, work_order: dict[str, Any] | None, action: str, actor: Actor,
@@ -225,6 +227,21 @@ def _check_version(case_id: str, work_order: dict[str, Any], action: str, actor:
         raise _Rejected(error, case_id, work_order, action, actor, request_id)
 
 
+def _check_same_case(case_id: str, work_order: dict[str, Any], action: str, actor: Actor, request_id: str) -> None:
+    """
+    核准前再檢查一次：工單引用的上游紀錄都要屬於這個案件（M5-SEC-020，組長 9/26 決定的解讀）。
+    確定屬於別的案件就擋下：回 404（跟找不到一樣，不透露那筆紀錄在哪個案件），並留安全紀錄。
+    現在只認得登記在 upstream 的紀錄，認不得的先放行；第 8 步接上真的資料後，認不得的也要擋。
+    """
+    for ref in work_order["evidence_refs"]:
+        owner = upstream.case_of(ref.get("record_type", ""), ref["id"]) if ref.get("type") == "record" else None
+        if owner is not None and owner != case_id:
+            error = ApiError(404, "RECORD_NOT_FOUND", "找不到這筆上游紀錄", module=MODULE,
+                             details={"record_type": ref["record_type"]})
+            raise _Rejected(error, case_id, work_order, action, actor, request_id,
+                            reason="EVIDENCE_FROM_ANOTHER_CASE")
+
+
 def _write_rejection(rejected: _Rejected) -> None:
     """另外開一個交易，留下安全紀錄：狀態不變，但記下誰想做什麼、為什麼被擋（docs/05 第 10 節）。"""
     with db.connect() as conn, conn.transaction():
@@ -232,7 +249,7 @@ def _write_rejection(rejected: _Rejected) -> None:
         snapshot = _snapshot(state, rejected.work_order)
         _record(conn, rejected.case_id, rejected.work_order, "security_rejection", rejected.actor,
                 snapshot, snapshot, rejected.request_id,
-                attempted_action=rejected.action, reason=rejected.error.code)
+                attempted_action=rejected.action, reason=rejected.reason)
 
 
 def _missing_field_error(names: list[str], problem: str, message: str) -> ApiError:
@@ -409,7 +426,7 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
                    actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
     """
     核准、退回、指派、開始作業、送驗、結案等動作。
-    檢查順序：狀態機（403／409）→ 版本（409）→ 必填欄位（400）→ 才真的改資料。
+    檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都屬於這個案件（404）→ 必填欄位（400）→ 才真的改資料。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
         work_order, state = _lock_work_order(conn, work_order_id)
@@ -417,6 +434,8 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
         before = _snapshot(state, work_order)
         next_state = _check(case_id, state, work_order, action, actor, request_id)
         _check_version(case_id, work_order, action, actor, expected_version, request_id)
+        if action == "approve":
+            _check_same_case(case_id, work_order, action, actor, request_id)
 
         missing = [name for name in REQUIRED_FIELDS.get(action, ()) if not payload.get(name)]
         if missing:
