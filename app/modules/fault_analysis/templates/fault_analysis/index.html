@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}M3 RTU 故障分析｜RTU 維運平台{% endblock %}
+{% block content %}
+<h1 class="h4">M3 RTU 故障分析</h1>
+<p>頁面佔位中。資料來自 <code>POST /api/v1/cases/{case_id}/fault-analyses</code>。</p>
+
+{# actor 是現在登入的人（沒登入是 None），每一頁都有 #}
+{% if actor %}
+<p class="text-body-secondary">你現在是 {{ actor.display_name }}（{{ actor.role|role_label }}）。</p>
+{% endif %}
+
+<h2 class="h6 mt-4">這一頁之後要有（docs/03 第 7 節）</h2>
+<ul>
+  <li>選擇既有案件或載入 Golden Case</li>
+  <li>輸入資料版本、時窗、缺失與品質警告</li>
+  <li>感測時序圖（供風／回風／外氣溫度、風門命令）</li>
+  <li>四類機率、最終標籤、信心，低信心／未知要醒目</li>
+  <li>三項以上主要證據，以及「非因果診斷」提示</li>
+  <li>主管人工覆核／更正欄位與稽核紀錄</li>
+  <li>一鍵把 <code>fault_analysis_id</code> 交給模組 04／05</li>
+</ul>
+{% endblock %}

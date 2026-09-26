@@ -122,6 +122,17 @@ def test_role_required_page():
     assert browser("supervisor_a").get("/demo/supervisor-only").text == "給主管看的內容"
 
 
+def test_example_page_uses_shared_layout():
+    """組員照抄的範例頁（M3 /demo/fault-analysis）也套共用版型：有 Bootstrap、上方導覽和 Demo 帳號切換。"""
+    response = TestClient(app).get("/demo/fault-analysis")
+    assert response.status_code == 200
+    html = response.text
+    assert "/static/vendor/bootstrap/bootstrap.min.css" in html
+    assert 'id="demo-account-form"' in html
+    assert 'href="/demo/supervisor/work-orders"' in html  # 上方導覽
+    assert "M3 RTU 故障分析" in html
+
+
 def test_nav_links_point_to_real_pages():
     """上方導覽的每個連結，主程式都真的有這一頁（沒登入可能是 401，但不可以是 404）。"""
     client = TestClient(app)
