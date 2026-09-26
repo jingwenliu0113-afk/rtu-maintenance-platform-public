@@ -1,0 +1,3 @@
+# 換行符號：每台電腦（Windows、Mac、GitHub 自動檢查）拿到的檔案內容一模一樣，雜湊檢查才對得上。
+# 文字檔一律用 LF；Windows 的 Git 預設會改成 CRLF，這一行擋掉。圖片等二進位檔 git 會自己認出來，不會動。
+* text=auto eol=lf
