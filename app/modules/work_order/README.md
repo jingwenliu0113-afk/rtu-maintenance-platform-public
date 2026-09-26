@@ -61,7 +61,7 @@ pytest app/modules/work_order/tests -q
 | 檔案 | 做什麼 |
 |---|---|
 | `router.py` | API（docs/05 第 5 節） |
-| `state_machine.py` | 狀態機：誰在什麼狀態可以做什麼 |
+| `state_machine.py` | 狀態機：誰在什麼狀態可以做什麼（也包括 M1 的 3 個動作；M1 透過 `app/common/case_state.py` 呼叫） |
 | `store.py` | 資料庫、稽核紀錄、防重複送出、同時操作、核准前的檢查 |
 | `baseline.py` | 規則版：固定模板，也是 AI 版的安全下限和備援 |
 | `agent.py` | AI 版：受限 Agent，輸出檢查、修復一次、不行就改用固定模板 |

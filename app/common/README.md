@@ -9,6 +9,7 @@
 | `auth.py` | Demo 登入、`current_actor`（現在是誰在操作） |
 | `db.py` | 連共用的 PostgreSQL、migration、展示資料 |
 | `audit.py` | 寫稽核紀錄：五個模組串在同一條防竄改的雜湊鏈上 |
+| `case_state.py` | 改案件狀態（M1 用）：照 M5 的狀態機規則檢查，再改狀態、記狀態歷程、寫稽核紀錄 |
 | `cases.py` | 共用案件頁 `GET /api/v1/cases/{case_id}`（整合案件視圖） |
 | `llm.py` | 叫模型（只有 M4、M5）：只用選型的 Gemma 4、只連本機 |
 
