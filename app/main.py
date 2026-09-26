@@ -6,6 +6,7 @@
 from fastapi import FastAPI
 
 from app.common import db  # 會順便讀 .env 的設定，所以要在 install_demo_login 之前載入
+from app.common import llm
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
@@ -45,7 +46,7 @@ def health() -> SuccessEnvelope:
         data={
             "service": "ok",
             "database": db.status(),  # not_configured／ok／unavailable
-            "model": "not_configured",
+            "model": llm.status(),  # ok／unavailable／model_missing／digest_mismatch
         },
         confidence=None,
         needs_human_review=False,
