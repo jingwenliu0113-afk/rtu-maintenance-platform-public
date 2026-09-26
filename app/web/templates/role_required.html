@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}請切換帳號｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="alert alert-warning" role="alert">
+  {% if actor %}
+  這個頁面給「{{ role_name }}」使用；你現在登入的是 {{ actor.display_name }}（{{ actor.role|role_label }}）。請在上方切換帳號。
+  {% else %}
+  請先登入：在上方選一個 Demo 帳號，再按「切換帳號」。這個頁面給「{{ role_name }}」使用。
+  {% endif %}
+</div>
+{% endblock %}

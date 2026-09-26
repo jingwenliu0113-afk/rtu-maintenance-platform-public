@@ -1,0 +1,209 @@
+"""
+M5 工單流程 — 展示頁面（docs/05 第 8 節）
+
+- 主管頁 /demo/supervisor/work-orders：左邊依狀態分成佇列（待核准在最上面）；點一張工單看詳細：
+  案件摘要、警告、上游證據版本、原始草稿與人工修改的差異、技師的完工回報、可以做的操作、稽核時間線（可篩選）
+- 技師頁 /demo/technician/work-orders：只列出指派給登入技師的工單；開始作業、填檢查清單與處理紀錄、送交驗證
+
+寫法（跟 API 用同一套規則，不另外寫一份）：
+- 畫面上的資料用 store.py 的查詢函式讀，跟 API 一樣；「技師只看得到自己的工單」這類權限只寫一次。
+- 畫面上出現哪些按鈕，照 state_machine.RULES 決定。按鈕送出時由瀏覽器呼叫 router.py 的 API（app/web 的 api-form），
+  狀態機、角色、Idempotency-Key、expected_version 一律由伺服器檢查：畫面沒有按鈕，不代表伺服器就不擋。
+- 頁面網址不在 /api 底下，也不出現在 API 文件裡（docs/06 第 2.1 節）。
+"""
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import HTMLResponse
+
+from app import web
+from app.common.auth import DEMO_ACCOUNTS
+from app.common.errors import ApiError
+from app.modules.work_order import store
+from app.modules.work_order.state_machine import RULES
+
+pages = APIRouter(tags=["M5 工單決策（頁面）"])
+templates = web.templates_for(Path(__file__).parent / "templates")
+
+# 主管頁左邊的佇列：(代號, 名稱, 包含哪些案件狀態)。待核准放最上面。
+QUEUES = [
+    ("pending_approval", "待核准", ("PENDING_SUPERVISOR_APPROVAL",)),
+    ("to_assign", "待指派", ("APPROVED",)),
+    ("in_progress", "作業中", ("ASSIGNED", "IN_PROGRESS")),
+    ("to_verify", "待驗證", ("PENDING_VERIFICATION",)),
+    ("returned", "退回補件中", ("NEEDS_INFORMATION", "INTAKE_DRAFT", "PENDING_ANALYSIS")),
+    ("finished", "已結束", ("CLOSED", "REJECTED")),
+]
+
+ACTION_LABELS = {
+    "decision_suggestion": "產生決策建議",
+    "create_draft": "建立草稿",
+    "edit_draft": "修改草稿",
+    "request_more_information": "退回補件",
+    "approve": "核准",
+    "reject": "拒絕",
+    "assign": "指派",
+    "start_work": "開始作業",
+    "submit_for_verification": "送交驗證",
+    "verify_and_close": "驗證結案",
+    "return_to_work": "退回重做",
+    "security_rejection": "被擋下的操作",
+}
+PRIORITY_LABELS = {"low": "低", "medium": "中", "high": "高", "critical": "緊急"}
+FIELD_LABELS = {
+    "title": "標題",
+    "priority": "優先級",
+    "description": "說明",
+    "recommended_actions": "建議處置",
+    "safety_notes": "安全注意事項",
+}
+RECORD_LABELS = {
+    "intake": "M1 報修",
+    "evidence": "M2 照片證據",
+    "fault_analysis": "M3 故障分析",
+    "knowledge_answer": "M4 查手冊",
+}
+# 沒有按鈕可以按的時候，告訴主管現在在等什麼
+WAITING_MESSAGES = {
+    "ASSIGNED": "已指派，等技師開始作業。",
+    "IN_PROGRESS": "技師作業中，等技師送交驗證。",
+    "CLOSED": "已驗證結案，內容唯讀封存。",
+    "REJECTED": "已拒絕，案件終止，內容不能再改。",
+    "NEEDS_INFORMATION": "已退回補件，等報修人補完資料、重新產生草稿。",
+    "INTAKE_DRAFT": "已退回補件，等報修人補完資料、重新產生草稿。",
+    "PENDING_ANALYSIS": "補件後重新分析中，等系統重新產生草稿。",
+}
+# 主管驗證結案時一定會有的檢查項目
+FINAL_CHECK = "現場確認設備恢復正常"
+# 模型／備援篩選的兩個特別選項
+FALLBACK_ONLY = "fallback"
+NO_MODEL = "none"
+
+templates.env.filters.update(
+    action_label=lambda action: ACTION_LABELS.get(action, action or ""),
+    priority_label=lambda priority: PRIORITY_LABELS.get(priority, priority or ""),
+    record_label=lambda record_type: RECORD_LABELS.get(record_type, record_type or ""),
+)
+templates.env.globals.update(
+    priority_labels=PRIORITY_LABELS,
+    waiting_messages=WAITING_MESSAGES,
+    FALLBACK_ONLY=FALLBACK_ONLY,
+    NO_MODEL=NO_MODEL,
+)
+
+
+# ---------- 畫面要用的整理（不改資料） ----------
+
+def allowed_actions(state: str, role: str) -> list[str]:
+    """狀態機允許這個角色在這個狀態做的動作；畫面只顯示這些按鈕。建立草稿由系統做，不在頁面上。"""
+    return [action for action, (required_state, _, roles) in RULES.items()
+            if required_state == state and role in roles and action != "create_draft"]
+
+
+def group_queues(work_orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"key": key, "label": label, "orders": [order for order in work_orders if order["case_state"] in states]}
+            for key, label, states in QUEUES]
+
+
+def draft_diff(work_order: dict[str, Any]) -> list[dict[str, Any]]:
+    """原始草稿（建立時的內容，原樣保留）跟目前內容不一樣的欄位。"""
+    original = work_order.get("original_output") or {}
+    return [{"field": name, "label": FIELD_LABELS[name], "before": original.get(name), "after": work_order.get(name)}
+            for name in store.EDITABLE_FIELDS if original.get(name) != work_order.get(name)]
+
+
+def filter_events(events: list[dict[str, Any]], actor_id: str | None = None, action: str | None = None,
+                  model: str | None = None) -> list[dict[str, Any]]:
+    """稽核時間線的篩選：操作人、動作、模型／備援（docs/05 第 8 節）。沒選的條件不篩。"""
+    def keep(event: dict[str, Any]) -> bool:
+        if actor_id and event["actor_id"] != actor_id:
+            return False
+        if action and event["action"] != action:
+            return False
+        if model == FALLBACK_ONLY:
+            return bool(event.get("fallback_used"))
+        if model == NO_MODEL:
+            return not event.get("model_version")
+        return not model or event.get("model_version") == model
+
+    return [event for event in events if keep(event)]
+
+
+def timeline_filters(events: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """篩選選單的選項：時間線裡出現過的操作人、動作、模型（照出現的順序）。"""
+    return {
+        "actors": list(dict.fromkeys(event["actor_id"] for event in events)),
+        "actions": list(dict.fromkeys(event["action"] for event in events)),
+        "models": list(dict.fromkeys(event["model_version"] for event in events if event.get("model_version"))),
+    }
+
+
+def technician_checklist(work_order: dict[str, Any]) -> list[str]:
+    """技師的檢查清單：建議處置加上安全注意事項，做完、通過的打勾。"""
+    return list(dict.fromkeys(work_order["recommended_actions"] + work_order["safety_notes"])) or ["依工單完成處理"]
+
+
+def verification_checklist(work_order: dict[str, Any]) -> list[str]:
+    """主管的驗證清單：建議處置，加上「現場確認設備恢復正常」。"""
+    return list(dict.fromkeys(work_order["recommended_actions"] + [FINAL_CHECK]))
+
+
+# ---------- 頁面 ----------
+
+@pages.get("/demo/supervisor/work-orders", response_class=HTMLResponse, include_in_schema=False)
+def supervisor_page(request: Request, work_order_id: str | None = None, confirm: str | None = None,
+                    actor_filter: str | None = Query(None, alias="actor"), action: str | None = None,
+                    model: str | None = None) -> HTMLResponse:
+    """
+    主管頁。?work_order_id= 點開一張工單；?confirm=approve 是核准前的確認畫面；
+    ?actor=、?action=、?model= 篩選稽核時間線。
+    """
+    actor = web.page_actor(request)
+    if actor is None or actor.role != "supervisor":
+        return web.role_required(request, actor, "主管")
+
+    context: dict[str, Any] = {"queues": group_queues(store.list_work_orders(actor)), "selected": None,
+                               "not_found": False}
+    status_code = 200
+    if work_order_id:
+        try:
+            selected = store.get_work_order(work_order_id, actor)
+        except ApiError as error:
+            if error.status_code != 404:
+                raise
+            context["not_found"], status_code = True, 404
+        else:
+            _, events = store.list_audit_events(selected["work_order_id"], actor)
+            actions = allowed_actions(selected["case_state"], actor.role)
+            context.update(
+                selected=selected,
+                actions=actions,
+                confirming=confirm == "approve" and "approve" in actions,
+                diff=draft_diff(selected),
+                edits=[event for event in events if event["action"] == "edit_draft"],
+                technicians=[account for account in DEMO_ACCOUNTS.values() if account.role == "technician"],
+                verification_items=verification_checklist(selected),
+                timeline=filter_events(events, actor_filter, action, model),
+                filters=timeline_filters(events),
+                chosen={"actor": actor_filter or "", "action": action or "", "model": model or ""},
+            )
+    return templates.TemplateResponse(request, "work_order/supervisor.html", context, status_code=status_code)
+
+
+# 技師頁的排序：要動手的放前面
+_TECHNICIAN_ORDER = {"IN_PROGRESS": 0, "ASSIGNED": 1, "PENDING_VERIFICATION": 2}
+
+
+@pages.get("/demo/technician/work-orders", response_class=HTMLResponse, include_in_schema=False)
+def technician_page(request: Request) -> HTMLResponse:
+    """技師頁：只列出指派給登入技師的工單（查詢跟 API 一樣，只回傳自己的）。沒有結案按鈕。"""
+    actor = web.page_actor(request)
+    if actor is None or actor.role != "technician":
+        return web.role_required(request, actor, "技師")
+
+    work_orders = sorted(store.list_work_orders(actor), key=lambda order: _TECHNICIAN_ORDER.get(order["case_state"], 3))
+    cards = [{"order": order, "actions": allowed_actions(order["case_state"], actor.role),
+              "checklist": technician_checklist(order)} for order in work_orders]
+    return templates.TemplateResponse(request, "work_order/technician.html", {"cards": cards})

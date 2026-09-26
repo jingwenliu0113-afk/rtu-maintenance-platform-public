@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "work_order/_parts.html" as parts %}
+{% block title %}技師工單｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="narrow-page mx-auto">
+  <h1 class="h4 mb-3">我的工單</h1>
+  <p class="small text-body-secondary">只列出指派給你的工單。做完送交驗證後，由主管確認。</p>
+
+  {% for card in cards %}
+  {% set wo = card.order %}
+  {% set id8 = wo.work_order_id[:8] %}
+  {% set action_url = "/api/v1/work-orders/" ~ wo.work_order_id ~ "/actions" %}
+  <article class="card mb-3" data-work-order-id="{{ wo.work_order_id }}">
+    <div class="card-body">
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        {{ parts.state_badge(wo.case_state) }}
+        {{ parts.priority_badge(wo.priority) }}
+      </div>
+      <h2 class="h5 card-title">{{ wo.title }}</h2>
+      <p class="small text-body-secondary">案件 {{ wo.case_id[:8] }}・工單 {{ id8 }}・第 {{ wo.version }} 版</p>
+
+      {% for note in wo.notes if note.action == "return_to_work" %}
+      <div class="alert alert-warning py-2" role="alert">主管退回重做：{{ note.note }}（{{ note.by|account_name }}，{{ note.at|taipei_time }}）</div>
+      {% endfor %}
+      {{ parts.warning_box(wo.warnings) }}
+
+      <div class="alert alert-danger py-2">
+        <div class="fw-semibold">安全注意事項</div>
+        {{ parts.item_list(wo.safety_notes) }}
+      </div>
+      <h3 class="h6">說明</h3>
+      <div class="pre-wrap small mb-2">{{ wo.description or "（沒有）" }}</div>
+      <h3 class="h6">建議處置</h3>
+      {{ parts.item_list(wo.recommended_actions) }}
+
+      {# 按鈕照狀態機：技師只有「開始作業」和「送交驗證」，沒有結案 #}
+      {% for action in card.actions %}
+      {% if action == "start_work" %}
+      {% call parts.api_form(action_url, "開始作業", "start_work", wo.version, button="btn-primary w-100") %}{% endcall %}
+      {% elif action == "submit_for_verification" %}
+      {% call parts.api_form(action_url, "送交驗證", "submit_for_verification", wo.version, button="btn-success w-100") %}
+      <fieldset class="mb-3" data-checklist="completion.checklist_results">
+        <legend class="fs-6 fw-semibold">檢查清單（做完、通過的打勾）</legend>
+        {% for item in card.checklist %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="check-{{ id8 }}-{{ loop.index }}" data-item="{{ item }}">
+          <label class="form-check-label" for="check-{{ id8 }}-{{ loop.index }}">{{ item }}</label>
+        </div>
+        {% endfor %}
+      </fieldset>
+      <label class="form-label" for="summary-{{ id8 }}">處理摘要（必填）</label>
+      <textarea class="form-control mb-2" id="summary-{{ id8 }}" name="completion.work_summary" rows="3" required></textarea>
+      <label class="form-label" for="note-{{ id8 }}">處理紀錄／備註</label>
+      <textarea class="form-control mb-2" id="note-{{ id8 }}" name="completion.technician_note" rows="2"></textarea>
+      <label class="form-label" for="files-{{ id8 }}">附件（照片檔名或編號，一行一個）</label>
+      <textarea class="form-control mb-3" id="files-{{ id8 }}" name="completion.attachments" rows="2" data-type="lines"></textarea>
+      {% endcall %}
+      {% endif %}
+      {% else %}
+      {% if wo.completion %}
+      <div class="border rounded p-2 small">
+        <div class="fw-semibold mb-1">你送出的完工回報</div>
+        <div class="pre-wrap mb-1">{{ wo.completion.work_summary }}</div>
+        {{ parts.checklist_result(wo.completion.checklist_results) }}
+      </div>
+      {% endif %}
+      <p class="text-body-secondary mb-0 mt-2">
+        {% if wo.case_state == "PENDING_VERIFICATION" %}已送交驗證，等主管確認。{% elif wo.case_state == "CLOSED" %}主管已驗證，這張工單已經完成。{% else %}目前沒有要你做的事。{% endif %}
+      </p>
+      {% endfor %}
+    </div>
+  </article>
+  {% else %}
+  <p class="text-body-secondary">目前沒有指派給你的工單。</p>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,61 @@
+{# M5 兩個頁面共用的小零件 #}
+
+{% macro priority_badge(priority) -%}
+{% set colors = {"low": "text-bg-secondary", "medium": "text-bg-info", "high": "text-bg-warning", "critical": "text-bg-danger"} %}
+<span class="badge {{ colors.get(priority, 'text-bg-secondary') }}">優先級：{{ priority|priority_label }}</span>
+{%- endmacro %}
+
+{% macro state_badge(state) -%}
+<span class="badge text-bg-light border">{{ state|state_label }}</span>
+{%- endmacro %}
+
+{% macro item_list(items) -%}
+{% if items %}
+<ul class="mb-2">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
+{% else %}
+<p class="text-body-secondary mb-2">（沒有）</p>
+{% endif %}
+{%- endmacro %}
+
+{# 上游信心不足、缺資料、查手冊沒依據時的警告：要醒目（docs/05 第 10 節） #}
+{% macro warning_box(items) -%}
+{% if items %}
+<div class="alert alert-warning" role="alert">
+  <div class="fw-semibold">⚠ 注意：有 {{ items|length }} 個警告，不能當成已確認的結果</div>
+  <ul class="mb-0">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# 檢查清單的結果：每一項有沒有通過 #}
+{% macro checklist_result(items) -%}
+{% if items %}
+<ul class="list-unstyled mb-2">
+  {% for check in items %}<li>{{ "✔" if check.passed else "✖" }} {{ check.item }}</li>{% endfor %}
+</ul>
+{% else %}
+<p class="text-body-secondary mb-2">（沒有）</p>
+{% endif %}
+{%- endmacro %}
+
+{# 草稿欄位的值：清單列成項目、優先級換成中文 #}
+{% macro field_value(field, value) -%}
+{% if value is sequence and value is not string %}{{ item_list(value) }}
+{% elif field == "priority" %}{{ value|priority_label }}
+{% else %}<div class="pre-wrap">{{ value or "（沒有）" }}</div>
+{% endif %}
+{%- endmacro %}
+
+{#
+  呼叫 API 的表單（app/web/static/web/demo.js 會幫忙送出）：
+  每次打開頁面都有新的 Idempotency-Key；expected_version 是畫面上看到的版本，別人先改過就會被伺服器擋下（409）。
+  成功後重新整理這一頁；有給 next_url 就改到那一頁。
+#}
+{% macro api_form(url, label, action=None, version=None, method="POST", button="btn-primary", button_text=None, next_url=None) -%}
+<form class="api-form" data-method="{{ method }}" data-url="{{ url }}" data-key="{{ new_key() }}" data-label="{{ label }}"{% if next_url %} data-next="{{ next_url }}"{% endif %}>
+  {% if action %}<input type="hidden" name="action" value="{{ action }}">{% endif %}
+  {% if version is not none %}<input type="hidden" name="expected_version" value="{{ version }}" data-type="int">{% endif %}
+  {{ caller() }}
+  <button type="submit" class="btn {{ button }}">{{ button_text or label }}</button>
+</form>
+{%- endmacro %}

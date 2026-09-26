@@ -12,7 +12,9 @@ from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
 from app.modules.fault_analysis.router import router as fault_analysis_router
+from app.modules.work_order.pages import pages as work_order_pages
 from app.modules.work_order.router import router as work_order_router
+from app.web import install_web
 
 app = FastAPI(
     title="企業 AI 維運案件協作平台",
@@ -24,6 +26,9 @@ register_error_handlers(app)
 
 # Demo 登入：伺服器用 session 記住「現在是誰在操作」
 install_demo_login(app)
+
+# 共用版型用的 CSS、JavaScript（/static）；頁面的共用版型在 app/web
+install_web(app)
 
 
 @app.get("/api/v1/health", response_model=SuccessEnvelope)
@@ -55,5 +60,6 @@ app.include_router(demo_login_router)
 app.include_router(fault_analysis_router)
 app.include_router(work_order_router)
 
-# 各模組的頁面（pages.py）掛在這裡，網址 /demo 開頭。
+# 各模組的頁面（pages.py）掛在這裡，網址 /demo 開頭。上方導覽的連結在 app/web 的 NAV_LINKS。
 app.include_router(fault_analysis_pages)
+app.include_router(work_order_pages)
