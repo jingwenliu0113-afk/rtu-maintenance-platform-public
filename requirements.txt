@@ -1,5 +1,8 @@
 # 專案套件清單
 # 安裝方式： pip install -r requirements.txt
+# 每個套件的版本寫死在 constraints.txt（下一行會自動套用），大家、GitHub 自動檢查、正式 Mac 才會裝到一樣的版本。
+# 要加新套件或升級版本，先跟組長說：組長裝好、跑完測試後，用 python -m pip freeze > constraints.txt 更新。
+-c constraints.txt
 
 fastapi[standard]
 itsdangerous        # Demo 登入的 session 用它簽章，防止被竄改
