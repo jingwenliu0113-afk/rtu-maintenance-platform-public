@@ -6,7 +6,7 @@ M5 工單流程 — 資料與稽核紀錄（第 3 步起存在共用的 PostgreS
 - decision_suggestions：規則版（之後是 AI）產生的建議，原樣保留
 - work_orders：一個案件只有一張，資料庫的 UNIQUE 直接擋下第二張
 - state_transitions：每一次狀態改變
-- audit_logs：稽核紀錄，只能新增；同一個案件的紀錄串成雜湊鏈，偷改會被發現
+- audit_logs：稽核紀錄，只能新增；同一個案件的紀錄串成雜湊鏈，偷改會被發現（寫法在 app/common/audit.py）
 - idempotency_keys：防重複送出；同一個人用同一個 key 重送，回傳第一次的結果
 
 每個會改資料的操作，都在同一個交易（transaction）裡完成：改狀態、改工單、寫稽核紀錄、記住結果；
@@ -25,7 +25,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app.common import db
+from app.common import audit, db
 from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState
@@ -115,59 +115,29 @@ def _set_state(conn: psycopg.Connection, case_id: str, before: CaseState, after:
         (case_id, before, after, action, actor.actor_id, actor.role, request_id))
 
 
-# ---------- 稽核紀錄 ----------
-
-def _hash(event: dict[str, Any]) -> str:
-    """一筆紀錄的「指紋」：內容改了任何一個字，指紋就不一樣。"""
-    content = {key: value for key, value in event.items() if key != "event_hash"}
-    return hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-
+# ---------- 稽核紀錄（寫法在共用的 app/common/audit.py：五個模組寫進同一條雜湊鏈） ----------
 
 def _record(conn: psycopg.Connection, case_id: str, work_order: dict[str, Any] | None, action: str, actor: Actor,
             before: dict[str, Any], after: dict[str, Any], request_id: str,
             evidence_refs: list[dict[str, Any]] | None = None, **extra: Any) -> dict[str, Any]:
-    """寫一筆稽核紀錄，接在同一個案件的上一筆後面（雜湊鏈）。呼叫前要先鎖住案件，順序才不會亂。"""
-    previous = conn.execute(
-        "SELECT event_hash FROM audit_logs WHERE case_id = %s ORDER BY sequence_no DESC LIMIT 1", (case_id,)).fetchone()
+    """
+    寫一筆稽核紀錄，接在同一個案件的上一筆後面（雜湊鏈）。呼叫前要先鎖住案件，順序才不會亂。
+    model_version 第 7 步由 AI 產生草稿時填上；index_version 第 8 步接上 M4 後填上。
+    """
     if evidence_refs is None:
         evidence_refs = work_order["evidence_refs"] if work_order else []
-    event = {
-        "audit_event_id": str(uuid4()),
-        "case_id": case_id,
-        "work_order_id": work_order["work_order_id"] if work_order else None,
-        "action": action,
-        "actor_id": actor.actor_id,
-        "role": actor.role,
-        "before": before,
-        "after": after,
-        "timestamp": _now(),
-        "request_id": request_id,
-        "correlation_id": request_id,  # 第 8 步接上其他模組後，改成整條流程共用的 ID
-        "evidence_versions": sorted({ref["version"] for ref in evidence_refs if ref.get("version")}),
-        "model_version": None,  # 第 7 步由 AI 產生草稿時填上模型版本
-        "index_version": None,  # 第 8 步接上 M4 後填上知識庫索引版本
-        "fallback_used": False,
+    event = audit.new_event(
+        case_id, action, actor, before, after, request_id,
+        work_order_id=work_order["work_order_id"] if work_order else None,
+        evidence_versions=sorted({ref["version"] for ref in evidence_refs if ref.get("version")}),
         **extra,
-        "previous_hash": previous[0] if previous else None,
-    }
-    event["event_hash"] = _hash(event)
-    conn.execute(
-        "INSERT INTO audit_logs (audit_event_id, case_id, module, action, actor_id, role, before, after, "
-        "request_id, correlation_id, data, previous_hash, event_hash) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-        (event["audit_event_id"], case_id, MODULE, action, actor.actor_id, actor.role, Jsonb(before), Jsonb(after),
-         request_id, event["correlation_id"], Jsonb(event), event["previous_hash"], event["event_hash"]))
-    return event
+    )
+    return audit.append(conn, MODULE, event)
 
 
 def verify_audit_chain(events: list[dict[str, Any]]) -> bool:
     """檢查一串稽核紀錄有沒有被偷改：每一筆的指紋要對，而且要接得上前一筆。"""
-    previous_hash = None
-    for event in events:
-        if event.get("previous_hash") != previous_hash or event.get("event_hash") != _hash(event):
-            return False
-        previous_hash = event["event_hash"]
-    return True
+    return audit.verify_chain(events)
 
 
 # ---------- 工單 ----------

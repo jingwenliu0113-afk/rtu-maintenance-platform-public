@@ -9,6 +9,7 @@ from app.common import db  # 會順便讀 .env 的設定，所以要在 install_
 from app.common import llm
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
+from app.common.cases import router as case_router
 from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
@@ -54,8 +55,9 @@ def health() -> SuccessEnvelope:
     )
 
 
-# 共用的 API：Demo 登入
+# 共用的 API：Demo 登入、整合案件視圖
 app.include_router(demo_login_router)
+app.include_router(case_router)
 
 # 各模組的 API（router.py）掛在這裡。每多一個人完成，就多一行。
 app.include_router(fault_analysis_router)

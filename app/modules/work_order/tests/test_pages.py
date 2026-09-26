@@ -427,6 +427,19 @@ def test_audit_timeline_can_be_filtered():
     assert "技師 A" in rejection and "被擋下" in rejection and "FORBIDDEN" in rejection
 
 
+def test_timeline_shows_blocked_reads_from_the_case_page():
+    """有人在共用案件頁看不該看的案件被擋下：同一條稽核紀錄，主管頁的時間線也看得到。"""
+    from app.main import app  # 共用案件頁掛在主程式上
+
+    case_id, work_order_id, _ = work_order_in("ASSIGNED")
+    reporter = TestClient(app)
+    reporter.post("/api/v1/demo/session", json={"account_id": "reporter_a"})
+    assert reporter.get(f"/api/v1/cases/{case_id}").status_code == 404
+
+    timeline = section(detail(work_order_id).text, "audit-timeline")
+    assert "被擋下：想「查看案件」" in timeline and "報修者 A" in timeline
+
+
 def test_unknown_work_order_on_the_supervisor_page():
     """找不到的工單（或 ID 格式不對）：回 404，說找不到。"""
     for work_order_id in (str(uuid4()), "not-a-uuid"):

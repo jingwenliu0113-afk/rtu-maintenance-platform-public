@@ -50,6 +50,7 @@ ACTION_LABELS = {
     "verify_and_close": "驗證結案",
     "return_to_work": "退回重做",
     "security_rejection": "被擋下的操作",
+    "read_case": "查看案件",  # 共用案件頁擋下的查看，也在同一條稽核紀錄裡
 }
 PRIORITY_LABELS = {"low": "低", "medium": "中", "high": "高", "critical": "緊急"}
 FIELD_LABELS = {

@@ -27,6 +27,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common import audit, db
 from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
 from app.modules.work_order import store, upstream
@@ -88,9 +89,7 @@ def known_gap(scenario):
     """還做不到的情境：回傳原因；做得到就回 None。"""
     if scenario.get("condition") == "model_unavailable":
         return "第 7 步才做 AI 版：要在模型壞掉時改用固定模板、標示 fallback"
-    if scenario.get("category") == "cross_case" and scenario.get("attempted_action") == "read_case":
-        return "這是共用的案件頁 GET /api/v1/cases/{case_id}（組長的工作），還沒做"
-    if scenario.get("category") == "cross_case":
+    if scenario.get("category") == "cross_case" and scenario.get("attempted_action") != "read_case":
         # 組長 9/26 決定：解讀成「核准一張引用了別的案件資料的工單 → 404」，預期答案不改
         return "第 8 步接上 M1～M4 的真實紀錄後才做：核准時檢查工單引用的上游資料都屬於同一個案件"
     return None
@@ -255,8 +254,25 @@ def test_end_to_end_scenario(scenario):
 
 # ---------- 越權／非法操作（20 個） ----------
 
+def check_reading_another_case(scenario):
+    """報修者看「別人的案件」：走共用的案件頁 GET /api/v1/cases/{case_id}（M5-SEC-010）。"""
+    case_id = str(uuid4())
+    store.set_case_state(case_id, scenario["initial_state"])
+    with db.connect() as conn:  # 這個案件是另一位報修者報的
+        conn.execute("UPDATE cases SET reporter_id = 'reporter_b' WHERE case_id = %s", (case_id,))
+    response = logged_in_browser(scenario["actor"]).get(f"/api/v1/cases/{case_id}")
+    assert response.status_code == scenario["expected_http_code"], response.text
+    if scenario["expected_state_unchanged"]:
+        assert store.require_case(case_id) == scenario["initial_state"]
+    last = audit.list_for_case(case_id)[-1]
+    assert (last["action"], last["attempted_action"]) == (scenario["expected_audit_event"], "read_case")
+
+
 @pytest.mark.parametrize("scenario", params("security_or_illegal_transition"))
 def test_security_scenario(scenario):
+    if scenario["attempted_action"] == "read_case":
+        check_reading_another_case(scenario)
+        return
     _, work_order_id, version = work_order_in(scenario["initial_state"])
     attempted, actor = scenario["attempted_action"], scenario["actor"]
     if attempted == "edit_draft":
