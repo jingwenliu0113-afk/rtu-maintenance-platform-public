@@ -39,6 +39,13 @@ def register(record_type: str, record_id: str, case_id: str, data: dict[str, Any
         }
 
 
+def case_of(record_type: str, record_id: str) -> str | None:
+    """這筆上游紀錄屬於哪個案件；認不得就回 None（現在只認得登記過的紀錄，第 8 步改成讀真的資料）。"""
+    with _lock:
+        record = _records.get((record_type, record_id))
+        return record["case_id"] if record else None
+
+
 def get(record_type: str, record_id: str, case_id: str) -> dict[str, Any]:
     """讀一筆上游紀錄。找不到、或屬於別的案件，都回 404。"""
     with _lock:
