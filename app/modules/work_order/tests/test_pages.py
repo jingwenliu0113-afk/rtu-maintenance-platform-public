@@ -23,13 +23,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common import llm
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
-from app.modules.work_order import demo, store, upstream
+from app.modules.work_order import agent, demo, store, upstream
 from app.modules.work_order.pages import pages
 from app.modules.work_order.router import router
 from app.modules.work_order.state_machine import RULES
+from app.modules.work_order.tests.conftest import agree
 
 # 只掛 M5（API＋頁面）和 Demo 登入的小 app
 m5_app = FastAPI()
@@ -419,12 +421,74 @@ def test_audit_timeline_can_be_filtered():
     assert actions() == ["decision_suggestion", "create_draft", "approve", "security_rejection"]
     assert {actor for _, actor in timeline_rows(detail(work_order_id, actor="supervisor_a").text)} == {"supervisor_a"}
     assert actions(action="security_rejection") == ["security_rejection"]
-    assert actions(model="rule-baseline-v1") == ["decision_suggestion"]
+    # 建議和用它建立的草稿，都記下是哪個模型（這裡是規則版）產生的
+    assert actions(model="rule-baseline-v1") == ["decision_suggestion", "create_draft"]
     assert actions(model="fallback") == []  # 規則版沒有用到備援
     assert "沒有符合條件的紀錄" in detail(work_order_id, model="fallback").text
 
     rejection = section(detail(work_order_id, action="security_rejection").text, "audit-timeline")
     assert "技師 A" in rejection and "被擋下" in rejection and "FORBIDDEN" in rejection
+
+
+def draft_from_suggestion(**changes):
+    """主管用決策建議（預設是 AI 版）照原樣建立草稿；changes：建立時改掉的欄位。回傳 work_order_id。"""
+    case_id = new_case()
+    request = {"evidence_ids": []}
+    for record_type, field, version, data in [
+        ("intake", "intake_id", "intake-v1", {"site_code": "TPE-01", "asset_id": "RTU-03", "asset_description": None,
+                                              "symptom_summary": "出風口的風是熱的", "impact_level": "medium",
+                                              "safety_concern": False}),
+        ("fault_analysis", "fault_analysis_id", "rtu-fault-v1.0.0",
+         {"label": "oa_damper_stuck", "confidence": 0.87, "low_confidence": False}),
+        ("knowledge_answer", "knowledge_answer_id", "rtu-kb-v1.0.0",
+         {"answer": "依核准文件檢查風門命令與回授。", "answer_status": "grounded", "refusal_reason": None}),
+    ]:
+        record_id = str(uuid4())
+        upstream.register(record_type, record_id, case_id, data, version)
+        request[field] = record_id
+    supervisor = as_user("supervisor_a")
+    suggestion = supervisor.post(f"/api/v1/cases/{case_id}/decision-suggestions", json=request)
+    assert suggestion.status_code == 200, suggestion.text
+    data = suggestion.json()["data"]
+    draft = supervisor.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(), json={
+        "decision_suggestion_id": data["decision_suggestion_id"], "title": data["suggested_title"],
+        "priority": data["suggested_priority"], "description": data["description"],
+        "recommended_actions": data["suggested_actions"], "safety_notes": data["safety_notes"], **changes})
+    assert draft.status_code == 201, draft.text
+    return draft.json()["data"]["work_order_id"]
+
+
+def test_supervisor_sees_where_the_draft_came_from(fake_model):
+    """草稿是 AI 產生的、AI 不能用時改用的固定模板、還是主管自己填的：主管頁都看得到；備援可以篩出來。"""
+    fake_model(agree)
+    ai_draft = draft_from_suggestion()
+    summary = section(detail(ai_draft).text, "work-order-summary")
+    assert "AI 建議（gemma4:12b-it-q4_K_M）" in summary and "建立時改了" not in summary
+    assert "AI 版沒有校準過的信心分數" in summary and "規則版" not in summary
+
+    fake_model(llm.LLMUnavailable("模型服務沒有回應", code="LLM_UNAVAILABLE"))
+    fallback_draft = draft_from_suggestion()
+    html = detail(fallback_draft).text
+    assert "固定模板" in section(html, "work-order-summary")
+    assert "規則版沒有信心分數" in section(html, "work-order-summary")
+    assert agent.WARNING_MESSAGES["llm_unavailable"] in section(html, "warnings")
+    assert [action for action, _ in timeline_rows(detail(fallback_draft, model="fallback").text)] == [
+        "decision_suggestion", "create_draft"]
+
+    _, manual_draft, _ = work_order_in("PENDING_SUPERVISOR_APPROVAL")
+    summary = section(detail(manual_draft).text, "work-order-summary")
+    assert "主管自己填寫" in summary and "主管自己填寫的草稿沒有信心分數" in summary
+
+
+def test_supervisor_sees_model_warnings_and_what_was_changed(fake_model):
+    """模型自己寫的警告：另外一區顯示（僅供參考），不混進系統的警告；建立時改掉建議的內容：草稿來源寫出改了什麼。"""
+    fake_model(lambda agent_input: {**agree(agent_input), "warnings": ["模型自己的提醒"]})
+    html = detail(draft_from_suggestion()).text
+    assert "模型自己的提醒" in section(html, "model-warnings")
+    assert 'id="warnings"' not in html or "模型自己的提醒" not in section(html, "warnings")
+
+    changed = detail(draft_from_suggestion(title="主管改過的標題", recommended_actions=["主管改過的處置"])).text
+    assert "建立時改了：標題、建議處置" in section(changed, "work-order-summary")
 
 
 def test_timeline_shows_blocked_reads_from_the_case_page():
@@ -547,3 +611,13 @@ def test_demo_data_creates_drafts_waiting_for_approval():
         assert work_order["created_by"] == "system_agent"
         assert work_order["evidence_refs"]
     assert [bool(work_order["warnings"]) for work_order in samples] == [False, True]
+
+
+def test_demo_ai_drafts_match_drafts_made_through_the_api(fake_model):
+    """AI 版的展示資料跟透過 API 建立的一樣：模型自己寫的提醒帶進草稿、草稿來源寫明沒有改過建議。"""
+    fake_model(lambda agent_input: {**agree(agent_input), "warnings": ["模型自己的提醒"]})
+    work_order = demo.create_sample("needs_review", method="llm")
+    assert work_order["origin"] == {"method": "llm", "model_version": llm.MODEL_VERSION, "fallback_used": False,
+                                    "changed_fields": []}
+    assert work_order["model_warnings"] == ["模型自己的提醒"]
+    assert "模型自己的提醒" in section(detail(work_order["work_order_id"]).text, "model-warnings")

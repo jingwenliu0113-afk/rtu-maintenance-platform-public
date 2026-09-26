@@ -82,10 +82,38 @@ FINAL_CHECK = "現場確認設備恢復正常"
 FALLBACK_ONLY = "fallback"
 NO_MODEL = "none"
 
+def origin_label(origin: dict[str, Any] | None) -> str:
+    """草稿是怎麼來的（docs/05 第 10 節：用了備援要標示出來）；建立時改掉建議的內容，也寫出改了什麼。"""
+    if not origin:
+        return "主管自己填寫"
+    if origin.get("fallback_used"):
+        label = "固定模板（AI 無法使用或輸出不合格，已改用備援）"
+    elif origin.get("method") == "llm":
+        label = f"AI 建議（{(origin.get('model_version') or '').split('@')[0]}）"
+    else:
+        label = "規則版"
+    changed = origin.get("changed_fields") or []
+    return label + ("；建立時改了：" + "、".join(FIELD_LABELS[name] for name in changed) if changed else "")
+
+
+def confidence_label(work_order: dict[str, Any]) -> str:
+    """信心分數：規則版和 AI 版都沒有校準過的分數，不虛構（docs/05 第 5.2 節）。說明要跟草稿來源一致。"""
+    if work_order.get("confidence") is not None:
+        return f"{work_order['confidence']:.2f}"
+    origin = work_order.get("origin")
+    if not origin:
+        return "主管自己填寫的草稿沒有信心分數"
+    if origin.get("method") == "llm" and not origin.get("fallback_used"):
+        return "AI 版沒有校準過的信心分數（不虛構）"
+    return "規則版沒有信心分數（不虛構）"
+
+
 templates.env.filters.update(
     action_label=lambda action: ACTION_LABELS.get(action, action or ""),
     priority_label=lambda priority: PRIORITY_LABELS.get(priority, priority or ""),
     record_label=lambda record_type: RECORD_LABELS.get(record_type, record_type or ""),
+    origin_label=origin_label,
+    confidence_label=confidence_label,
 )
 templates.env.globals.update(
     priority_labels=PRIORITY_LABELS,

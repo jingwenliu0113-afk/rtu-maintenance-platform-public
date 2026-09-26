@@ -83,7 +83,8 @@ WARNING_MESSAGES = {
 MISSING = "（缺，待補）"
 
 
-def _at_least(priority: str, floor: str) -> str:
+def at_least(priority: str, floor: str) -> str:
+    """優先級至少要到 floor（例如 at_least("low", "high") → "high"）。AI 版也用它把規則版當安全下限。"""
     return max(priority, floor, key=PRIORITY_ORDER.index)
 
 
@@ -117,9 +118,9 @@ def suggest(intake: dict[str, Any] | None, fault_analysis: dict[str, Any] | None
 
     if fault_analysis.get("low_confidence"):
         warning_codes.append("low_confidence")
-        priority = _at_least(priority, "medium")
+        priority = at_least(priority, "medium")
     if intake.get("impact_level") == "high":
-        priority = _at_least(priority, "high")
+        priority = at_least(priority, "high")
     if intake.get("safety_concern") is True:
         warning_codes.insert(0, "safety_concern")
         priority = "critical"

@@ -302,6 +302,7 @@ def save_suggestion(case_id: str, suggestion: dict[str, Any], evidence_refs: lis
         snapshot = _snapshot(state, work_order)
         _record(conn, case_id, work_order, "decision_suggestion", actor, snapshot, snapshot, request_id,
                 evidence_refs=evidence_refs, model_version=model_version,
+                fallback_used=bool(suggestion.get("fallback_used")), prompt_version=suggestion.get("prompt_version"),
                 decision_suggestion_id=record["decision_suggestion_id"])
         return record
 
@@ -324,11 +325,13 @@ def get_suggestion(case_id: str, decision_suggestion_id: str) -> dict[str, Any]:
 # ---------- 會改資料的操作 ----------
 
 def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: list[dict[str, Any]],
-                           actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
+                           actor: Actor, request_id: str, idempotency_key: str,
+                           origin: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     建立工單草稿，案件狀態變成「等待主管核准」：第一次回 201。
     案件已經有工單時（主管退回補件、案件補完資料回來），更新同一張、版本加一，回 200；
     最早的內容、之前每一版和證據引用都保留，只追加不刪除。
+    origin：草稿是怎麼來的（method、model_version、fallback_used）；主管自己填的是 None。會寫進工單和稽核紀錄。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
         state = _case_state(conn, case_id, lock=True)
@@ -359,15 +362,19 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
             work_order["evidence_refs"] += [copy.deepcopy(ref) for ref in evidence_refs
                                             if (ref["type"], ref["id"]) not in known]
             work_order["version"] += 1
+        work_order["origin"] = copy.deepcopy(origin)
 
         _save_work_order(conn, work_order, insert=created)
         _set_state(conn, case_id, state, next_state, "create_draft", actor, request_id)
+        from_suggestion = {"model_version": origin["model_version"],
+                           "fallback_used": origin["fallback_used"]} if origin else {}
         event = _record(conn, case_id, work_order, "create_draft", actor, before, _snapshot(next_state, work_order),
-                        request_id)
+                        request_id, **from_suggestion)
         return (201 if created else 200), _view(work_order, next_state), event
 
     case_id = _uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件")
-    request = {"operation": "create_draft", "case_id": case_id, "draft": draft, "evidence_refs": evidence_refs}
+    request = {"operation": "create_draft", "case_id": case_id, "draft": draft, "evidence_refs": evidence_refs,
+               "origin": origin}
     return _mutate(actor, idempotency_key, request, operation)
 
 

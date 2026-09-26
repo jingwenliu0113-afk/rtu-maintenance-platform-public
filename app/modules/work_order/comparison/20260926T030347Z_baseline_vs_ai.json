@@ -1,0 +1,1050 @@
+{
+  "created_at": "2026-09-26T03:03:47.865945+00:00",
+  "environment": {
+    "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+    "prompt_version": "m5-agent-prompt-v1",
+    "python": "3.13.9",
+    "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+    "mac_model": "Mac16,8",
+    "chip": "Apple M4 Pro",
+    "memory_bytes": "51539607552",
+    "ollama_version": "0.34.2"
+  },
+  "definitions": {
+    "fields_to_complete": "需要人工補的欄位數：上游缺、要主管補的欄位（fields_to_complete），加上「建議處置是空的」算 1 個。",
+    "draft_ms": "草稿完成時間：從呼叫 agent.suggest 到拿到建議（毫秒）。AI 版包含呼叫模型和修復重試；不含網頁、資料庫。p95 用 nearest-rank。",
+    "fields_needing_edit_ratio": "需要人工修改的欄位比例（替代指標）：5 個可編輯欄位裡，依規則一定要主管修改的（說明裡有「（缺，待補）」、建議處置是空的）占多少。不是主管真的修改紀錄；真的比例在第 8 步用主管實際的修改（draft_history）計算。",
+    "fallback_rate": "失敗率：AI 版最後改用固定模板（fallback）的比例。",
+    "first_try_ok_rate": "AI 版第一次就合格（不用修復重試）的比例。"
+  },
+  "limitations": [
+    "案件只有情境檔 development 的端到端情境；同一種 condition 的輸入完全一樣，不是獨立樣本。",
+    "上游結果是依 condition 產生的合成資料，不是 M1～M4 真的輸出；第 8 步接上真的資料後要重跑。",
+    "「需要人工修改」是依規則判斷的替代指標，不代表主管實際會改多少。",
+    "只代表這台 Mac、目前的模型和提示詞版本；不能換算成企業的省時或成本（docs/05 第 9 節）。"
+  ],
+  "summary": {
+    "sample_size": 19,
+    "distinct_conditions": 7,
+    "methods": {
+      "rule_baseline": {
+        "fields_to_complete_total": 3,
+        "fields_to_complete_mean": 0.16,
+        "draft_ms_p50": 0.0,
+        "draft_ms_p95": 0.0,
+        "draft_ms_max": 0.0,
+        "fields_needing_edit_ratio": 0.032,
+        "fallback_rate": 0.0
+      },
+      "llm": {
+        "fields_to_complete_total": 6,
+        "fields_to_complete_mean": 0.32,
+        "draft_ms_p50": 23003.5,
+        "draft_ms_p95": 24082.3,
+        "draft_ms_max": 24082.3,
+        "fields_needing_edit_ratio": 0.063,
+        "fallback_rate": 0.0,
+        "first_try_ok_rate": 1.0,
+        "repaired_then_ok": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "scenario_id": "M5-E2E-005",
+      "condition": "low_confidence",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 24049.7,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"0f0bcc84-1f1a-45d5-9c08-c7762e91b878\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"903aec07-4d91-4b77-b75f-c41faeaeaa3d\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"e170ef75-954d-4c5a-8550-786d302a08f0\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": [\n    \"故障分析信心不足，需主管人工覆核。\"\n  ]\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 24049
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-006",
+      "condition": "missing_data",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 24082.3,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "出風口的風不冷",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口的風不冷\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"98c70899-0c39-4353-aa94-a415cfba6e11\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"2549e32b-2030-4731-ad5c-436af3264988\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"35957f5c-85c5-4275-bc18-8eef59c35656\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 24082
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-007",
+      "condition": "rag_insufficient_evidence",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23875.2,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "warning_codes": [
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"0bef7bfd-9a37-46c8-b4b5-52edb4a485c2\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"01b7bedc-4263-4408-9a8e-0f01ecf99b42\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"33c8e298-a99b-4bd6-9076-8f2f2d960439\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": [\n    \"知識庫證據不足，需主管人工覆核\"\n  ]\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23875
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-009",
+      "condition": "normal",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23425.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"e9e1d6cf-b31a-41ac-9aa0-f0b8159bb948\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"ab6c618f-d9c7-4dfd-8bf7-19d8f78e0db1\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"3145a163-6e02-463e-828b-32966c192fbb\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23424
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-010",
+      "condition": "oa_damper_stuck",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23003.5,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"47d169a0-7c63-4eb4-84a2-5521e9f9a68b\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"1ee82126-11f8-4ded-8fbb-915505747e4c\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"2f33fd1f-d8e1-49cd-a1c4-54f890dbdcbd\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23003
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-011",
+      "condition": "incorrect_economizer_setpoint",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU economizer 設定",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "核對 economizer 的切換設定點與排程",
+            "確認外氣溫度感測值合理",
+            "修正設定後，觀察一個完整運轉週期"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22867.8,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"3efdeced-471b-4221-87ca-1e7d308db61b\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"0f0a8c41-c497-4df1-b024-ff8767e01f01\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"cc26929b-d3ad-4690-b25d-53df7b514bd8\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22867
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-012",
+      "condition": "supply_air_temperature_sensor_bias",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22834.9,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風溫異常檢測",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風溫異常檢測\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"aab356e2-74ff-4657-8b6f-3db17f66e3d5\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"87434d3a-603d-4ece-b9c6-b4109b7f03a8\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"34767944-d8fa-4699-8bf3-de598dc6f981\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22834
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-013",
+      "condition": "low_confidence",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23439.9,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"ee9781e0-c942-4f67-be4d-baa85090a6c1\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"93327456-80f8-4891-8e63-6cf946aaa35f\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"043a6024-4341-46fc-892c-13d9859cf355\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": [\n    \"故障分析信心不足，需主管人工覆核。\"\n  ]\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23439
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-015",
+      "condition": "rag_insufficient_evidence",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22207.2,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "warning_codes": [
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"8225db9e-1b44-4b1a-9658-81979144485d\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"ee452458-5ffe-4fd1-bc2a-a64e709215ca\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"67b772ba-941c-4dfd-839e-6760da4feab0\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": [\n    \"知識庫證據不足，需主管人工覆核\"\n  ]\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22207
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-017",
+      "condition": "normal",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 21981.5,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"249c1aeb-3dc1-4721-a769-34ff144ee075\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"a84eee40-3135-4e01-8a46-afc2e1aa31bb\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"632d7c42-8330-42c3-9378-ae5356ea47a8\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 21981
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-018",
+      "condition": "oa_damper_stuck",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22063.9,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"9bfa6013-5482-4051-9054-24b84d2697c2\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"9f485e96-b076-42ca-af86-b1a8da2095d5\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"dd360aea-6e9c-4138-940b-cc44cdcfb94a\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22063
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-019",
+      "condition": "incorrect_economizer_setpoint",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU economizer 設定",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "核對 economizer 的切換設定點與排程",
+            "確認外氣溫度感測值合理",
+            "修正設定後，觀察一個完整運轉週期"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23208.5,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"498f7f38-2eec-4df9-9005-218b09d8b593\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"bc092600-84db-4043-8640-705e705ae3a7\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"b78d44f5-530e-4f41-8ab7-cf7871772510\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23208
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-020",
+      "condition": "supply_air_temperature_sensor_bias",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23250.1,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風溫異常（供應空氣溫度感測器偏差）",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風溫異常（供應空氣溫度感測器偏差）\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"bb09962f-0515-47b5-b436-24dbb051d4ba\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"32bd8119-16c0-49d4-9cd7-03bf6a987221\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"e00f916b-82b5-42a2-be2f-cca48ceaa78e\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23249
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-022",
+      "condition": "missing_data",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22646.9,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "出風口的風不冷",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口的風不冷\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"db3cbd56-8bed-47ac-b182-f2305d68370c\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"da925cec-9bd6-4888-b64e-96283d7436bd\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"2fa86c30-fa49-4869-ba69-f03ca748a50c\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22646
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-025",
+      "condition": "oa_damper_stuck",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23077.1,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"f830008d-9266-4630-9697-0cebfc37adbd\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"b7b97f1e-fb31-4c15-b007-d28081543534\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"51e325d1-5a0b-4413-89c0-1a7c39f3ee22\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23077
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-026",
+      "condition": "incorrect_economizer_setpoint",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU economizer 設定",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "核對 economizer 的切換設定點與排程",
+            "確認外氣溫度感測值合理",
+            "修正設定後，觀察一個完整運轉週期"
+          ],
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22215.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"bceae497-1bd2-4256-954a-cfe7f826b51f\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"bf0abf0b-536e-49d9-a8d5-1327aa22984a\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"fa734ecf-b9a5-417a-a5e5-3039b8d9d481\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22214
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-028",
+      "condition": "low_confidence",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22749.7,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"0aad3b74-3fc5-420f-a362-132a8f38ee0c\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"1c4cbf48-fcd3-42b9-a873-56bf55a69d6f\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"2be5abb5-c162-4bbd-b765-ebffce2867e1\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": [\n    \"低信心度分析，需主管人工覆核。\"\n  ]\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22749
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-029",
+      "condition": "missing_data",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 23066.2,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "依核准文件檢查。"
+          ],
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [\n    \"依核准文件檢查。\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險。\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"a7e9184a-c589-4eb3-ab1a-46dd7a447892\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"f93b7080-2b0b-4823-8988-41d2d13b5b98\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"f8920799-1e4a-46be-9c2a-fb62f601471a\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": []\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 23066
+            }
+          ]
+        }
+      }
+    },
+    {
+      "scenario_id": "M5-E2E-030",
+      "condition": "rag_insufficient_evidence",
+      "results": {
+        "rule_baseline": {
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 0.0,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "warning_codes": [
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "agent_trace": []
+        },
+        "llm": {
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 22453.2,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "出風口風量不冷故障處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "warning_codes": [
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"出風口風量不冷故障處理\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"evidence_refs\": [\n    {\n      \"type\": \"record\",\n      \"record_type\": \"intake\",\n      \"id\": \"049c654e-6d07-4821-9a12-7da94c5ba8bc\",\n      \"version\": \"intake-v1\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"fault_analysis\",\n      \"id\": \"f2ea8dd8-ed3f-4f16-95ad-c2506588d026\",\n      \"version\": \"rtu-fault-v1.0.0\"\n    },\n    {\n      \"type\": \"record\",\n      \"record_type\": \"knowledge_answer\",\n      \"id\": \"0f30fe00-6897-4441-b5ee-c735ce1a68a2\",\n      \"version\": \"rtu-kb-v1.0.0\"\n    }\n  ],\n  \"warnings\": [\n    \"知識庫證據不足，需主管人工覆核\"\n  ]\n}",
+              "repaired": false,
+              "problems": [],
+              "processing_ms": 22453
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

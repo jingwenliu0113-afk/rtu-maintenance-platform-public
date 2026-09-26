@@ -47,8 +47,9 @@
         <dt class="col-sm-3">案件編號</dt><dd class="col-sm-9"><code>{{ wo.case_id }}</code></dd>
         <dt class="col-sm-3">工單編號</dt><dd class="col-sm-9"><code>{{ wo.work_order_id }}</code>（第 {{ wo.version }} 版）</dd>
         <dt class="col-sm-3">草稿產生者</dt><dd class="col-sm-9">{{ wo.created_by|account_name }}</dd>
+        <dt class="col-sm-3">草稿來源</dt><dd class="col-sm-9">{{ wo.get("origin")|origin_label }}</dd>
         <dt class="col-sm-3">指派技師</dt><dd class="col-sm-9">{{ wo.assignee_id|account_name if wo.assignee_id else "（還沒指派）" }}</dd>
-        <dt class="col-sm-3">信心分數</dt><dd class="col-sm-9">{{ "%.2f"|format(wo.get("confidence")) if wo.get("confidence") is not none else "規則版沒有信心分數（不虛構）" }}</dd>
+        <dt class="col-sm-3">信心分數</dt><dd class="col-sm-9">{{ wo|confidence_label }}</dd>
       </dl>
       <h3 class="h6">說明</h3>
       <div class="pre-wrap mb-3">{{ wo.description or "（沒有）" }}</div>
@@ -66,6 +67,14 @@
 
     {% if wo.warnings %}
     <section id="warnings" class="mb-4">{{ parts.warning_box(wo.warnings) }}</section>
+    {% endif %}
+
+    {% if wo.get("model_warnings") %}
+    <section id="model-warnings" class="mb-4">
+      <h3 class="h6">AI 自己寫的提醒（僅供參考）</h3>
+      <p class="small text-body-secondary mb-1">系統檢查出來的警告在上面；這裡是模型自己寫的文字，不一定正確。</p>
+      {{ parts.item_list(wo.model_warnings) }}
+    </section>
     {% endif %}
 
     <section id="evidence-versions" class="mb-4">
