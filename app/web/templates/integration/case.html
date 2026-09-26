@@ -2,6 +2,7 @@
 {% set case = view.case %}
 {% set wo = view.work_order %}
 {% set PRIORITY = {"low": "低", "medium": "中", "high": "高", "critical": "緊急"} %}
+{% set ANSWER_STATUS = {"grounded": "有依據", "insufficient_evidence": "證據不足", "conflicting_sources": "文件互相衝突", "blocked_input": "擋下的輸入"} %}
 {% block title %}整合頁 {{ case.case_id[:8] }}｜RTU 維運平台{% endblock %}
 {% block content %}
 <p class="mb-2"><a href="/demo/cases">← 回到案件清單</a></p>
@@ -13,6 +14,7 @@
   </div>
   <dl class="row small mb-0">
     <dt class="col-sm-3">案件編號</dt><dd class="col-sm-9"><code>{{ case.case_id }}</code></dd>
+    <dt class="col-sm-3">案件代碼（LINE 用）</dt><dd class="col-sm-9">{% if case.case_code %}<code>{{ case.case_code }}</code>{% else %}（沒有）{% endif %}</dd>
     <dt class="col-sm-3">地點</dt><dd class="col-sm-9">{{ case.site_code or "（缺）" }}</dd>
     <dt class="col-sm-3">報修者</dt><dd class="col-sm-9">{{ case.reporter_id|account_name if case.reporter_id else "（缺）" }}</dd>
     <dt class="col-sm-3">建立時間</dt><dd class="col-sm-9">{{ case.created_at|taipei_time }}</dd>
@@ -60,8 +62,9 @@
   <div class="col-lg-6">
     <section id="module-m4" class="border rounded p-3 h-100">
       <h3 class="h6">M4 查手冊</h3>
-      {% if view.citations %}
+      {% if view.knowledge_answers or view.citations %}
       <ul class="small mb-0">
+        {% for item in view.knowledge_answers %}<li>回答 <code>{{ item.knowledge_answer_id[:8] }}</code>：{{ ANSWER_STATUS.get(item.answer_status, item.answer_status) }}{% if item.refusal_reason %}（{{ item.refusal_reason }}）{% endif %}（索引 {{ item.index_version or "（缺）" }}，模型 {{ item.model_version }}）</li>{% endfor %}
         {% for item in view.citations %}<li>引用 {{ item.document_id }}{% if item.page %} 第 {{ item.page }} 頁{% endif %}{% if item.section %}「{{ item.section }}」{% endif %}（答案 <code>{{ item.knowledge_answer_id[:8] }}</code>）</li>{% endfor %}
       </ul>
       {% else %}<p class="small text-body-secondary mb-0">還沒有資料</p>{% endif %}

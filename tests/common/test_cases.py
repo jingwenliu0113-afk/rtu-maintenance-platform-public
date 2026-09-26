@@ -45,7 +45,7 @@ def new_case(state="INTAKE_DRAFT", reporter_id="reporter_b"):
     """建立一個案件，模擬 M1 用報修者的身分建立的。"""
     case_id = str(uuid4())
     with db.connect() as conn:
-        conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code) VALUES (%s, %s, %s, 'TPE-01')",
+        conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code) VALUES (%s, %s, %s, 'TY-PLANT-01')",
                      (case_id, state, reporter_id))
     return case_id
 
@@ -105,6 +105,7 @@ def test_view_lists_records_from_each_module():
     case_id, other_case = new_case(), new_case()
     ids = {name: str(uuid4()) for name in ("intake", "evidence", "ocr", "fault", "answer", "citation")}
     with db.connect() as conn:
+        conn.execute("UPDATE cases SET case_code = 'K7Q2M9' WHERE case_id = %s", (case_id,))
         conn.execute("INSERT INTO case_inputs (case_input_id, case_id, version, data) VALUES (%s, %s, 2, '{}')",
                      (ids["intake"], case_id))
         conn.execute("INSERT INTO evidence (evidence_id, case_id, file_path, sha256, content_type, created_by) "
@@ -117,18 +118,25 @@ def test_view_lists_records_from_each_module():
                      (ids["fault"], case_id))
         conn.execute("INSERT INTO knowledge_documents (document_id, title, document_version, sha256) "
                      "VALUES ('RT-SVD03N-EN', 'ReliaTel 手冊', 'rev-2024', 'def456')")
+        conn.execute("INSERT INTO knowledge_answers (knowledge_answer_id, case_id, query, answer_status, refusal_reason, "
+                     "model_version, index_version) VALUES (%s, %s, '外氣風門卡住，先檢查什麼？', 'conflicting_sources', "
+                     "'兩份手冊寫的不一樣', 'gemma4:12b-it-q4_K_M', 'rtu-kb-v1.0.0')", (ids["answer"], case_id))
         conn.execute("INSERT INTO citations (citation_id, case_id, knowledge_answer_id, document_id, page, section) "
                      "VALUES (%s, %s, %s, 'RT-SVD03N-EN', 12, '外氣風門')", (ids["citation"], case_id, ids["answer"]))
         conn.execute("INSERT INTO fault_analyses (fault_analysis_id, case_id, model_version) "
                      "VALUES (%s, %s, 'rtu-fault-v1.0.0')", (str(uuid4()), other_case))
 
     data = view(case_id, "supervisor_a").json()["data"]
+    assert data["case"]["case_code"] == "K7Q2M9"
     assert [(item["case_input_id"], item["version"]) for item in data["intake"]] == [(ids["intake"], 2)]
     assert [(item["evidence_id"], item["sha256"]) for item in data["evidence"]] == [(ids["evidence"], "abc123")]
     assert "file_path" not in data["evidence"][0]
     assert [(item["ocr_result_id"], item["review_status"]) for item in data["ocr_results"]] == [(ids["ocr"], "unreviewed")]
     assert [(item["fault_analysis_id"], item["label"], item["confidence"]) for item in data["fault_analyses"]] == [
         (ids["fault"], "oa_damper_stuck", 0.87)]
+    assert [(item["knowledge_answer_id"], item["answer_status"], item["refusal_reason"], item["index_version"])
+            for item in data["knowledge_answers"]] == [
+        (ids["answer"], "conflicting_sources", "兩份手冊寫的不一樣", "rtu-kb-v1.0.0")]
     assert [(item["knowledge_answer_id"], item["document_id"], item["page"]) for item in data["citations"]] == [
         (ids["answer"], "RT-SVD03N-EN", 12)]
     assert data["work_order"] is None

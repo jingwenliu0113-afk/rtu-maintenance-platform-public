@@ -59,7 +59,7 @@ def your_page(request: Request):
 `/demo/cases`（最近的案件）、`/demo/cases/{case_id}`（一個案件），只給主管、稽核看（docs/06 第 9 節第 9 步）。一頁看完：
 
 - 案件摘要與總處理時間
-- M1～M5 各模組的輸出：資料來自共用案件頁 `app/common/cases.py`，你的紀錄存進共用資料表（`case_inputs`、`evidence`、`ocr_results`、`fault_analyses`、`citations`、`work_orders`）就會出現
+- M1～M5 各模組的輸出：資料來自共用案件頁 `app/common/cases.py`，你的紀錄存進共用資料表（`case_inputs`、`evidence`、`ocr_results`、`fault_analyses`、`knowledge_answers`、`citations`、`work_orders`）就會出現
 - 人工決策：誰、什麼時候、做了什麼、寫了什麼備註
 - 每個狀態停了多久
 - 完整時間線：五個模組寫進同一條稽核紀錄，並做防竄改檢查。**寫稽核紀錄一律用 `app/common/audit.py`**，模組代號照 `app/common/schemas.py` 的 `ModuleName`，時間線才會顯示你的模組名稱

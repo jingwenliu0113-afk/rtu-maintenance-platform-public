@@ -85,6 +85,9 @@ def _full_view(conn: psycopg.Connection, case: dict[str, Any]) -> dict[str, Any]
         "fault_analyses": _rows(conn, "SELECT fault_analysis_id, label, confidence, low_confidence, model_version, "
                                       "created_at FROM fault_analyses WHERE case_id = %s ORDER BY created_at",
                                 case_id),
+        "knowledge_answers": _rows(conn, "SELECT knowledge_answer_id, answer_status, refusal_reason, model_version, "
+                                         "index_version, created_at FROM knowledge_answers "
+                                         "WHERE case_id = %s ORDER BY created_at", case_id),
         "citations": _rows(conn, "SELECT citation_id, knowledge_answer_id, document_id, page, section, created_at "
                                  "FROM citations WHERE case_id = %s ORDER BY created_at", case_id),
         "work_order": work_order[0] if work_order else None,
@@ -121,7 +124,7 @@ def get_case_view(case_id: str, actor: Actor) -> dict[str, Any]:
         raise _not_found() from None
 
     with db.connect() as conn:
-        found = _rows(conn, "SELECT case_id, state, reporter_id, site_code, version, created_at, updated_at "
+        found = _rows(conn, "SELECT case_id, case_code, state, reporter_id, site_code, version, created_at, updated_at "
                             "FROM cases WHERE case_id = %s", case_id)
         if not found:
             raise _not_found()

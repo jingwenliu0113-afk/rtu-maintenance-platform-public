@@ -49,7 +49,7 @@ def new_case(state="PENDING_ANALYSIS"):
     """建立一個案件，模擬 M1 用報修者的身分建立的。"""
     case_id = str(uuid4())
     with db.connect() as conn:
-        conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code) VALUES (%s, %s, 'reporter_a', 'TPE-01')",
+        conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code) VALUES (%s, %s, 'reporter_a', 'TY-PLANT-01')",
                      (case_id, state))
     return case_id
 
@@ -173,19 +173,26 @@ def test_edit_reason_is_shown_with_the_decision():
 
 
 def test_each_module_output_is_shown():
-    """M1～M4 存進共用資料表的紀錄，顯示在各自那一區；還沒有資料的模組寫「還沒有資料」。"""
-    case_id = new_case()
+    """M1～M4 存進共用資料表的紀錄，顯示在各自那一區；還沒有資料的模組寫「還沒有資料」。摘要有 LINE 用的案件代碼。"""
+    case_id, answer_id = new_case(), str(uuid4())
     with db.connect() as conn:
+        conn.execute("UPDATE cases SET case_code = 'K7Q2M9' WHERE case_id = %s", (case_id,))
         conn.execute("INSERT INTO fault_analyses (fault_analysis_id, case_id, label, confidence, low_confidence, "
                      "model_version) VALUES (%s, %s, 'oa_damper_stuck', 0.87, false, 'rtu-fault-v1.0.0')",
                      (str(uuid4()), case_id))
         conn.execute("INSERT INTO knowledge_documents (document_id, title, document_version, sha256) "
                      "VALUES ('RT-SVD03N-EN', 'ReliaTel 手冊', 'rev-2024', 'def456')")
+        conn.execute("INSERT INTO knowledge_answers (knowledge_answer_id, case_id, query, answer_status, refusal_reason, "
+                     "model_version, index_version) VALUES (%s, %s, '外氣風門卡住，先檢查什麼？', 'conflicting_sources', "
+                     "'兩份手冊寫的不一樣', 'gemma4:12b-it-q4_K_M', 'rtu-kb-v1.0.0')", (answer_id, case_id))
         conn.execute("INSERT INTO citations (citation_id, case_id, knowledge_answer_id, document_id, page, section) "
-                     "VALUES (%s, %s, %s, 'RT-SVD03N-EN', 12, '外氣風門')", (str(uuid4()), case_id, str(uuid4())))
+                     "VALUES (%s, %s, %s, 'RT-SVD03N-EN', 12, '外氣風門')", (str(uuid4()), case_id, answer_id))
     html = page(case_id).text
+    assert "K7Q2M9" in section(html, "case-summary")
     assert "oa_damper_stuck" in section(html, "module-m3") and "0.87" in section(html, "module-m3")
-    assert "RT-SVD03N-EN" in section(html, "module-m4") and "外氣風門" in section(html, "module-m4")
+    m4 = section(html, "module-m4")
+    assert "RT-SVD03N-EN" in m4 and "外氣風門" in m4
+    assert "文件互相衝突" in m4 and "兩份手冊寫的不一樣" in m4 and "rtu-kb-v1.0.0" in m4
     for module in ("module-m1", "module-m2", "module-m5"):
         assert "還沒有資料" in section(html, module), module
 
