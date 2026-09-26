@@ -1,0 +1,20 @@
+/* 共用的一點點樣式；其他一律用 Bootstrap 的 class */
+
+/* 保留換行（例如多行的說明） */
+.pre-wrap {
+  white-space: pre-wrap;
+}
+
+/* 原始內容和修改後的內容 */
+.diff-before {
+  background-color: var(--bs-danger-bg-subtle);
+}
+
+.diff-after {
+  background-color: var(--bs-success-bg-subtle);
+}
+
+/* 技師頁在手機上看，太寬的畫面也不要拉得太開 */
+.narrow-page {
+  max-width: 44rem;
+}

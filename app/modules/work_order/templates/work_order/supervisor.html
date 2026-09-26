@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% import "work_order/_parts.html" as parts %}
+{% block title %}主管工單｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="row g-4">
+
+  {# ---------- 左邊：依狀態分成佇列 ---------- #}
+  <div class="col-lg-4 col-xl-3">
+    <h1 class="h4 mb-3">主管工單</h1>
+    {% for queue in queues %}
+    <section class="mb-3" data-queue="{{ queue.key }}">
+      <h2 class="h6">{{ queue.label }} <span class="badge text-bg-secondary">{{ queue.orders|length }}</span></h2>
+      {% if queue.orders %}
+      <div class="list-group">
+        {% for order in queue.orders %}
+        {% set active = selected and selected.work_order_id == order.work_order_id %}
+        <a class="list-group-item list-group-item-action{% if active %} active{% endif %}"
+           href="?work_order_id={{ order.work_order_id }}" data-work-order-id="{{ order.work_order_id }}"{% if active %} aria-current="true"{% endif %}>
+          <div class="fw-semibold">{{ order.title }}</div>
+          <small>{{ order.priority|priority_label }}・{{ order.case_state|state_label }}・案件 {{ order.case_id[:8] }}{% if order.warnings %}・⚠ {{ order.warnings|length }} 個警告{% endif %}</small>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="small text-body-secondary mb-0">目前沒有</p>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+
+  {# ---------- 右邊：點開的那一張工單 ---------- #}
+  <div class="col-lg-8 col-xl-9">
+    {% if not_found %}
+    <div class="alert alert-secondary" role="alert">找不到這張工單（可能網址打錯了）。請從左邊重新選一張。</div>
+    {% elif selected %}
+    {% set wo = selected %}
+    {% set page_url = "?work_order_id=" ~ wo.work_order_id %}
+    {% set action_url = "/api/v1/work-orders/" ~ wo.work_order_id ~ "/actions" %}
+
+    <section id="work-order-summary" class="mb-4">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 class="h4 mb-0">{{ wo.title }}</h2>
+        {{ parts.priority_badge(wo.priority) }}
+        {{ parts.state_badge(wo.case_state) }}
+      </div>
+      <dl class="row small mb-2">
+        <dt class="col-sm-3">案件編號</dt><dd class="col-sm-9"><code>{{ wo.case_id }}</code></dd>
+        <dt class="col-sm-3">工單編號</dt><dd class="col-sm-9"><code>{{ wo.work_order_id }}</code>（第 {{ wo.version }} 版）</dd>
+        <dt class="col-sm-3">草稿產生者</dt><dd class="col-sm-9">{{ wo.created_by|account_name }}</dd>
+        <dt class="col-sm-3">指派技師</dt><dd class="col-sm-9">{{ wo.assignee_id|account_name if wo.assignee_id else "（還沒指派）" }}</dd>
+        <dt class="col-sm-3">信心分數</dt><dd class="col-sm-9">{{ "%.2f"|format(wo.get("confidence")) if wo.get("confidence") is not none else "規則版沒有信心分數（不虛構）" }}</dd>
+      </dl>
+      <h3 class="h6">說明</h3>
+      <div class="pre-wrap mb-3">{{ wo.description or "（沒有）" }}</div>
+      <div class="row">
+        <div class="col-md-6"><h3 class="h6">建議處置</h3>{{ parts.item_list(wo.recommended_actions) }}</div>
+        <div class="col-md-6"><h3 class="h6">安全注意事項</h3>{{ parts.item_list(wo.safety_notes) }}</div>
+      </div>
+      {% if wo.notes %}
+      <h3 class="h6">主管與技師的備註</h3>
+      <ul class="small">
+        {% for note in wo.notes %}<li>{{ note.at|taipei_time }}　{{ note.by|account_name }}（{{ note.action|action_label }}）：{{ note.note }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    {% if wo.warnings %}
+    <section id="warnings" class="mb-4">{{ parts.warning_box(wo.warnings) }}</section>
+    {% endif %}
+
+    <section id="evidence-versions" class="mb-4">
+      <h3 class="h5">上游證據版本</h3>
+      {% if wo.evidence_refs %}
+      <div class="table-responsive">
+        <table class="table table-sm align-middle">
+          <thead><tr><th>來源</th><th>編號</th><th>版本</th></tr></thead>
+          <tbody>
+            {% for ref in wo.evidence_refs %}
+            <tr>
+              <td>{{ (ref.record_type or ref.type)|record_label }}</td>
+              <td><code title="{{ ref.id }}">{{ ref.id[:8] }}</code></td>
+              <td>{{ ref.version or "（沒有版本）" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="text-body-secondary">沒有引用上游證據。</p>
+      {% endif %}
+    </section>
+
+    <section id="draft-diff" class="mb-4">
+      <h3 class="h5">原始草稿與人工修改</h3>
+      <p class="small text-body-secondary">原始草稿由 {{ wo.created_by|account_name }} 產生，原樣保留、不會被蓋掉；主管修改的是目前內容。</p>
+      {% if diff %}
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <thead><tr><th>欄位</th><th>原始草稿</th><th>目前內容（人工修改後）</th></tr></thead>
+          <tbody>
+            {% for change in diff %}
+            <tr>
+              <th scope="row" class="text-nowrap">{{ change.label }}</th>
+              <td class="diff-before">{{ parts.field_value(change.field, change.before) }}</td>
+              <td class="diff-after">{{ parts.field_value(change.field, change.after) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="mb-2">還沒有人工修改，目前內容跟原始草稿一樣。</p>
+      {% endif %}
+      {% if edits %}
+      <h4 class="h6">修改紀錄</h4>
+      <ul class="small mb-0">
+        {% for edit in edits %}<li>{{ edit.timestamp|taipei_time }}　{{ edit.actor_id|account_name }}：{{ edit.edit_reason }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    {% if wo.completion %}
+    <section id="completion-report" class="mb-4">
+      <h3 class="h5">技師的完工回報</h3>
+      <dl class="row small mb-0">
+        <dt class="col-sm-3">處理摘要</dt><dd class="col-sm-9 pre-wrap">{{ wo.completion.work_summary }}</dd>
+        <dt class="col-sm-3">檢查清單</dt><dd class="col-sm-9">{{ parts.checklist_result(wo.completion.checklist_results) }}</dd>
+        <dt class="col-sm-3">附件</dt><dd class="col-sm-9">{{ parts.item_list(wo.completion.attachments) }}</dd>
+        <dt class="col-sm-3">技師備註</dt><dd class="col-sm-9 pre-wrap">{{ wo.completion.technician_note or "（沒有）" }}</dd>
+      </dl>
+    </section>
+    {% endif %}
+
+    {% if wo.verification %}
+    <section id="verification-result" class="mb-4">
+      <h3 class="h5">主管的驗證結果</h3>
+      {{ parts.checklist_result(wo.verification.checklist) }}
+      <p class="small pre-wrap mb-0">{{ wo.verification.note }}</p>
+    </section>
+    {% endif %}
+
+    {# ---------- 可以做的操作：照狀態機（state_machine.RULES）決定有哪些 ---------- #}
+    <section id="actions" class="mb-4">
+      <h3 class="h5">可以做的操作</h3>
+      {% if confirming %}
+      <div id="approve-confirmation" class="card border-success">
+        <div class="card-body">
+          <h4 class="h5 card-title">確認核准</h4>
+          <p>你要核准「{{ wo.title }}」（優先級 {{ wo.priority|priority_label }}，第 {{ wo.version }} 版）。核准後就成為正式工單，接著要指派技師。</p>
+          {% if wo.warnings %}<p class="text-danger fw-semibold">這張草稿有 {{ wo.warnings|length }} 個警告，請先看過上面的內容再核准。</p>{% endif %}
+          {% call parts.api_form(action_url, "核准", "approve", wo.version, button="btn-success", button_text="確認核准", next_url=page_url) %}
+          <label class="form-label" for="approve-note">核准備註（選填）</label>
+          <textarea class="form-control mb-2" id="approve-note" name="note" rows="2"></textarea>
+          {% endcall %}
+          <a class="btn btn-outline-secondary mt-2" href="{{ page_url }}">取消，回到工單</a>
+        </div>
+      </div>
+      {% elif actions %}
+      <div class="row g-3">
+        {% for action in actions %}
+        <div class="col-md-6">
+          {% if action == "approve" %}
+          <div class="card border-success h-100"><div class="card-body">
+            <h4 class="h6 card-title">核准</h4>
+            <p class="small text-body-secondary">核准前會先顯示確認畫面。</p>
+            <a class="btn btn-success" data-confirm="approve" href="{{ page_url }}&amp;confirm=approve#actions">核准…</a>
+          </div></div>
+          {% elif action == "reject" %}
+          <div class="card border-danger h-100"><div class="card-body">
+            <h4 class="h6 card-title text-danger">拒絕</h4>
+            <p class="small text-body-secondary">拒絕後案件終止，不能再改。</p>
+            {% call parts.api_form(action_url, "拒絕", "reject", wo.version, button="btn-outline-danger") %}
+            <label class="form-label" for="reject-note">拒絕原因（必填）</label>
+            <textarea class="form-control mb-2" id="reject-note" name="note" rows="2" required></textarea>
+            {% endcall %}
+          </div></div>
+          {% elif action == "request_more_information" %}
+          <div class="card h-100"><div class="card-body">
+            <h4 class="h6 card-title">退回補件</h4>
+            <p class="small text-body-secondary">請報修人補資料；補完後系統會更新同一張工單。</p>
+            {% call parts.api_form(action_url, "退回補件", "request_more_information", wo.version, button="btn-outline-secondary") %}
+            <label class="form-label" for="more-info-note">要補什麼（必填）</label>
+            <textarea class="form-control mb-2" id="more-info-note" name="note" rows="2" required></textarea>
+            {% endcall %}
+          </div></div>
+          {% elif action == "edit_draft" %}
+          <div class="card h-100"><div class="card-body">
+            <h4 class="h6 card-title">修改草稿</h4>
+            <p class="small text-body-secondary">只送出有改的欄位；原始草稿會保留。修改不等於核准。</p>
+            {% call parts.api_form("/api/v1/work-orders/" ~ wo.work_order_id ~ "/draft", "修改草稿", None, wo.version, method="PATCH", button="btn-outline-primary", button_text="儲存修改") %}
+            <label class="form-label" for="edit-title">標題</label>
+            <input class="form-control mb-2" id="edit-title" name="title" value="{{ wo.title }}" data-only-if-changed required>
+            <label class="form-label" for="edit-priority">優先級</label>
+            <select class="form-select mb-2" id="edit-priority" name="priority" data-only-if-changed>
+              {% for value, label in priority_labels.items() %}<option value="{{ value }}"{% if value == wo.priority %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <label class="form-label" for="edit-description">說明</label>
+            <textarea class="form-control mb-2" id="edit-description" name="description" rows="4" data-only-if-changed>{{ wo.description }}</textarea>
+            <label class="form-label" for="edit-actions">建議處置（一行一項）</label>
+            <textarea class="form-control mb-2" id="edit-actions" name="recommended_actions" rows="3" data-type="lines" data-only-if-changed>{{ wo.recommended_actions|join("\n") }}</textarea>
+            <label class="form-label" for="edit-safety">安全注意事項（一行一項）</label>
+            <textarea class="form-control mb-2" id="edit-safety" name="safety_notes" rows="2" data-type="lines" data-only-if-changed>{{ wo.safety_notes|join("\n") }}</textarea>
+            <label class="form-label" for="edit-reason">修改原因（必填）</label>
+            <input class="form-control mb-2" id="edit-reason" name="edit_reason" required>
+            {% endcall %}
+          </div></div>
+          {% elif action == "assign" %}
+          <div class="card h-100"><div class="card-body">
+            <h4 class="h6 card-title">指派技師</h4>
+            {% call parts.api_form(action_url, "指派", "assign", wo.version) %}
+            <label class="form-label" for="assignee">指派給</label>
+            <select class="form-select mb-2" id="assignee" name="assignee_id">
+              {% for technician in technicians %}<option value="{{ technician.actor_id }}">{{ technician.display_name }}</option>{% endfor %}
+            </select>
+            {% endcall %}
+          </div></div>
+          {% elif action == "verify_and_close" %}
+          <div class="card border-success h-100"><div class="card-body">
+            <h4 class="h6 card-title">驗證並結案</h4>
+            {% call parts.api_form(action_url, "驗證結案", "verify_and_close", wo.version, button="btn-success") %}
+            <fieldset class="mb-2" data-checklist="verification_checklist">
+              <legend class="form-label fs-6">驗證清單（確認過的打勾）</legend>
+              {% for item in verification_items %}
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="verify-{{ loop.index }}" data-item="{{ item }}">
+                <label class="form-check-label" for="verify-{{ loop.index }}">{{ item }}</label>
+              </div>
+              {% endfor %}
+            </fieldset>
+            <label class="form-label" for="close-note">驗證說明（必填）</label>
+            <textarea class="form-control mb-2" id="close-note" name="note" rows="2" required></textarea>
+            {% endcall %}
+          </div></div>
+          {% elif action == "return_to_work" %}
+          <div class="card h-100"><div class="card-body">
+            <h4 class="h6 card-title">退回重做</h4>
+            {% call parts.api_form(action_url, "退回重做", "return_to_work", wo.version, button="btn-outline-secondary") %}
+            <label class="form-label" for="return-note">退回原因（必填，技師看得到）</label>
+            <textarea class="form-control mb-2" id="return-note" name="note" rows="2" required></textarea>
+            {% endcall %}
+          </div></div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-body-secondary mb-0">{{ waiting_messages.get(wo.case_state, "目前沒有主管要做的操作。") }}</p>
+      {% endif %}
+    </section>
+
+    {% if not confirming %}
+    {# ---------- 稽核時間線：每一筆都在，包括被擋下的操作 ---------- #}
+    <section id="audit-timeline" class="mb-4">
+      <h3 class="h5">稽核時間線</h3>
+      <form class="row g-2 align-items-end mb-2" method="get">
+        <input type="hidden" name="work_order_id" value="{{ wo.work_order_id }}">
+        <div class="col-sm-4 col-md-3">
+          <label class="form-label small" for="filter-actor">操作人</label>
+          <select class="form-select form-select-sm" id="filter-actor" name="actor">
+            <option value="">全部</option>
+            {% for actor_id in filters.actors %}<option value="{{ actor_id }}"{% if chosen.actor == actor_id %} selected{% endif %}>{{ actor_id|account_name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-sm-4 col-md-3">
+          <label class="form-label small" for="filter-action">動作</label>
+          <select class="form-select form-select-sm" id="filter-action" name="action">
+            <option value="">全部</option>
+            {% for name in filters.actions %}<option value="{{ name }}"{% if chosen.action == name %} selected{% endif %}>{{ name|action_label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-sm-4 col-md-3">
+          <label class="form-label small" for="filter-model">模型／備援</label>
+          <select class="form-select form-select-sm" id="filter-model" name="model">
+            <option value="">全部</option>
+            <option value="{{ FALLBACK_ONLY }}"{% if chosen.model == FALLBACK_ONLY %} selected{% endif %}>只看用了備援的</option>
+            <option value="{{ NO_MODEL }}"{% if chosen.model == NO_MODEL %} selected{% endif %}>沒有用模型的</option>
+            {% for name in filters.models %}<option value="{{ name }}"{% if chosen.model == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-auto">
+          <button class="btn btn-sm btn-secondary" type="submit">篩選</button>
+          <a class="btn btn-sm btn-link" href="{{ page_url }}">清除</a>
+        </div>
+      </form>
+      {% if timeline %}
+      <div class="table-responsive">
+        <table class="table table-sm align-top">
+          <thead>
+            <tr><th>時間（台北）</th><th>操作人</th><th>動作與結果</th><th>狀態</th><th>模型／備援</th><th>證據版本</th><th>防竄改指紋</th></tr>
+          </thead>
+          <tbody>
+            {% for event in timeline %}
+            <tr data-audit-action="{{ event.action }}" data-audit-actor="{{ event.actor_id }}"{% if event.action == "security_rejection" %} class="table-danger"{% endif %}>
+              <td class="text-nowrap">{{ event.timestamp|taipei_time }}</td>
+              <td>{{ event.actor_id|account_name }}<br><small class="text-body-secondary">{{ event.role|role_label }}</small></td>
+              <td>
+                {% if event.action == "security_rejection" %}
+                被擋下：想「{{ event.attempted_action|action_label }}」<br><small>原因 {{ event.reason }}；狀態沒有改變</small>
+                {% else %}
+                {{ event.action|action_label }}：成功
+                {% if event.edit_reason %}<br><small>修改原因：{{ event.edit_reason }}</small>{% endif %}
+                {% endif %}
+              </td>
+              <td class="text-nowrap">{{ event.before.case_state|state_label }} → {{ event.after.case_state|state_label }}<br><small>版本 {{ event.before.version }} → {{ event.after.version }}</small></td>
+              <td>{{ event.model_version or "—" }}{% if event.fallback_used %}<br><span class="badge text-bg-warning">用了備援</span>{% endif %}</td>
+              <td><small>{{ event.evidence_versions|join("、") or "—" }}</small></td>
+              <td><code title="{{ event.event_hash }}">{{ event.event_hash[:12] }}</code></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="text-body-secondary">沒有符合條件的紀錄。</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% else %}
+    <p class="text-body-secondary">從左邊選一張工單。待核准的工單在最上面。</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

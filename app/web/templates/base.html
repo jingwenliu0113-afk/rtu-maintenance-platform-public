@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}RTU 維運平台{% endblock %}</title>
+  {# 只載入 repo 裡的檔案：Mac 斷網展示也要能用（docs/05 第 12 節） #}
+  <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/web/demo.css">
+</head>
+<body data-actor-name="{{ actor.display_name if actor else '' }}">
+  <header class="navbar bg-dark border-bottom" data-bs-theme="dark">
+    <div class="container-fluid gap-2">
+      <span class="navbar-brand">RTU 維運平台</span>
+      <nav class="nav me-auto" aria-label="模組頁面">
+        {% for link in nav_links %}
+        {% set here = request.url.path == link.url %}
+        <a class="nav-link{% if here %} active{% endif %}" href="{{ link.url }}"{% if here %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+      </nav>
+      {# Demo 帳號切換：只能選預先建立的帳號，登入的人由伺服器的 session 記住（docs/05 第 8 節） #}
+      <form id="demo-account-form" class="d-flex flex-wrap align-items-center gap-2">
+        <span class="navbar-text">{% if actor %}目前登入：{{ actor.display_name }}{% else %}尚未登入{% endif %}</span>
+        <label class="visually-hidden" for="demo-account">切換 Demo 帳號</label>
+        <select class="form-select form-select-sm w-auto" id="demo-account" name="account_id">
+          {% for account in demo_accounts %}
+          <option value="{{ account.actor_id }}"{% if actor and account.actor_id == actor.actor_id %} selected{% endif %}>{{ account.display_name }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-sm btn-light" type="submit">切換帳號</button>
+        {% if actor %}<button class="btn btn-sm btn-outline-light" type="button" id="demo-logout">登出</button>{% endif %}
+      </form>
+    </div>
+  </header>
+  <div id="flash" class="container-fluid pt-3" aria-live="polite"></div>
+  <main class="container-fluid py-3">
+    {% block content %}{% endblock %}
+  </main>
+  <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="/static/web/demo.js"></script>
+</body>
+</html>

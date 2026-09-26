@@ -91,7 +91,8 @@ def known_gap(scenario):
     if scenario.get("category") == "cross_case" and scenario.get("attempted_action") == "read_case":
         return "這是共用的案件頁 GET /api/v1/cases/{case_id}（組長的工作），還沒做"
     if scenario.get("category") == "cross_case":
-        return "核准的網址沒有 case_id，「跨案件核准」要怎麼發生需要組長確認（見第 5 步的回報）"
+        # 組長 9/26 決定：解讀成「核准一張引用了別的案件資料的工單 → 404」，預期答案不改
+        return "第 8 步接上 M1～M4 的真實紀錄後才做：核准時檢查工單引用的上游資料都屬於同一個案件"
     return None
 
 
