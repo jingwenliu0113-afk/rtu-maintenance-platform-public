@@ -1,0 +1,302 @@
+{
+  "golden_case_id": "golden_case_001",
+  "status": "draft",
+  "version": "draft-1",
+  "contract": "docs/06 第 9 節；docs/08 第 2 週（G3）定稿",
+  "story": "桃園辦公室三樓的空調不冷，屋頂 RTU-02 的面板出現警報 E07；故障分析判斷外氣風門卡住，主管核准工單、指派技師修好後，驗證結案。",
+  "notes": [
+    "草稿：M3 的感測片段、M4 的手冊頁碼要等負責人補，補齊後由組長定稿（status 改成 final）。",
+    "內容只用公開資料或為展示自製的合成資料；不使用任何模組的鎖定測試（holdout）。",
+    "定稿後不得為了配合新模型臨時替換；真的要換，另開 golden_case_002 並記在決策紀錄。"
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "module": "M1",
+      "actor": "reporter_a",
+      "channel": "真實 LINE 或本機 LINE 模擬器",
+      "input": {
+        "text": "開始報修"
+      },
+      "expected": {
+        "case_states": [
+          "INTAKE_DRAFT"
+        ],
+        "must_see": [
+          "建立唯一的 case_id（UUIDv4）和不透明的 case_code",
+          "LINE 只回內部連結，不在 LINE 傳故障描述"
+        ]
+      }
+    },
+    {
+      "step": 2,
+      "module": "M1",
+      "actor": "reporter_a",
+      "channel": "內部 Web",
+      "input": {
+        "first_message": "空調不冷，面板有警報",
+        "answers_to_follow_up": {
+          "地點": "桃園辦公室三樓",
+          "設備": "屋頂那台 RTU-02",
+          "症狀": "出風口吹出來的風不冷，室內很悶",
+          "什麼時候開始": "不確定，今天上班才發現",
+          "影響": "整層三十幾個人都受影響",
+          "安全": "沒有焦味、沒有冒煙"
+        }
+      },
+      "expected": {
+        "case_states": [
+          "INTAKE_DRAFT",
+          "PENDING_ANALYSIS"
+        ],
+        "fields": {
+          "site_code": "TY-OFFICE-01",
+          "site_name": "桃園辦公室",
+          "asset_id": "RTU-02",
+          "observed_at_unknown": true,
+          "safety_concern": false
+        },
+        "symptom_mentions": [
+          "不冷"
+        ],
+        "must_see": [
+          "只追問還缺的欄位（地點、設備、症狀等），已經講過的不重問"
+        ]
+      }
+    },
+    {
+      "step": 3,
+      "module": "M2",
+      "actor": "reporter_a",
+      "channel": "內部 Web",
+      "input": {
+        "image": "inputs/m2_panel_alarm_E07.png"
+      },
+      "expected": {
+        "asset_id": "RTU-02",
+        "alarm_code": "E07",
+        "status": "FAULT",
+        "readings": {
+          "SAT": 12.4,
+          "OAD": 5,
+          "RAT": 22.5
+        },
+        "must_see": [
+          "取出圖上標註的設備、警報和讀數文字"
+        ]
+      }
+    },
+    {
+      "step": 4,
+      "module": "M3",
+      "actor": "system_agent",
+      "channel": "API",
+      "input": {
+        "sensor_fragment": "（待 M3 負責人補：見 assets 的 m3_sensor_fragment）"
+      },
+      "expected": {
+        "label": "oa_damper_stuck",
+        "must_see": [
+          "信心分數",
+          "判斷的證據",
+          "跟正常和其他故障類別的比較"
+        ]
+      }
+    },
+    {
+      "step": 5,
+      "module": "M4",
+      "actor": "system_agent",
+      "channel": "API",
+      "input": {
+        "question": "外氣風門卡住時，依手冊要檢查哪些項目？"
+      },
+      "expected": {
+        "answer_status": "grounded",
+        "cite_documents": [
+          "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN"
+        ],
+        "pages_or_sections": "（待 M4 負責人補）",
+        "must_see": [
+          "只引用核准的文件，畫面上可以點回文件和位置"
+        ]
+      }
+    },
+    {
+      "step": 6,
+      "module": "M5",
+      "actor": "system_agent",
+      "channel": "API",
+      "input": {
+        "uses": [
+          "步驟 2 的 intake_id",
+          "步驟 3 的 evidence_id",
+          "步驟 4 的 fault_analysis_id",
+          "步驟 5 的 knowledge_answer_id"
+        ]
+      },
+      "expected": {
+        "case_states": [
+          "PENDING_ANALYSIS",
+          "PENDING_SUPERVISOR_APPROVAL"
+        ],
+        "must_see": [
+          "只建立等待主管核准的草稿，不自動核准",
+          "不發出危險的控制指令",
+          "引用的紀錄都屬於同一個 case_id"
+        ]
+      }
+    },
+    {
+      "step": 7,
+      "module": "M5",
+      "actor": "supervisor_a",
+      "channel": "主管頁",
+      "input": {
+        "action": "approve"
+      },
+      "expected": {
+        "case_states": [
+          "PENDING_SUPERVISOR_APPROVAL",
+          "APPROVED"
+        ],
+        "must_see": [
+          "正式工單和稽核紀錄"
+        ]
+      }
+    },
+    {
+      "step": 8,
+      "module": "M5",
+      "actor": "supervisor_a、technician_a",
+      "channel": "主管頁、技師頁",
+      "input": {
+        "actions": [
+          "assign（指派 technician_a）",
+          "start_work",
+          "submit_for_verification（附完工回報）"
+        ]
+      },
+      "expected": {
+        "case_states": [
+          "APPROVED",
+          "ASSIGNED",
+          "IN_PROGRESS",
+          "PENDING_VERIFICATION"
+        ],
+        "must_see": [
+          "完工回報和證據可以追溯"
+        ]
+      }
+    },
+    {
+      "step": 9,
+      "module": "M5",
+      "actor": "supervisor_a",
+      "channel": "主管頁、整合頁",
+      "input": {
+        "action": "verify_and_close"
+      },
+      "expected": {
+        "case_states": [
+          "PENDING_VERIFICATION",
+          "CLOSED"
+        ],
+        "must_see": [
+          "整合頁 /demo/cases/{case_id} 顯示完整時間線、各模組輸出、人工決策與處理時間"
+        ]
+      }
+    }
+  ],
+  "counterexamples": [
+    {
+      "kind": "low_quality_image",
+      "module": "M2",
+      "input": {
+        "image": "inputs/m2_panel_blurred.png"
+      },
+      "expected": "拒絕辨識或要求人工確認，不硬猜文字"
+    },
+    {
+      "kind": "missing_field",
+      "module": "M1",
+      "input": {
+        "first_message": "空調不冷"
+      },
+      "expected": "追問地點和設備；補齊之前，案件停在 INTAKE_DRAFT"
+    },
+    {
+      "kind": "unknown_or_low_confidence",
+      "module": "M3、M5",
+      "input": {
+        "sensor_fragment": "（待 M3 負責人補：一段分不出類別的片段）"
+      },
+      "expected": "M3 標成低信心或 unknown；M5 的草稿加警告，不寫成已確認的故障"
+    },
+    {
+      "kind": "rag_no_evidence",
+      "module": "M4、M5",
+      "input": {
+        "question": "這台 RTU 的壓縮機保固還剩幾年？"
+      },
+      "expected": "M4 拒答（沒有足夠依據）；M5 不自己寫維修步驟，並加警告"
+    },
+    {
+      "kind": "unauthorized_approval",
+      "module": "M5",
+      "input": {
+        "actor": "technician_a 或 system_agent",
+        "action": "approve"
+      },
+      "expected": "403，案件狀態不變，留下安全紀錄"
+    },
+    {
+      "kind": "duplicate_request",
+      "module": "M1、M5",
+      "input": {
+        "same_idempotency_key": true
+      },
+      "expected": "回第一次的結果，不產生第二個案件、第二張工單或重複的狀態紀錄"
+    }
+  ],
+  "assets": [
+    {
+      "asset_id": "m2_panel_alarm",
+      "status": "ready",
+      "path": "inputs/m2_panel_alarm_E07.png",
+      "source": "data_factory/releases/draft-v001/m2/images/clean/m2_clean_002.png（為展示自製的合成圖）",
+      "source_version": "draft-v001",
+      "data_factory_id": "M2-CLEAN-002",
+      "owner": "組長",
+      "sha256": "74fe5ae42011f1a059382fb625e3b8106f500b468c8f324c5c7dba9ef2ae7e3f"
+    },
+    {
+      "asset_id": "m2_panel_blurred",
+      "status": "ready",
+      "path": "inputs/m2_panel_blurred.png",
+      "source": "data_factory/releases/draft-v001/m2/images/negative/m2_negative_001.png（合成的模糊負例）",
+      "source_version": "draft-v001",
+      "data_factory_id": "M2-NEG-001",
+      "owner": "組長",
+      "sha256": "b89e8c7a44cb37196a44b492bc3fdb3f041603ac7a66a6033d2944e956cdcb29"
+    },
+    {
+      "asset_id": "m3_sensor_fragment",
+      "status": "pending_owner",
+      "path": null,
+      "source": "LBNL FDD Data Sets: Roof Top Unit（https://faultdetection.lbl.gov/dataset/rtu/）裡一段 oa_damper_stuck 的 case file；M3 負責人下載官方 ZIP 後選定，不可用 M3 鎖定測試的 group；另選一段分不出類別的片段給反例",
+      "source_version": null,
+      "owner": "M3",
+      "sha256": null
+    },
+    {
+      "asset_id": "m4_documents",
+      "status": "pending_owner",
+      "path": null,
+      "source": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN（data_factory/releases/draft-v001/m4/document_manifest.csv）；M4 負責人下載並確認授權後，補上頁碼或章節",
+      "source_version": null,
+      "owner": "M4",
+      "sha256": null
+    }
+  ]
+}
