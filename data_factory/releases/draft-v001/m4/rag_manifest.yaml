@@ -1,0 +1,29 @@
+chunk_set_sha256: cb1b9851a29151d97bf25445a49cf5901b4a59ab36f89a95aed3f1c075648dfe
+extractor:
+  tool: poppler pdftotext
+  version: 25.07.0
+  modes: ReliaTel、LBNL 用 -raw 加 -bbox-layout 的字高判斷標題；Precedent 照格子裁切用 -layout
+chunking:
+  chunker: chunker-v1
+  max_chars: 1200
+  overlap_chars: 150
+  min_chars: 200
+  min_words: 3
+  rule: 不跨頁（Precedent 不跨格）；碰到標題換段；小節太長時在行與行之間切開
+page_numbering: page 是 PDF 實際頁碼；printed_page 是手冊上印的頁碼
+documents:
+- document_id: LBNL-RTU-DATASET-GUIDE-2022
+  sha256: 6c9c173462467bc7662c60807d0879de11d66c1483f16d90b716b964fbd35457
+  pages: 26
+  chunks: 46
+- document_id: TRANE-PRECEDENT-OWNER-RT-SVU03L-EN
+  sha256: e1fd4064fc0c12cb8690f0bd46bfb5ae20e783f5d401cffdc3cd65fc70388b5e
+  pages: 2
+  chunks: 24
+- document_id: TRANE-RELIATEL-SERVICE-RT-SVD03N-EN
+  sha256: 92ca5ec5d76db3b5a1e6dca171437422c1cc89e22d868ec145f4e3b56e46f037
+  pages: 196
+  chunks: 627
+embedding: null
+reranker: null
+index_version: null
