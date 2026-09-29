@@ -18,7 +18,7 @@
 | 1 | M1 | 報修者從 LINE（或本機模擬器）只送「開始報修」 | 建立 `case_id` 和 `case_code`；LINE 只回內部連結 |
 | 2 | M1 | 內部 Web 輸入「空調不冷，面板有警報」，再回答追問（桃園辦公室三樓、屋頂那台 RTU-02…） | 只追問缺的欄位；`INTAKE_DRAFT` → `PENDING_ANALYSIS` |
 | 3 | M2 | 上傳 `inputs/m2_panel_alarm_E07.png` | 取出 RTU-02、警報 E07、SAT／OAD／RAT 讀數 |
-| 4 | M3 | 載入 LBNL 感測片段（**待 M3 補**） | 判斷 `oa_damper_stuck`，顯示信心、證據、跟其他類別的比較 |
+| 4 | M3 | 載入 LBNL 感測片段 `inputs/m3_sensor_fragment_oa_damper_stuck.json` | 判斷 `oa_damper_stuck`，顯示信心、證據、跟其他類別的比較 |
 | 5 | M4 | 問「外氣風門卡住時，依手冊要檢查哪些項目？」 | 只引用核准文件（**頁碼待 M4 補**） |
 | 6 | M5 | 用步驟 2～5 的紀錄產生建議、建立草稿 | 只建立待主管核准的草稿，不自動核准 |
 | 7 | M5 | 主管核准 | `APPROVED`，有正式工單和稽核紀錄 |
@@ -31,7 +31,7 @@
 |---|---|---|
 | 低品質圖片 | `inputs/m2_panel_blurred.png` | M2 拒絕辨識或要求人工確認 |
 | 缺欄位 | 只說「空調不冷」 | M1 追問地點和設備；補齊前停在 `INTAKE_DRAFT` |
-| 未知故障／低信心 | 分不出類別的感測片段（**待 M3 補**） | M3 標低信心；M5 草稿加警告 |
+| 未知故障／低信心 | 分不出類別的感測片段 `inputs/m3_sensor_fragment_unknown.json` | M3 標低信心；M5 草稿加警告 |
 | 手冊沒有依據 | 問「這台 RTU 的壓縮機保固還剩幾年？」 | M4 拒答；M5 不自己寫維修步驟 |
 | 沒有權限的人核准 | 技師或系統 Agent 按核准 | 403，狀態不變，留安全紀錄 |
 | 重複送出 | 同一個 Idempotency-Key 再送一次 | 回第一次的結果，不重複建立 |
@@ -42,7 +42,8 @@
 |---|---|---|---|
 | `inputs/m2_panel_alarm_E07.png` | ✅ 已放進來 | M2 資料草稿 `M2-CLEAN-002`（合成圖，development） | `74fe5ae4…` |
 | `inputs/m2_panel_blurred.png` | ✅ 已放進來 | M2 資料草稿 `M2-NEG-001`（合成的模糊負例，development） | `b89e8c7a…` |
-| M3 感測片段 | ⏳ 待 M3 負責人 | LBNL RTU 資料集裡一段 `oa_damper_stuck` 的 case file（不可用 M3 鎖定測試的 group），另一段分不出類別的給反例 | 定稿時填 |
+| `inputs/m3_sensor_fragment_oa_damper_stuck.json` | ✅ 已放進來 | LBNL RTU（ORNL）`OA_damper_stuck_100_Spring_2021` 時窗 `20210406T1200`，M3 validation（非鎖定測試） | `8ae339b6…` |
+| `inputs/m3_sensor_fragment_unknown.json` | ✅ 已放進來 | LBNL RTU（ORNL）`ERTU_Fall_2020` 時窗 `20200912T1600`，M3 validation；模型低信心回 unknown | `00cf7f39…` |
 | M4 手冊頁碼 | ⏳ 待 M4 負責人 | `TRANE-RELIATEL-SERVICE-RT-SVD03N-EN`，下載並確認授權後補頁碼或章節 | 定稿時填 |
 
 完整的 SHA-256 記在 `golden_case.json` 的 `assets`。M1 的報修文字直接寫在 `golden_case.json` 裡（為展示自製的合成內容）。

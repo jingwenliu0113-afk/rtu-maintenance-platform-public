@@ -10,7 +10,6 @@ Golden Case 整條流程｜測試骨架（docs/06 第 9 節；docs/08 G2：同�
 """
 
 import json
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -29,8 +28,8 @@ HOW = {
     1: ("M1", "替身", "直接在資料庫建立案件；M1 的 POST /api/v1/cases 接上資料庫後（M1 第 8 步），改呼叫它"),
     2: ("M1", "共用介面", "報修者用 case_state 送出報修；M1 的 intake/submit 做好後，改呼叫它"),
     3: ("M2", "略過", "M2 還沒接上主程式；接上後上傳 inputs/m2_panel_alarm_E07.png，檢查警報碼和讀數"),
-    4: ("M3", "API", "主管送 2 小時的感測資料給 POST /api/v1/cases/{case_id}/fault-analyses（先用風門卡在全開的合成資料）；"
-                     "M3 放進 Golden Case 的感測片段後，改送那個檔"),
+    4: ("M3", "API", "主管把 Golden Case 的感測片段 inputs/m3_sensor_fragment_oa_damper_stuck.json "
+                     "送給 POST /api/v1/cases/{case_id}/fault-analyses"),
     5: ("M4", "API", "POST /api/v1/cases/{case_id}/knowledge-queries（現在是假資料）"),
     6: ("M5", "API", "主管建立工單草稿"),
     7: ("M5", "API", "主管核准"),
@@ -61,15 +60,10 @@ def key():
     return {"Idempotency-Key": str(uuid4())}
 
 
-def stuck_damper_window():
-    """外氣風門卡在全開的 2 小時感測資料（每分鐘一筆，docs/03 第 4.2 節的欄位）。M3 放進 Golden Case 感測片段後換成那個檔。"""
-    start = datetime(2021, 4, 6, 12, 0, tzinfo=timezone(timedelta(hours=-4)))
-    observations = [{"timestamp": (start + timedelta(minutes=i)).isoformat(), "outdoor_air_temp_c": 22.0 + 0.01 * i,
-                     "return_air_temp_c": 20.3, "mixed_air_temp_c": 21.9 + 0.01 * i,
-                     "supply_air_temp_c": 12.4 + 0.1 * (i % 3), "oa_damper_command_pct": 100.0,
-                     "fan_status": 1, "cooling_call": 1, "economizer_enabled": 1} for i in range(120)]
-    return {"telemetry_dataset_id": "lbnl-rtu-experimental-v1", "telemetry_window_id": "golden-case-001",
-            "observations": observations, "source_evidence_ids": []}
+def golden_sensor_fragment():
+    """Golden Case 步驟 4 的感測片段：LBNL 外氣風門卡在全開的 2 小時資料（M3 validation，可直接送給 M3 的 API）。"""
+    path = ROOT / "fixtures/golden_case_001" / step(4)["input"]["sensor_fragment"]
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_every_golden_case_step_is_covered():
@@ -95,7 +89,7 @@ def test_golden_case_walks_to_closed():
 
     # 步驟 4（API）：M3 故障分析，只有主管可以執行
     supervisor, technician = login("supervisor_a"), login("technician_a")
-    analysis = supervisor.post(f"/api/v1/cases/{case_id}/fault-analyses", headers=key(), json=stuck_damper_window())
+    analysis = supervisor.post(f"/api/v1/cases/{case_id}/fault-analyses", headers=key(), json=golden_sensor_fragment())
     assert analysis.status_code == 201, analysis.text
     assert (analysis.json()["case_id"], analysis.json()["data"]["label"]) == (case_id, step(4)["expected"]["label"])
 
