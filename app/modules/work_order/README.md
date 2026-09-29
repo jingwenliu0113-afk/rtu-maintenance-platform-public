@@ -56,10 +56,20 @@ pytest app/modules/work_order/tests -q
 - 真的模型：`LLM_LIVE_TEST=1 pytest app/modules/work_order/tests/test_agent.py -q`
 - 規則版和 AI 版比較：`python -m app.modules.work_order.compare`（結果存在 `comparison/`，一次一個檔）
 
+## 狀態通知（交給 M1 的 LINE 發送）
+
+案件狀態改變時，M5 在共用的 `notifications` 表放一筆「待送」的通知；M5 自己不送 LINE，由 M1 的 LINE 功能發送、更新送達狀態，送不出去的之後重試（docs/05 第 8 節）。
+
+- 送到 LINE 的只有三格：案件代碼、簡化狀態、內部連結（`/demo/intake?case_code=案件代碼`，只帶代碼、不帶 case_id；M1 送出前接上內部／VPN 網址）。
+- 簡化狀態只有固定的幾句：已受理，等待安排維修／需要補充資料／不安排維修，案件結束／已安排技師／維修中／維修完成，確認中／已結案。
+- 報修者看得到的狀態沒變就不再送（「等待主管核准」和「已核准」都是「已受理，等待安排維修」）；被擋下的操作、重送同一個請求不會多一筆。
+- 沒有案件代碼的案件（沒經過 M1 建立，例如 `demo.py` 的展示資料）不放通知。
+
 ## 檔案
 
 | 檔案 | 做什麼 |
 |---|---|
+| `notifications.py` | 狀態通知：狀態改變時放一筆待送的 LINE 通知 |
 | `router.py` | API（docs/05 第 5 節） |
 | `state_machine.py` | 狀態機：誰在什麼狀態可以做什麼（也包括 M1 的 3 個動作；M1 透過 `app/common/case_state.py` 呼叫） |
 | `store.py` | 資料庫、稽核紀錄、防重複送出、同時操作、核准前的檢查 |
@@ -75,6 +85,6 @@ pytest app/modules/work_order/tests -q
 
 - 上游現在是合成資料；要接上 M1～M4 真的紀錄，從 M1 報修一路走到結案。
 - 核准前的「引用紀錄屬於同一個案件」檢查，現在只認得登記過的紀錄；接上真的資料後，認不得的也要擋。
-- 狀態通知的內容（交給 M1 的 LINE 功能發送）還沒做。
+- 狀態通知的內部連結 `/demo/intake?case_code=…` 要等 M1 做好報修者的頁面才打得開。
 - AI 的標題大多很籠統；產生建議的時間 p95 24.4 秒，接近 25 秒的門檻（見 REPORT.md）。
 - 沒開 Ollama、或沒有選定的模型時，AI 版會自動改用固定模板；其他功能照常。

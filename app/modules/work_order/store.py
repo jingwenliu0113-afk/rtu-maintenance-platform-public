@@ -8,6 +8,7 @@ M5 工單流程 — 資料與稽核紀錄（第 3 步起存在共用的 PostgreS
 - state_transitions：每一次狀態改變
 - audit_logs：稽核紀錄，只能新增；同一個案件的紀錄串成雜湊鏈，偷改會被發現（寫法在 app/common/audit.py）
 - idempotency_keys：防重複送出；同一個人用同一個 key 重送，回傳第一次的結果
+- notifications：報修者看得到的狀態變了，放一筆待送的 LINE 通知，由 M1 發送（第 8 步，寫法在 notifications.py）
 
 每個會改資料的操作，都在同一個交易（transaction）裡完成：改狀態、改工單、寫稽核紀錄、記住結果；
 任何一步失敗就全部復原，不會出現「狀態改了但沒有紀錄」。
@@ -29,7 +30,7 @@ from app.common import audit, case_state, db
 from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState
-from app.modules.work_order import upstream
+from app.modules.work_order import notifications, upstream
 from app.modules.work_order.state_machine import MODULE, check_action
 
 # 看得到工單的角色；其中技師只看得到指派給自己的
@@ -109,8 +110,12 @@ def require_case(case_id: str) -> CaseState:
 
 def _set_state(conn: psycopg.Connection, case_id: str, before: CaseState, after: CaseState,
                action: str, actor: Actor, request_id: str) -> None:
-    """改狀態、記一筆狀態歷程：跟 M1 用同一個共用函式（整個平台只有那裡寫 cases.state）。"""
+    """
+    改狀態、記一筆狀態歷程：跟 M1 用同一個共用函式（整個平台只有那裡寫 cases.state）。
+    報修者看得到的狀態變了，就在同一個交易裡放一筆待送的 LINE 通知（notifications.py）。
+    """
     case_state.write_transition(conn, case_id, before, after, action, actor, request_id)
+    notifications.queue(conn, case_id, after)
 
 
 # ---------- 稽核紀錄（寫法在共用的 app/common/audit.py：五個模組寫進同一條雜湊鏈） ----------
