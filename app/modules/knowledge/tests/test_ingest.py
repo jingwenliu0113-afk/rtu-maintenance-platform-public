@@ -16,7 +16,8 @@ import pytest
 from app.modules.knowledge.ingest import chunker, poppler
 from app.modules.knowledge.ingest.check_chunks import glued_words, lines_in_order
 from app.modules.knowledge.ingest.chunker import chunk_document
-from app.modules.knowledge.ingest.extract import LAYOUTS, Layout, PageText, TextLine, classify_lines
+from app.modules.knowledge.ingest.extract import (LAYOUTS, Layout, PageText, TextLine, classify_lines,
+                                                  mark_table_of_contents)
 from app.modules.knowledge.ingest.poppler import BoxLine, PopplerError
 
 POPPLER_VERSION = ("pdftotext version 25.07.0\n"
@@ -205,14 +206,70 @@ def test_short_tail_is_merged_without_repeating_overlap_lines():
     assert chunks[-1].text.endswith(lines[-1].text)
 
 
-def test_noise_and_table_of_contents_are_not_chunks():
+def test_noise_is_not_a_chunk():
     chunks = chunk_document("DOC", [
-        unit(3, [heading("Warnings"), body("WARNING")]),                                   # 單獨一個字
-        unit(4, [heading("Table of Contents", 1), body("Damper Inspection Economizer Setup Filters")]),
-        unit(5, [body("Potentiometer R13 Input Static Pressure Setpoint")]),              # 目錄延續到下一頁
-        unit(6, [heading("Only A Heading")]),                                              # 只有標題
+        unit(3, [heading("Warnings"), body("WARNING")]),   # 單獨一個字
+        unit(6, [heading("Only A Heading")]),              # 只有標題
     ])
     assert chunks == []
+
+
+# ---------- 目錄頁 ----------
+
+LBNL_TOC_PAGE = ("Table of Contents\nExperimental rooftop unit datasets 3\nE1 - Building and system information 3\n"
+                 "E2 Data point summary 5\nE3 Faulty and fault-free scenarios 8\nSimulated rooftop unit data set 15\n")
+LBNL_INTRO_PAGE = ("This documentation describes three curated rooftop unit (RTU) fault detection and diagnostics\n"
+                   "data sets. In this documentation, the system information and input scenarios are detailed.\n")
+
+
+def test_lbnl_style_table_of_contents_is_detected_without_dot_leaders():
+    """LBNL 的目錄沒有點點引線（E2 Data point summary 5），標題字又小又置中，不會被認成標題。"""
+    toc = classify_lines(LBNL_TOC_PAGE, [], COLUMNS, page=3, locator="raw")
+    intro = classify_lines(LBNL_INTRO_PAGE, [], COLUMNS, page=4, locator="raw")
+    assert toc.toc_title and toc.toc_share > 0.8
+    assert not intro.toc_title and intro.toc_share == 0
+
+
+def test_table_of_contents_page_is_skipped_but_following_intro_is_kept():
+    """LBNL 第 3 頁是目錄；第 4 頁的導言前面沒有標題，不能被當成目錄的延續一起刪掉。"""
+    units = [classify_lines(LBNL_TOC_PAGE, [], COLUMNS, page=3, locator="raw"),
+             classify_lines(LBNL_INTRO_PAGE, [], COLUMNS, page=4, locator="raw")]
+    mark_table_of_contents(units)
+    assert [page.is_toc for page in units] == [True, False]
+    chunks = chunk_document("DOC", units)
+    assert [chunk.page for chunk in chunks] == [4]
+    assert chunks[0].text.startswith("This documentation describes")
+    assert chunks[0].section is None
+
+
+def test_multi_page_table_of_contents_is_skipped():
+    """ReliaTel 的目錄有 6 頁：續頁沒有目錄標題，但緊接在目錄後面、大部分是目錄項目。"""
+    leaders = "\n".join(f"Section {number} . . . . . . . . {number + 10}" for number in range(8))
+    first = classify_lines("Table of Contents\n" + leaders, [], COLUMNS, page=4, locator="raw")
+    second = classify_lines("Potentiometer R13 Input Static\n" + leaders, [], COLUMNS, page=5, locator="raw")
+    body_page = classify_lines("General Information\nReliaTel is an overall control system.\n", [], COLUMNS,
+                               page=10, locator="raw")
+    units = [first, second, body_page]
+    mark_table_of_contents(units)
+    assert [page.is_toc for page in units] == [True, True, False]
+    assert [chunk.page for chunk in chunk_document("DOC", units)] == [10]
+
+
+def test_table_with_numbers_is_not_mistaken_for_table_of_contents():
+    """ReliaTel 第 195 頁有一半的行結尾是數字（表格），但前面沒有目錄，不能被刪掉。"""
+    table = "\n".join(f"Setpoint input step {number} 1{number}" for number in range(6))
+    page = classify_lines(table, [], COLUMNS, page=195, locator="raw")
+    assert page.toc_share >= 0.5 and not page.toc_title
+    mark_table_of_contents([page])
+    assert not page.is_toc
+
+
+def test_toc_headings_do_not_carry_over_to_next_page():
+    """目錄頁整頁跳過，裡面的標題不會變成下一頁段落的章節。"""
+    toc = unit(4, [heading("Table of Contents", 1), body("Damper Inspection 12")])
+    toc.is_toc = True
+    chunks = chunk_document("DOC", [toc, unit(5, [body(SENTENCE)])])
+    assert [(chunk.page, chunk.section) for chunk in chunks] == [(5, None)]
 
 
 def test_chunk_hash_and_size_match_text():

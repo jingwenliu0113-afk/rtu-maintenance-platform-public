@@ -22,6 +22,10 @@ from app.modules.knowledge.ingest.poppler import BoxLine
 HEIGHT_TOLERANCE = 0.15
 # 目錄那種「標題 . . . . . . 12」的行：不是內容，會干擾搜尋
 TOC_LEADER = re.compile(r"(?:\.\s?){5,}\s*\d+$")
+# 沒有點點的目錄項目：「E2 Data point summary 5」（文字，最後是頁碼）。LBNL 的目錄長這樣
+TOC_ENTRY = re.compile(r"\D.*[A-Za-z]{2,}.*\s\d{1,3}")
+TOC_TITLES = {"table of contents", "contents"}
+TOC_MIN_SHARE = 0.5  # 一頁裡至少一半的行像目錄項目，才算目錄頁
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,9 @@ class PageText:
     locator: str
     lines: list[TextLine] = field(default_factory=list)
     chapter: str | None = None
+    toc_title: bool = False    # 這頁有「Table of Contents」「Contents」這種標題
+    toc_share: float = 0.0     # 這頁有多少比例的行像目錄項目（結尾是頁碼，或有點點引線）
+    is_toc: bool = False       # 目錄頁：整頁不切段落（mark_table_of_contents 判斷）
 
 
 @dataclass(frozen=True)
@@ -130,9 +137,16 @@ def classify_lines(text: str, boxes: list[BoxLine], layout: Layout, page: int, l
         if kind in ("footer", "label") and box.text.isdigit():
             result.printed_page = int(box.text)
 
+    total = entries = 0
     for raw in text.splitlines():
         line = normalize(raw)
-        if not line or TOC_LEADER.search(line):
+        if not line:
+            continue
+        total += 1
+        result.toc_title = result.toc_title or line.lower() in TOC_TITLES
+        if TOC_LEADER.search(line) or TOC_ENTRY.fullmatch(line):
+            entries += 1
+        if TOC_LEADER.search(line):
             continue
         if layout.page_label and (found := layout.page_label.fullmatch(line)):
             result.printed_page = int(found.group(1) or found.group(2))
@@ -143,7 +157,23 @@ def classify_lines(text: str, boxes: list[BoxLine], layout: Layout, page: int, l
         levels = [kind for kind in line_kinds if isinstance(kind, int)]
         level = min(levels) if levels and "body" not in line_kinds else 0
         result.lines.append(TextLine(text=line, level=level))
+    result.toc_share = entries / total if total else 0.0
     return result
+
+
+def mark_table_of_contents(units: list[PageText]) -> None:
+    """
+    標出目錄頁（units 要照頁碼順序）。目錄只有被截斷的標題和頁碼，沒有實際資訊，搜尋時卻到處都會命中。
+
+    用整頁的內容判斷，不看章節：LBNL 的「Table of Contents」字比較小又置中，不會被認成標題；
+    而且目錄後面那頁（LBNL 第 4 頁的導言）前面沒有標題，如果靠「目錄標題延續到下一個標題」來排除，導言也會一起被刪掉。
+    - 有「Table of Contents」「Contents」標題、而且至少一半的行像目錄項目 → 目錄頁
+    - 緊接在目錄頁後面、至少一半的行也像目錄項目 → 目錄的續頁（ReliaTel 的目錄有 6 頁）
+    """
+    previous_is_toc = False
+    for unit in units:
+        unit.is_toc = unit.toc_share >= TOC_MIN_SHARE and (unit.toc_title or previous_is_toc)
+        previous_is_toc = unit.is_toc
 
 
 def extract_document(pdf: Path, document_id: str, pdftotext: str | None = None) -> list[PageText]:
@@ -164,4 +194,5 @@ def extract_document(pdf: Path, document_id: str, pdftotext: str | None = None) 
             if sum(len(line.text) for line in unit.lines if line.level == 0) >= layout.min_panel_chars:
                 units.append(unit)
     units.sort(key=lambda unit: (unit.page, unit.printed_page or 0))
+    mark_table_of_contents(units)
     return units
