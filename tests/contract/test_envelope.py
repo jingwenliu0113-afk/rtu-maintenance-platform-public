@@ -12,7 +12,9 @@
 
 import importlib
 import warnings
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi import APIRouter, FastAPI
@@ -20,6 +22,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 import app as app_package
+from app.common import db
 from app.common.errors import ApiError, register_error_handlers
 from app.common.schemas import ErrorEnvelope, Evidence, SuccessEnvelope
 from app.main import app
@@ -227,42 +230,62 @@ def test_health_returns_valid_envelope():
 
 CASE_ID = "11111111-1111-4111-8111-111111111111"
 
-# docs/03 第 4.2 節的最小合法請求。M3 owner 之後把欄位改成必填，這支測試仍然成立。
-M3_MINIMAL_REQUEST = {
-    "telemetry_dataset_id": "lbnl-rtu-experimental-v1",
-    "telemetry_window_id": "exp_case_001_window_01",
-    "observations": [
-        {
-            "timestamp": "2026-09-21T09:00:00+08:00",
-            "outdoor_air_temp_c": 30.2,
-            "return_air_temp_c": 25.1,
-            "mixed_air_temp_c": 27.4,
-            "supply_air_temp_c": 15.8,
-            "oa_damper_command_pct": 42.0,
-            "fan_status": 1,
-            "cooling_call": 1,
-            "economizer_enabled": 1,
-        }
-    ],
-    "source_evidence_ids": [],
-}
+def _m3_window(rows: int = 120) -> dict:
+    """docs/03 第 4.2 節的 canonical 欄位，每分鐘一筆、共 2 小時；M3 真實版本不會因為「時窗太短」拒答。"""
+    start = datetime(2026, 9, 21, 9, 0, tzinfo=timezone(timedelta(hours=8)))
+    return {
+        "telemetry_dataset_id": "lbnl-rtu-experimental-v1",
+        "telemetry_window_id": "exp_case_001_window_01",
+        "observations": [
+            {
+                "timestamp": (start + timedelta(minutes=i)).isoformat(),
+                "outdoor_air_temp_c": 30.2 + 0.01 * i,
+                "return_air_temp_c": 25.1,
+                "mixed_air_temp_c": 27.4 + 0.005 * i,
+                "supply_air_temp_c": 15.8 + 0.01 * (i % 5),
+                "oa_damper_command_pct": 42.0,
+                "fan_status": 1,
+                "cooling_call": 1,
+                "economizer_enabled": 1,
+            }
+            for i in range(rows)
+        ],
+        "source_evidence_ids": [],
+    }
 
 
-def test_mock_fault_analysis_returns_valid_envelope():
-    """M3 範例端點：確認範本本身是合格的，組員照抄才不會錯。"""
-    response = client.post(f"/api/v1/cases/{CASE_ID}/fault-analyses", json=M3_MINIMAL_REQUEST)
+def _as_supervisor() -> TestClient:
+    """M3 執行分析只限主管（docs/06 第 3 節的寫入要登入）。假資料版不看登入，一樣會過。"""
+    browser = TestClient(app)
+    assert browser.post("/api/v1/demo/session", json={"account_id": "supervisor_a"}).status_code == 200
+    return browser
+
+
+def test_mock_fault_analysis_returns_valid_envelope(use_test_database):
+    """M3 端點：假資料版和真實版都要回合格的 SuccessEnvelope，evidence 裡模組自己加的欄位不能被丟掉。"""
+    case_id = str(uuid4())
+    with db.connect() as conn:  # 真實版本會檢查案件存在（fault_analyses.case_id 參照 cases）
+        conn.execute("INSERT INTO cases (case_id, state) VALUES (%s, 'PENDING_ANALYSIS')", (case_id,))
+    response = _as_supervisor().post(f"/api/v1/cases/{case_id}/fault-analyses", json=_m3_window())
     assert response.status_code == 201, (
         f"建立型的 POST 成功要回 201 Created（docs/03 第 4.2 節），實際回了 {response.status_code}：{response.text}"
     )
 
     envelope = SuccessEnvelope.model_validate(response.json())
-    assert envelope.case_id == CASE_ID, "回傳的 case_id 必須等於網址裡的 case_id"
+    assert envelope.case_id == case_id, "回傳的 case_id 必須等於網址裡的 case_id"
     assert envelope.module == "rtu_fault_analysis"
     assert envelope.confidence is None or 0.0 <= envelope.confidence <= 1.0, (
         "confidence 必須介於 0 到 1 之間，不適用時請填 None"
     )
-    # evidence 裡模組自己加的欄位（feature）要原樣出現在回應裡，不能被丟掉
-    assert response.json()["evidence"][0].get("feature") == "oa_damper_command_pct"
+    assert envelope.model_version, "model_version 不可以空白，規則版也要填"
+
+    evidence = response.json()["evidence"]
+    assert evidence, "至少要有一項可以追溯的證據"
+    for item in evidence:
+        assert item["type"] and item["id"]
+        if item["type"] == "model_feature":
+            # evidence 裡模組自己加的欄位（feature）要原樣出現在回應裡，不能被丟掉
+            assert item.get("feature"), "model_feature 的 feature 欄位被丟掉了"
 
 
 # --------------------------------------------------------------------------
@@ -282,9 +305,9 @@ def test_evidence_keeps_module_specific_fields():
 
 
 def test_missing_required_field_returns_error_envelope_400():
-    """缺必填欄位要回 400 ErrorEnvelope（FastAPI 預設的 422 不符合 docs/06）。"""
+    """缺必填欄位要回 400 ErrorEnvelope（FastAPI 預設的 422 不符合 docs/06）。先登入主管，才會檢查到欄位。"""
     secret = "不應該出現在錯誤回應裡的使用者輸入"
-    response = client.post(f"/api/v1/cases/{CASE_ID}/fault-analyses", json={"note": secret})
+    response = _as_supervisor().post(f"/api/v1/cases/{CASE_ID}/fault-analyses", json={"note": secret})
     assert response.status_code == 400, f"缺欄位應回 400，實際 {response.status_code}：{response.text}"
 
     envelope = ErrorEnvelope.model_validate(response.json())
