@@ -12,5 +12,7 @@
 | `case_state.py` | 改案件狀態（M1 用）：照 M5 的狀態機規則檢查，再改狀態、記狀態歷程、寫稽核紀錄 |
 | `cases.py` | 共用案件頁 `GET /api/v1/cases/{case_id}`（整合案件視圖） |
 | `llm.py` | 叫模型（只有 M4、M5）：只用選型的 Gemma 4、只連本機 |
+| `assets.py` | 展示要用的檔案（Golden Case 素材、M4 手冊 PDF）在不在、雜湊對不對；健康檢查的 `assets` |
+| `smoke.py` | 開機檢查：`python -m app.common.smoke`，網站、資料庫、migration、資產、模型一次查完 |
 
 用法都寫在根目錄的 `README.md`「怎麼寫你的 API」。

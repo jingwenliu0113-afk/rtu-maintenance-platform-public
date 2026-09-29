@@ -81,6 +81,14 @@ def migrate(url: str | None = None) -> list[str]:
     return done
 
 
+def pending_migrations(url: str | None = None) -> list[str]:
+    """還沒執行的 migration（檔名）；資料表都是最新的就回傳空的。"""
+    with connect(url) as conn:
+        exists = conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0]
+        applied = {row[0] for row in conn.execute("SELECT filename FROM schema_migrations")} if exists else set()
+    return [path.name for path in sorted(MIGRATIONS_DIR.glob("*.sql")) if path.name not in applied]
+
+
 def seed(url: str | None = None) -> None:
     """放入展示用的資料（db/seed.sql）。已經存在的會跳過，可以重複執行。"""
     with connect(url) as conn:
