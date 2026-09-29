@@ -1,0 +1,2366 @@
+{
+  "components": {
+    "schemas": {
+      "ChecklistItem": {
+        "description": "檢查清單的一項：檢查什麼、有沒有通過。",
+        "properties": {
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item",
+          "passed"
+        ],
+        "title": "ChecklistItem",
+        "type": "object"
+      },
+      "Completion": {
+        "description": "技師送驗時交的完工回報（docs/05 第 5.5 節）。做了什麼一定要寫，至少要有一項檢查結果。",
+        "properties": {
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "checklist_results": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "minItems": 1,
+            "title": "Checklist Results",
+            "type": "array"
+          },
+          "technician_note": {
+            "title": "Technician Note",
+            "type": "string"
+          },
+          "work_summary": {
+            "minLength": 1,
+            "title": "Work Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "work_summary",
+          "checklist_results",
+          "attachments",
+          "technician_note"
+        ],
+        "title": "Completion",
+        "type": "object"
+      },
+      "DecisionSuggestionRequest": {
+        "description": "請求格式照 docs/05 第 5.2 節：M1～M4 各自的紀錄 ID。缺了必填欄位，會自動回 400 ErrorEnvelope。",
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "fault_analysis_id": {
+            "title": "Fault Analysis Id",
+            "type": "string"
+          },
+          "intake_id": {
+            "title": "Intake Id",
+            "type": "string"
+          },
+          "knowledge_answer_id": {
+            "title": "Knowledge Answer Id",
+            "type": "string"
+          },
+          "method": {
+            "default": "llm",
+            "enum": [
+              "llm",
+              "rule_baseline"
+            ],
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "intake_id",
+          "fault_analysis_id",
+          "knowledge_answer_id"
+        ],
+        "title": "DecisionSuggestionRequest",
+        "type": "object"
+      },
+      "DraftEditRequest": {
+        "description": "請求格式照 docs/05 第 5.4 節。沒填的欄位代表不修改，但至少要改一個。",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "edit_reason": {
+            "minLength": 1,
+            "title": "Edit Reason",
+            "type": "string"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "recommended_actions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Actions"
+          },
+          "safety_notes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Notes"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_version",
+          "edit_reason"
+        ],
+        "title": "DraftEditRequest",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "ErrorEnvelope": {
+        "description": "所有錯誤回應的外框。五個模組共用。",
+        "properties": {
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Case Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          },
+          "module": {
+            "enum": [
+              "intake",
+              "evidence_ocr",
+              "rtu_fault_analysis",
+              "maintenance_knowledge_rag",
+              "work_order_decision",
+              "common"
+            ],
+            "title": "Module",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "error",
+            "default": "error",
+            "title": "Status",
+            "type": "string"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "error"
+        ],
+        "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "Evidence": {
+        "additionalProperties": true,
+        "description": "一項可追溯的證據。每個模組的判斷都要附上來源。\n\ntype 和 id 是必填；各模組可以再加自己的欄位（例如 M4 的 citation_id、page、\nsection、excerpt，M3 的 feature），會原樣保留在回應裡（docs/06 第 5.2 節）。",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "type": {
+            "enum": [
+              "document_chunk",
+              "image",
+              "sensor_window",
+              "message",
+              "model_feature",
+              "record"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "FaultAnalysisRequest": {
+        "description": "請求格式照 docs/03 第 4.2 節。缺了必填欄位，會自動回 400 ErrorEnvelope。",
+        "properties": {
+          "observations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "source_evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Evidence Ids",
+            "type": "array"
+          },
+          "telemetry_dataset_id": {
+            "title": "Telemetry Dataset Id",
+            "type": "string"
+          },
+          "telemetry_window_id": {
+            "title": "Telemetry Window Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "telemetry_dataset_id",
+          "telemetry_window_id"
+        ],
+        "title": "FaultAnalysisRequest",
+        "type": "object"
+      },
+      "KnowledgeQueryRequest": {
+        "description": "請求格式照 docs/04 第 4.2 節。缺了 query 或 query 空白，會自動回 400 ErrorEnvelope。",
+        "properties": {
+          "audience": {
+            "default": "supervisor",
+            "enum": [
+              "supervisor",
+              "technician"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "fault_analysis_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fault Analysis Id"
+          },
+          "query": {
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "source_evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Evidence Ids",
+            "type": "array"
+          },
+          "top_k": {
+            "default": 5,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "KnowledgeQueryRequest",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "description": "要登入哪一個 Demo 帳號。多送的欄位（例如自己填的 role）會被忽略。",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "SuccessEnvelope": {
+        "description": "所有成功回應的外框。五個模組共用。",
+        "properties": {
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "module": {
+            "enum": [
+              "intake",
+              "evidence_ocr",
+              "rtu_fault_analysis",
+              "maintenance_knowledge_rag",
+              "work_order_decision",
+              "common"
+            ],
+            "title": "Module",
+            "type": "string"
+          },
+          "needs_human_review": {
+            "default": true,
+            "title": "Needs Human Review",
+            "type": "boolean"
+          },
+          "processing_ms": {
+            "default": 0,
+            "title": "Processing Ms",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "success",
+            "enum": [
+              "success",
+              "partial",
+              "needs_review"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "module",
+          "model_version"
+        ],
+        "title": "SuccessEnvelope",
+        "type": "object"
+      },
+      "WorkOrderActionRequest": {
+        "description": "請求格式照 docs/05 第 5.5 節。action 只能填 state_machine.py 列出的 8 個動作，填別的回 400。\n每個動作一定要填的欄位（例如 reject 要有 note），沒填回 400。",
+        "properties": {
+          "action": {
+            "enum": [
+              "request_more_information",
+              "approve",
+              "reject",
+              "assign",
+              "start_work",
+              "submit_for_verification",
+              "verify_and_close",
+              "return_to_work"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Id"
+          },
+          "completion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Completion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "verification_checklist": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChecklistItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Checklist"
+          }
+        },
+        "required": [
+          "action",
+          "expected_version"
+        ],
+        "title": "WorkOrderActionRequest",
+        "type": "object"
+      },
+      "WorkOrderDraftRequest": {
+        "description": "請求格式照 docs/05 第 5.3 節。",
+        "properties": {
+          "decision_suggestion_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Suggestion Id"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "recommended_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommended Actions",
+            "type": "array"
+          },
+          "safety_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Safety Notes",
+            "type": "array"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "priority"
+        ],
+        "title": "WorkOrderDraftRequest",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "五個模組與共用的 API。x-status 是 planned 的網址還沒做好，照 x-contract 寫的契約做。更新方式：python -m app.common.openapi",
+    "title": "企業 AI 維運案件協作平台",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/cases": {
+      "post": {
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "建立案件：產生 case_id、intake_id 與不透明的 case_code",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}": {
+      "get": {
+        "description": "整合案件視圖：案件狀態、狀態歷程、五個模組各有哪些紀錄。看不到的案件回 404。",
+        "operationId": "read_case_api_v1_cases__case_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Read Case",
+        "tags": [
+          "共用：案件"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/decision-suggestions": {
+      "post": {
+        "description": "依 M1～M4 的結果產生工單建議（預設 AI 版，不能用時改用固定模板）。主管和 AI（system_agent）可以用（docs/06 第 3 節）。\n只是建議，不會改案件狀態；建議原樣保留（包含模型的原始輸出），並記一筆稽核紀錄。",
+        "operationId": "create_decision_suggestion_api_v1_cases__case_id__decision_suggestions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionSuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Create Decision Suggestion",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/evidence": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "列出案件的證據",
+        "tags": [
+          "M2"
+        ],
+        "x-contract": "docs/02 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}/evidence/images": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "上傳圖片、驗證檔案、計算雜湊並建立 evidence_id",
+        "tags": [
+          "M2"
+        ],
+        "x-contract": "docs/02 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}/fault-analyses": {
+      "post": {
+        "description": "依感測資料判斷 RTU 故障類別。目前回傳固定假資料。",
+        "operationId": "create_fault_analysis_api_v1_cases__case_id__fault_analyses_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaultAnalysisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Create Fault Analysis",
+        "tags": [
+          "M3 RTU 故障分析"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/fault-analyses/latest": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "取得案件最新的故障分析",
+        "tags": [
+          "M3"
+        ],
+        "x-contract": "docs/03 第 4.3 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}/intake": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "取得目前的報修草稿、來源證據、缺漏與警示",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "儲存人工修正，留下修改稽核紀錄",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}/intake/messages": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "接收新訊息，抽取欄位並回傳下一個必要追問",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}/intake/submit": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "驗證必要欄位，向共用狀態機提出進入分析",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/cases/{case_id}/knowledge-queries": {
+      "post": {
+        "description": "依案件問題查核准手冊，回傳有引用的回答或拒答。目前回傳固定假資料。",
+        "operationId": "create_knowledge_query_api_v1_cases__case_id__knowledge_queries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeQueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Create Knowledge Query",
+        "tags": [
+          "M4 維修知識查證"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/work-order-drafts": {
+      "post": {
+        "description": "建立等待主管核准的工單草稿。這不是核准。\n有引用決策建議時，建議的警告和證據引用一起帶進草稿，主管看得到（docs/05 第 10 節）。",
+        "operationId": "create_work_order_draft_api_v1_cases__case_id__work_order_drafts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "同一個請求重送時用同一個值",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "同一個請求重送時用同一個值",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Create Work Order Draft",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/work-orders": {
+      "get": {
+        "description": "查一個案件的工單。一個案件只有一張，但照契約用清單回傳。",
+        "operationId": "list_case_work_orders_api_v1_cases__case_id__work_orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "List Case Work Orders",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/demo/session": {
+      "delete": {
+        "description": "登出。",
+        "operationId": "log_out_api_v1_demo_session_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Log Out",
+        "tags": [
+          "共用：Demo 登入"
+        ]
+      },
+      "get": {
+        "description": "查詢現在登入的是誰。",
+        "operationId": "who_am_i_api_v1_demo_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Who Am I",
+        "tags": [
+          "共用：Demo 登入"
+        ]
+      },
+      "post": {
+        "description": "登入（或換成）一個 Demo 帳號。",
+        "operationId": "log_in_api_v1_demo_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Log In",
+        "tags": [
+          "共用：Demo 登入"
+        ]
+      }
+    },
+    "/api/v1/evidence/{evidence_id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "取得原圖中繼資料、OCR 結果、信心與覆核狀態",
+        "tags": [
+          "M2"
+        ],
+        "x-contract": "docs/02 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/evidence/{evidence_id}/ocr": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "品質檢查、畫面校正、OCR 與結構化解析",
+        "tags": [
+          "M2"
+        ],
+        "x-contract": "docs/02 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/evidence/{evidence_id}/review": {
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evidence_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "人工確認、修正、駁回或要求重拍",
+        "tags": [
+          "M2"
+        ],
+        "x-contract": "docs/02 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/fault-analyses/{fault_analysis_id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fault_analysis_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "取得一筆故障分析",
+        "tags": [
+          "M3"
+        ],
+        "x-contract": "docs/03 第 4.3 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/fault-analyses/{fault_analysis_id}/reviews": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fault_analysis_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "主管人工覆核（保留原本的模型判斷）",
+        "tags": [
+          "M3"
+        ],
+        "x-contract": "docs/03 第 4.3 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "description": "服務健康檢查。\n\n這也是給五個模組抄的範例：\n回傳一律用 SuccessEnvelope，自己的東西放在 data 裡面。",
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/v1/integrations/line-simulator/events": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "本機 LINE 模擬事件：跟真實 webhook 走同一套處理",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/integrations/line/webhook": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "成功"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "真實 LINE webhook：驗證簽章、事件去重，只處理非敏感命令",
+        "tags": [
+          "M1"
+        ],
+        "x-contract": "docs/01 第 5.1 節",
+        "x-status": "planned"
+      }
+    },
+    "/api/v1/knowledge-answers/{knowledge_answer_id}": {
+      "get": {
+        "description": "查一筆回答（M5 用 knowledge_answer_id 拿答案）。目前回傳固定假資料。",
+        "operationId": "read_knowledge_answer_api_v1_knowledge_answers__knowledge_answer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "knowledge_answer_id",
+            "required": true,
+            "schema": {
+              "title": "Knowledge Answer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Read Knowledge Answer",
+        "tags": [
+          "M4 維修知識查證"
+        ]
+      }
+    },
+    "/api/v1/knowledge/documents/{document_id}/chunks/{chunk_id}": {
+      "get": {
+        "description": "開啟引用的原文段落（頁碼、章節、原文）。不屬於任何案件，所以 case_id 是 null。目前回傳固定假資料。",
+        "operationId": "read_document_chunk_api_v1_knowledge_documents__document_id__chunks__chunk_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chunk_id",
+            "required": true,
+            "schema": {
+              "title": "Chunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Read Document Chunk",
+        "tags": [
+          "M4 維修知識查證"
+        ]
+      }
+    },
+    "/api/v1/knowledge/reindex": {
+      "post": {
+        "description": "依文件清冊重建索引，產生新的 index version。只有 Demo 管理可以用。目前不會真的重建，回傳固定假資料。",
+        "operationId": "reindex_api_v1_knowledge_reindex_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Reindex",
+        "tags": [
+          "M4 維修知識查證"
+        ]
+      }
+    },
+    "/api/v1/work-orders": {
+      "get": {
+        "description": "跨案件的工單清單，例如主管的待核准佇列：?case_state=PENDING_SUPERVISOR_APPROVAL。\n不屬於單一案件，所以 case_id 是 null（docs/06 第 5.2 節）。技師只看得到指派給自己的。",
+        "operationId": "list_work_orders_api_v1_work_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "case_state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "INTAKE_DRAFT",
+                    "NEEDS_INFORMATION",
+                    "PENDING_ANALYSIS",
+                    "PENDING_SUPERVISOR_APPROVAL",
+                    "APPROVED",
+                    "REJECTED",
+                    "ASSIGNED",
+                    "IN_PROGRESS",
+                    "PENDING_VERIFICATION",
+                    "CLOSED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Case State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "List Work Orders",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{work_order_id}": {
+      "get": {
+        "description": "查一張工單的完整內容。技師只看得到指派給自己的。",
+        "operationId": "get_work_order_api_v1_work_orders__work_order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "work_order_id",
+            "required": true,
+            "schema": {
+              "title": "Work Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Get Work Order",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{work_order_id}/actions": {
+      "post": {
+        "description": "核准、退回、指派、開始作業、送驗、結案等動作。角色不對回 403、狀態或版本不對回 409。",
+        "operationId": "perform_work_order_action_api_v1_work_orders__work_order_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "work_order_id",
+            "required": true,
+            "schema": {
+              "title": "Work Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "同一個請求重送時用同一個值",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "同一個請求重送時用同一個值",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Perform Work Order Action",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{work_order_id}/audit-events": {
+      "get": {
+        "description": "查一張工單的稽核紀錄：誰、什麼時候、根據哪些版本、做了什麼。只有主管和稽核看得到。",
+        "operationId": "list_audit_events_api_v1_work_orders__work_order_id__audit_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "work_order_id",
+            "required": true,
+            "schema": {
+              "title": "Work Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "List Audit Events",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/work-orders/{work_order_id}/draft": {
+      "patch": {
+        "description": "主管修改草稿內容，版本加一。修改不等於核准，狀態不變；原本的內容和證據引用保留。",
+        "operationId": "edit_work_order_draft_api_v1_work_orders__work_order_id__draft_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "work_order_id",
+            "required": true,
+            "schema": {
+              "title": "Work Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "同一個請求重送時用同一個值",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "同一個請求重送時用同一個值",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Edit Work Order Draft",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    }
+  }
+}
