@@ -6,5 +6,8 @@
 
 fastapi[standard]
 itsdangerous        # Demo 登入的 session 用它簽章，防止被竄改
+numpy               # M3 故障分析的數值計算
+pandas              # M3 整理感測資料（離線訓練、評估用）
 psycopg[binary]     # 讓 Python 連上共用的 PostgreSQL 資料庫
 pytest
+scikit-learn        # M3 的 Random Forest 模型；模型檔只能在同一版載入，所以版本一定要照 constraints.txt
