@@ -1,10 +1,10 @@
 """
-Mac 開機檢查、資產檢查｜測試（docs/08 G2：Mac 輕量啟動、API、DB、資產路徑檢查；docs/06 第 5.1 節：健康檢查回報資產）
+Mac 檢查、資產檢查｜測試（docs/08 G2：Mac 輕量啟動、API、DB、資產路徑檢查；docs/06 第 5.1 節：健康檢查回報資產）
 
 - 資產清單：Golden Case 已放進來的素材、M4 清冊裡核准的手冊 PDF（data_factory/work/m4_sources）
 - 檔案在、雜湊對 → ok；不在 → missing；雜湊不對 → hash_mismatch
 - 健康檢查 /api/v1/health 多一項 assets
-- 開機檢查 python -m app.common.smoke：全部過就回 0；有沒過的回 1，並寫出哪一項、怎麼修；模型沒開只是提醒
+- Mac 檢查 python -m app.common.smoke：全部過就回 0；有沒過的回 1，並寫出哪一項、怎麼修；模型沒開只是提醒
 - 資料庫的 migration 有沒有全部做過
 
 有些要用資料庫（docker compose up -d）；用的是 _test 資料庫。
@@ -74,7 +74,7 @@ def test_health_reports_assets(monkeypatch):
     assert {"service", "database", "model", "assets"} <= set(data)
 
 
-# ---------- 開機檢查 ----------
+# ---------- Mac 檢查 ----------
 
 def test_no_pending_migrations_after_migrate(use_test_database):
     """migration 都做過了，就沒有待做的。"""

@@ -1,5 +1,5 @@
 """
-Mac 開機檢查（docs/08 G2：Mac 輕量啟動、API、DB、資產路徑檢查；第 3 週起每次整合前在正式 Mac 跑；共用，組長）
+Mac 檢查（docs/08 G2：Mac 輕量啟動、API、DB、資產路徑檢查；docs/08 第 4 節：第 3 週起每週在正式 Mac 跑一次；共用，組長）
 
     python -m app.common.smoke
 

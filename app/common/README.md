@@ -14,6 +14,6 @@
 | `llm.py` | 叫模型（只有 M4、M5）：只用選型的 Gemma 4、只連本機 |
 | `assets.py` | 展示要用的檔案（Golden Case 素材、M4 手冊 PDF）在不在、雜湊對不對；健康檢查的 `assets` |
 | `openapi.py` | 產生 API 規格檔 `docs/openapi.json`：`python -m app.common.openapi`（契約的網址、還沒做好的標 planned） |
-| `smoke.py` | 開機檢查：`python -m app.common.smoke`，網站、資料庫、migration、資產、模型一次查完 |
+| `smoke.py` | Mac 檢查：`python -m app.common.smoke`，網站、資料庫、migration、資產、模型一次查完 |
 
 用法都寫在根目錄的 `README.md`「怎麼寫你的 API」。

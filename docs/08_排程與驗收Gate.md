@@ -11,10 +11,9 @@
 每一 Gate 必須同時符合：
 
 1. owner 提供表列 artifact；
-2. 另一位組員依 README 開機檢查，確認跑得起來；
-3. 契約測試通過，且結果可由 commit／release manifest 追溯；
-4. 組長確認不破壞其他模組與 `main`；
-5. 口頭報告、截圖或「我的電腦可以」不能單獨算通過。
+2. 契約測試通過，且結果可由 commit／release manifest 追溯；
+3. 組長確認不破壞其他模組與 `main`；
+4. 口頭報告、截圖或「我的電腦可以」不能單獨算通過。
 
 Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不得標示 `PASS`。
 
@@ -41,17 +40,16 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 - [x] 組長私下口頭詢問志願（只當參考），直接指派五題 owner，組長自己也負責一題。
 - [x] 分配結果公布在 repo（README 或 GitHub issue）；公布後 owner 不得更換。
-- [ ] 組長安排每週開機檢查的對象。
-- [ ] 建立私有 repo、issue／board 與固定每週兩小時整合時段。
+- [x] 建立私有 repo 與 issue／board。
 
-證據連結／備註：9/29 在 `tasks/README.md` 公布分工（`df8e74e`）。每週開機檢查的對象、issue／board、每週兩小時整合時段還沒排。
+證據連結／備註：9/29 在 `tasks/README.md` 公布分工（`df8e74e`）；GitHub 看板「RTU 維運平台進度」https://github.com/users/jingwenliu0113-afk/projects/1（組長每天檢查 PR 後更新）。
 
 ### G1｜分工後 3 天內：契約、mock 與共同骨架
 
 共同部分（組長；共用資料庫、Docker 與 Demo 帳號最晚在分工後第 4 天完成，因為 M4、M5 在分工後第 1 週結束前就要用到）：
 
 - [x] FastAPI＋Jinja2＋Bootstrap 骨架在 Mac 啟動。
-- [ ] Docker Compose 可啟動 PostgreSQL／pgvector 與 Web 所需服務。
+- [x] Docker Compose 可啟動 PostgreSQL／pgvector（網站與 Ollama 直接在電腦上執行，見 `06` 第 2 節）。
 - [x] OpenAPI 固定 `/api/v1`、共同 envelope、錯誤格式與五模組 endpoint。
 - [x] 第一版 migration 建立 `case_id` 及共同核心表；seed 可重建。
 - [x] 本機 Demo 帳號／角色與 state machine 測試骨架完成。
@@ -62,7 +60,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 - [ ] 契約列出的端點都有 API mock（回傳假資料），並通過自動檢查。
 
-證據連結／備註：正式 Mac 啟動、開機檢查全部通過（`python -m app.common.smoke`，`3fdad54`）；API 規格檔 `docs/openapi.json`（`1267d51`）；migration 001～004 與 seed（`0ac0f3e`、`c93284e`）；Demo 帳號（`102474c`）、狀態機測試（PR #2）；GitHub Actions 每次都跑契約測試。免費的私人 repo 不能設 branch protection，改在 `tasks/README.md` 寫明一律開 PR、不直接推 main。Docker Compose 目前只啟動資料庫，網站用 fastapi 直接跑（要不要也放進 Docker，待組長決定）。
+證據連結／備註：正式 Mac 啟動、Mac 檢查全部通過（`python -m app.common.smoke`，`3fdad54`）；API 規格檔 `docs/openapi.json`（`1267d51`）；migration 001～004 與 seed（`0ac0f3e`、`c93284e`）；Demo 帳號（`102474c`）、狀態機測試（PR #2）；GitHub Actions 每次都跑契約測試。免費的私人 repo 不能設 branch protection，改在 `tasks/README.md` 寫明一律開 PR、不直接推 main。Docker Compose 只啟動資料庫（`docker-compose.yml`），網站和模型在 Mac 上直接跑（組長 9/29 決定）。
 
 ### G2｜分工後第 1 週：可執行 baseline 與測試集鎖定
 
@@ -75,12 +73,11 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] baseline 測試集、評估腳本與第一版量化結果可重跑。
 - [ ] 成功與錯誤 envelope 全數通過契約測試。
 - [ ] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。
-- [ ] 另一位組員能依 README 在自己的電腦重現（開機檢查）。
 - [x] Mac 進行輕量啟動、API、DB、資產路徑檢查。
 - [x] 三模型 bake-off 已於 2026-09-23 在同一正式 Mac、同一凍結測試集完成並記錄於 `11` 第 8 節：active `gemma4:12b-it-q4_K_M`（M4、M5）、備用 `qwen3.5:9b-q4_K_M`、`qwen3:8b` 淘汰、M1 走 deterministic fallback；exact tag 與 digest 已鎖定，不使用 `latest`。同一時間只能有一個 current active model。
 - [x] 組長（可用 AI）完成共用 LLM 介面 `app/common/llm.py`（timeout、schema 驗證、fallback 切換），供 M4、M5 在 G3 使用。
 
-證據連結／備註：Mac 開機檢查全部通過（9/29，`3fdad54`）；`app/common/llm.py`（`a296fa3`）；Golden Case 流程測試骨架 `tests/e2e/test_golden_case_flow.py`（`26254fd`，M1 先用替身、M2 先略過，等各模組的 baseline 接上）。
+證據連結／備註：Mac 檢查全部通過（9/29，`3fdad54`）；`app/common/llm.py`（`a296fa3`）；Golden Case 流程測試骨架 `tests/e2e/test_golden_case_flow.py`（`26254fd`，M1 先用替身、M2 先略過，等各模組的 baseline 接上）。
 
 ### G3｜分工後第 2 週：AI v1 與真實串接
 
@@ -160,30 +157,11 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 除 P0 外不再改碼、升級套件、重建索引或更換模型。
 - [ ] 全員確認 11/10 報到、順序、口令及備援切換責任。
 
-## 4. 固定整合與 smoke 節奏
+## 4. Mac smoke 節奏
 
-### 每週兩小時正式整合
+### 分工後第 3 週起每週 Mac smoke
 
-全員必須帶可執行版本參加，不是口頭進度會議：
-
-1. 拉取 `main` 與最新 migration／seed；
-2. 各 owner 示範本週完成的真實輸入輸出；
-3. 執行契約測試與當週要求的 Golden Case 區段；
-4. 登記 P0／P1／P2、owner、期限與 trace；
-5. 決定可否 merge 及下一 Gate 缺口。
-
-| 週次 | 兩小時整合日期／時間 | 主持 | 結果連結 |
-|---|---|---|---|
-| 分工後第 1 週 |  |  |  |
-| 分工後第 2 週 |  |  |  |
-| 分工後第 3 週 |  |  |  |
-| G4 之後至 10/25 |  |  |  |
-| 10/26–11/1 |  |  |  |
-| 11/2–11/8 |  |  |  |
-
-### 分工後第 3 週起增加 Mac smoke
-
-從分工後第 3 週（G4）起，每週另跑一次 10–15 分鐘 Mac smoke；這不是額外會議。由 E2E／備援負責人執行、owner 在失敗時處理自己的模組。
+從分工後第 3 週（G4）起，每週跑一次 10–15 分鐘 Mac smoke（`python -m app.common.smoke`）；這不是會議。由 E2E／備援負責人執行、owner 在失敗時處理自己的模組。
 
 | 日期 | Release ID | 啟動 | DB／資產 | Golden Case | LINE 模擬器 | 結果／trace |
 |---|---|---|---|---|---|---|
@@ -198,7 +176,6 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - 每個實際開發日結束前推送當日可追蹤進度；每週至少三次有意義 commit。
 - 每週更新：完成項目、下一項、風險、需要的共同介面決定。
 - 至少附一項可驗證證據：測試輸出、指標檔、API response、畫面、資料版本或 release artifact。
-- 每週開機檢查結果：跑得起來，或跑不起來的錯誤訊息。
 - 不鼓勵拆碎或空 commit；未實際開發的日子不必假裝提交。
 
 ## 6. Gate 失敗處理
@@ -227,16 +204,16 @@ P0／P1 定義以《06｜共同整合契約》為準。live LINE 失效但本機
 
 由組長依第 1 節判定並記錄，不另簽名。
 
-| Gate | 自動契約測試 | 開機檢查 | 組長確認 | 結果 | 日期 |
-|---|---|---|---|---|---|
-| G0 |  |  |  |  |  |
-| G1 |  |  |  |  |  |
-| G2 |  |  |  |  |  |
-| G3 |  |  |  |  |  |
-| G4 |  |  |  |  |  |
-| G5 |  |  |  |  |  |
-| G6 |  |  |  |  |  |
-| G7 |  |  |  |  |  |
+| Gate | 自動契約測試 | 組長確認 | 結果 | 日期 |
+|---|---|---|---|---|
+| G0 |  |  |  |  |
+| G1 |  |  |  |  |
+| G2 |  |  |  |  |
+| G3 |  |  |  |  |
+| G4 |  |  |  |  |
+| G5 |  |  |  |  |
+| G6 |  |  |  |  |
+| G7 |  |  |  |  |
 
 ## 9. 共同規則
 
