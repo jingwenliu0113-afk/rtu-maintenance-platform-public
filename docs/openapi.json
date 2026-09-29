@@ -354,6 +354,37 @@
         "title": "FaultAnalysisRequest",
         "type": "object"
       },
+      "FaultAnalysisReviewRequest": {
+        "description": "人工覆核請求（docs/03 第 4.3 節）。\n\nactor_id 只供顯示與稽核比對；真正身分與 supervisor 權限要取自已驗證 session，\n共用登入機制還沒做好，目前尚未比對。",
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "review_label": {
+            "enum": [
+              "normal",
+              "oa_damper_stuck",
+              "incorrect_economizer_setpoint",
+              "supply_air_temperature_sensor_bias",
+              "unknown"
+            ],
+            "title": "Review Label",
+            "type": "string"
+          },
+          "review_note": {
+            "title": "Review Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_label",
+          "review_note",
+          "actor_id"
+        ],
+        "title": "FaultAnalysisReviewRequest",
+        "type": "object"
+      },
       "KnowledgeQueryRequest": {
         "description": "請求格式照 docs/04 第 4.2 節。缺了 query 或 query 空白，會自動回 400 ErrorEnvelope。",
         "properties": {
@@ -978,12 +1009,15 @@
     },
     "/api/v1/cases/{case_id}/fault-analyses/latest": {
       "get": {
+        "description": "取得這個案件最新一筆故障分析。目前回傳固定假資料。",
+        "operationId": "get_latest_fault_analysis_api_v1_cases__case_id__fault_analyses_latest_get",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
             }
           }
@@ -997,7 +1031,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1020,12 +1054,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "取得案件最新的故障分析",
+        "summary": "Get Latest Fault Analysis",
         "tags": [
-          "M3"
-        ],
-        "x-contract": "docs/03 第 4.3 節",
-        "x-status": "planned"
+          "M3 RTU 故障分析"
+        ]
       }
     },
     "/api/v1/cases/{case_id}/intake": {
@@ -1694,12 +1726,15 @@
     },
     "/api/v1/fault-analyses/{fault_analysis_id}": {
       "get": {
+        "description": "用 fault_analysis_id 取得單筆故障分析。目前只有假資料那一筆。",
+        "operationId": "get_fault_analysis_api_v1_fault_analyses__fault_analysis_id__get",
         "parameters": [
           {
             "in": "path",
             "name": "fault_analysis_id",
             "required": true,
             "schema": {
+              "title": "Fault Analysis Id",
               "type": "string"
             }
           }
@@ -1713,7 +1748,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1736,26 +1771,37 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "取得一筆故障分析",
+        "summary": "Get Fault Analysis",
         "tags": [
-          "M3"
-        ],
-        "x-contract": "docs/03 第 4.3 節",
-        "x-status": "planned"
+          "M3 RTU 故障分析"
+        ]
       }
     },
     "/api/v1/fault-analyses/{fault_analysis_id}/reviews": {
       "post": {
+        "description": "主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。",
+        "operationId": "create_fault_analysis_review_api_v1_fault_analyses__fault_analysis_id__reviews_post",
         "parameters": [
           {
             "in": "path",
             "name": "fault_analysis_id",
             "required": true,
             "schema": {
+              "title": "Fault Analysis Id",
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaultAnalysisReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1765,7 +1811,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1788,12 +1834,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "主管人工覆核（保留原本的模型判斷）",
+        "summary": "Create Fault Analysis Review",
         "tags": [
-          "M3"
-        ],
-        "x-contract": "docs/03 第 4.3 節",
-        "x-status": "planned"
+          "M3 RTU 故障分析"
+        ]
       }
     },
     "/api/v1/health": {

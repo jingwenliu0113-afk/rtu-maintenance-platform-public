@@ -92,7 +92,7 @@ def test_get_unknown_fault_analysis_returns_404():
 
 def test_create_review_keeps_model_label_and_review_label():
     response = client.post(f"/api/v1/fault-analyses/{FAULT_ANALYSIS_ID}/reviews", json=REVIEW_REQUEST)
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
 
     data = SuccessEnvelope.model_validate(response.json()).data
     assert data["model_label"] == "oa_damper_stuck", "覆核不可以覆寫模型原判"

@@ -152,7 +152,8 @@ def get_fault_analysis(fault_analysis_id: str) -> SuccessEnvelope:
     return _mock_analysis(MOCK_CASE_ID, MOCK_DATASET_ID, MOCK_WINDOW_ID)
 
 
-@router.post("/fault-analyses/{fault_analysis_id}/reviews", response_model=SuccessEnvelope, status_code=201)
+# 覆核是對既有分析的動作，回 200（docs/06 第 5.2 節；組長在 app/common/openapi.py 的契約清單定為 200）
+@router.post("/fault-analyses/{fault_analysis_id}/reviews", response_model=SuccessEnvelope, status_code=200)
 def create_fault_analysis_review(fault_analysis_id: str, body: FaultAnalysisReviewRequest) -> SuccessEnvelope:
     """主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。"""
     _ensure_fault_analysis_id(fault_analysis_id)
