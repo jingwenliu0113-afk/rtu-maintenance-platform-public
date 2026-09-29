@@ -14,6 +14,12 @@ from app.main import app
 
 # 模組 → 契約規定的網址（方法, 路徑）
 MOUNTED = {
+    "M3 故障分析（docs/03 第 4.2、4.3 節）": [
+        ("post", "/api/v1/cases/{case_id}/fault-analyses"),
+        ("get", "/api/v1/cases/{case_id}/fault-analyses/latest"),
+        ("get", "/api/v1/fault-analyses/{fault_analysis_id}"),
+        ("post", "/api/v1/fault-analyses/{fault_analysis_id}/reviews"),
+    ],
     "M4 查手冊（docs/04 第 4.2、4.3 節）": [
         ("post", "/api/v1/cases/{case_id}/knowledge-queries"),
         ("get", "/api/v1/knowledge-answers/{knowledge_answer_id}"),
