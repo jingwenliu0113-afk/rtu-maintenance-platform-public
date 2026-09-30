@@ -249,3 +249,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---- 作業系統自己產生的檔案 ----
+# Mac 的 Finder 會在打開過的資料夾放 .DS_Store；不擋掉的話，VS Code 會一直顯示有沒提交的變更
+.DS_Store
