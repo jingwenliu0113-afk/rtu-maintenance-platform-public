@@ -26,7 +26,7 @@ from app.common.errors import register_error_handlers
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
 from app.modules.knowledge import index
 from app.modules.knowledge.router import router
-from app.modules.knowledge.tests.synthetic_corpus import GUIDE, write_corpus
+from app.modules.knowledge.tests.synthetic_corpus import GUIDE, PASSAGES, write_corpus
 
 # 用一個只掛 M4 的小 app 來測：其他模組就算壞了，也不影響 M4 的測試。
 m4_app = FastAPI()
@@ -127,7 +127,8 @@ def test_baseline_returns_manual_passages_with_citations(indexed):
     assert top["citation_id"] == "C1"
     for field in ("document_id", "document_title", "document_version", "page", "section", "excerpt", "score"):
         assert top[field] not in (None, ""), field
-    assert top["source_url"] == f"/api/v1/knowledge/documents/{GUIDE}/chunks/{GUIDE}-p010-c01"
+    # 引用帶著回答建立時的索引版本（之後換了索引，打開的還是這一段）
+    assert top["source_url"] == f"/api/v1/knowledge/documents/{GUIDE}/chunks/{GUIDE}-p010-c01?index_version={indexed}"
     assert envelope.needs_human_review  # 規則版只列原文，要人讀過
 
 
@@ -296,6 +297,31 @@ def test_unknown_chunk_returns_404_and_login_is_required(indexed):
     assert client.get(f"/api/v1/knowledge/documents/{GUIDE}/chunks/{GUIDE}-p999-c01").status_code == 404
     m4_app.dependency_overrides.clear()
     assert client.get(f"/api/v1/knowledge/documents/{GUIDE}/chunks/{GUIDE}-p010-c01").status_code == 401
+
+
+def test_citation_stays_on_the_index_version_of_the_answer(indexed, tmp_path):
+    """
+    換了索引、同一個 chunk_id 的內容變了：舊回答的引用連結開到的還是回答建立時那一版的原文；
+    指定的版本沒有這段就回 404，不會改開別的版本。
+    """
+    act_as("supervisor_a")
+    old_answer = ask(new_case()).json()
+    top = old_answer["evidence"][0]
+    assert top["chunk_id"] == f"{GUIDE}-p010-c01"
+
+    changed = [(GUIDE, 10, "Outdoor Air Damper Fault Detection",
+                "Outdoor Air Damper Fault Detection\nRevised text: check the outdoor air damper actuator first.")]
+    changed += [passage for passage in PASSAGES if passage[1] != 10]
+    new_version = index.build_index("test", *write_corpus(tmp_path / "new", changed))["index_version"]
+    assert new_version != indexed
+
+    pinned = client.get(top["source_url"]).json()["data"]
+    assert (pinned["index_version"], pinned["index_active"]) == (indexed, False)
+    assert "compares the commanded outdoor air damper position" in pinned["text"]
+    latest = client.get(f"/api/v1/knowledge/documents/{GUIDE}/chunks/{GUIDE}-p010-c01").json()["data"]
+    assert latest["index_version"] == new_version and latest["text"].endswith("actuator first.")
+    missing = client.get(f"/api/v1/knowledge/documents/{GUIDE}/chunks/{GUIDE}-p010-c01?index_version=rtu-kb-v1-00000000")
+    assert missing.status_code == 404
 
 
 # ---------- 重建索引 ----------

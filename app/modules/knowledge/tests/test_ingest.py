@@ -13,7 +13,8 @@ import re
 
 import pytest
 
-from app.modules.knowledge.ingest import chunker, poppler
+from app.modules.knowledge.index import index_version_for
+from app.modules.knowledge.ingest import build_chunks, chunker, poppler
 from app.modules.knowledge.ingest.check_chunks import glued_words, lines_in_order
 from app.modules.knowledge.ingest.chunker import chunk_document
 from app.modules.knowledge.ingest.extract import (LAYOUTS, Layout, PageText, TextLine, classify_lines,
@@ -292,3 +293,48 @@ def test_lines_must_appear_in_order_on_the_page():
     page = "Damper\nCheck the damper actuator\nlinkage and the command signal.\nFilters"
     assert lines_in_order("Damper\nlinkage and the command signal.", page) is None
     assert lines_in_order("linkage and the command signal.\nDamper", page) == "Damper"
+
+
+# ---------- 只比對、不寫檔（build_chunks --check） ----------
+
+def cut_result(pages):
+    """假裝切好的結果：pages 是 {頁碼: 內文}；rag_manifest 只放比對會用到的欄位。"""
+    chunks = chunk_document("DOC", [unit(page, [heading("Damper"), body(text)]) for page, text in pages.items()])
+    set_sha = build_chunks.chunk_set_sha256(chunks)
+    return chunks, {"chunk_set_sha256": set_sha, "extractor": {"version": "26.09.0"},
+                    "documents": [{"document_id": "DOC", "chunks": len(chunks)}],
+                    "index_version": index_version_for(set_sha)}
+
+
+def committed(tmp_path, pages):
+    """repo 裡已經提交的段落清單（寫進暫存資料夾）。"""
+    chunks, manifest = cut_result(pages)
+    build_chunks.write_outputs(chunks, manifest, tmp_path / "work" / "chunks.jsonl", tmp_path)
+    return tmp_path
+
+
+def test_check_same_chunks_has_no_differences(tmp_path):
+    release = committed(tmp_path, {1: SENTENCE, 2: SENTENCE})
+    chunks, manifest = cut_result({1: SENTENCE, 2: SENTENCE})
+    assert build_chunks.compare(release, build_chunks.manifest_rows(chunks), manifest) == []
+
+
+def test_check_lists_added_removed_and_changed_chunks(tmp_path):
+    release = committed(tmp_path, {1: SENTENCE, 2: SENTENCE})
+    chunks, manifest = cut_result({1: SENTENCE + " Replace the actuator.", 3: SENTENCE})
+    manifest["extractor"]["version"] = "25.07.0"
+    differences = build_chunks.compare(release, build_chunks.manifest_rows(chunks), manifest)
+    assert "rag_manifest extractor.version：'26.09.0' → '25.07.0'" in differences
+    assert any(line.startswith("rag_manifest index_version") for line in differences)
+    assert "少了段落 DOC-p002-c01" in differences and "多了段落 DOC-p003-c01" in differences
+    assert any(line.startswith("段落 DOC-p001-c01 變了：char_count") for line in differences)
+
+
+def test_check_mode_writes_nothing(tmp_path, monkeypatch):
+    """--check 只比對：repo 裡的兩個清單檔和段落檔都不會被蓋掉。"""
+    release = committed(tmp_path, {1: SENTENCE})
+    before = {path.name: path.read_bytes() for path in [*release.glob("*.*"), *(release / "work").glob("*")]}
+    monkeypatch.setattr(build_chunks, "cut", lambda source_dir, manifest_csv: cut_result({1: SENTENCE, 2: SENTENCE}))
+    _, differences = build_chunks.check(tmp_path / "pdfs", tmp_path / "document_manifest.csv", release)
+    assert "多了段落 DOC-p002-c01" in differences
+    assert {path.name: path.read_bytes() for path in [*release.glob("*.*"), *(release / "work").glob("*")]} == before
