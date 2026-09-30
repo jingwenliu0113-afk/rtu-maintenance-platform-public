@@ -80,7 +80,7 @@
       <p class="small mb-2">索引 <code>{{ overview.version.index_version }}</code>，{{ overview.version.chunk_count }} 段（{{ overview.version.chunker }}，{{ overview.version.created_at|taipei_time }} 建立）</p>
       <ul class="small mb-0 ps-3">
         {% for doc in overview.documents %}
-        <li>{{ doc.title }}（版本 {{ doc.document_version }}）{% if not doc.pdf %} <span class="text-body-secondary">— 這台電腦沒有 PDF</span>{% endif %}</li>
+        <li>{{ doc.title }}（版本 {{ doc.document_version }}）{% if not doc.pdf %} <span class="text-body-secondary">— 這台電腦沒有 PDF（或檔案跟清冊記的不一樣）</span>{% endif %}</li>
         {% endfor %}
       </ul>
       {% else %}
@@ -182,7 +182,7 @@
     statusBox.append(box);
   }
 
-  function citationCard(item) {
+  function citationCard(item, indexVersion) {
     const card = el('article', 'card h-100');
     const header = el('div', 'card-header d-flex justify-content-between gap-2 small');
     header.append(el('strong', '', `${item.citation_id}　${item.document_title}（版本 ${item.document_version}）`));
@@ -193,7 +193,9 @@
     body.append(el('blockquote', 'border-start ps-2 mb-2', item.excerpt));
     const links = el('div', 'd-flex flex-wrap gap-2');
     const chunkLink = el('a', 'btn btn-sm btn-outline-primary', '看原文段落');
-    chunkLink.href = `/demo/knowledge/chunks/${encodeURIComponent(item.document_id)}/${encodeURIComponent(item.chunk_id)}`;
+    // 帶著回答建立時的索引版本：之後換了索引，打開的還是當時引用的那段
+    chunkLink.href = `/demo/knowledge/chunks/${encodeURIComponent(item.document_id)}/${encodeURIComponent(item.chunk_id)}`
+      + `?index_version=${encodeURIComponent(indexVersion)}`;
     links.append(chunkLink);
     if (config.pdf_documents.includes(item.document_id)) {
       const pdfLink = el('a', 'btn btn-sm btn-outline-secondary', `開 PDF 第 ${item.page} 頁`);
@@ -244,7 +246,7 @@
       const grid = el('div', 'row g-2');
       envelope.evidence.forEach((item) => {
         const column = el('div', 'col-md-6');
-        column.append(citationCard(item));
+        column.append(citationCard(item, data.retrieval.index_version));
         grid.append(column);
       });
       resultBox.append(grid);

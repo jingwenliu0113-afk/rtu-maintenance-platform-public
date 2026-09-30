@@ -13,7 +13,7 @@
 {% if pdf %}
 <p><a class="btn btn-sm btn-outline-secondary" href="/demo/knowledge/documents/{{ chunk.document_id }}/pdf#page={{ chunk.page }}" target="_blank" rel="noopener">在 PDF 打開第 {{ chunk.page }} 頁</a></p>
 {% else %}
-<p class="small text-body-secondary">這台電腦沒有這份手冊的 PDF，只能看下面的原文。</p>
+<p class="small text-body-secondary">這台電腦沒有這份手冊的 PDF（或檔案跟清冊記的不一樣），只能看下面的原文。</p>
 {% endif %}
 
 <section id="chunk-text" class="border rounded p-3 bg-body-tertiary">

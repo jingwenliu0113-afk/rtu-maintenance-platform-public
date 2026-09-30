@@ -145,17 +145,21 @@ def read_answer(knowledge_answer_id: str, actor: Actor) -> dict[str, Any]:
     return _record(*row)
 
 
-def read_chunk(conn: psycopg.Connection, document_id: str, chunk_id: str) -> dict[str, Any] | None:
+def read_chunk(conn: psycopg.Connection, document_id: str, chunk_id: str,
+               index_version: str | None = None) -> dict[str, Any] | None:
     """
-    一段原文。同一個 chunk_id 在好幾個索引版本裡都有時，優先用使用中的版本，其次是最新的版本
-    （舊回答引用的段落，換了索引版本也開得回來）。找不到回 None。
+    一段原文。有指定 index_version 時只找那個版本（回答的引用連結都帶著回答建立時的版本，
+    之後換了索引、同一個 chunk_id 的內容變了，打開的還是當時引用的那段）。
+    沒指定時（舊的連結），同一個 chunk_id 在好幾個索引版本裡都有，優先用使用中的版本，其次是最新的版本。
+    找不到回 None。
     """
     row = conn.execute(
         "SELECT c.chunk_id, c.document_id, d.title, d.document_version, c.page, c.printed_page, c.section, "
         "c.heading_path, c.text, c.index_version, v.is_active FROM knowledge_chunks c "
         "JOIN knowledge_index_versions v USING (index_version) JOIN knowledge_documents d USING (document_id) "
-        "WHERE c.document_id = %s AND c.chunk_id = %s ORDER BY v.is_active DESC, v.created_at DESC LIMIT 1",
-        (document_id, chunk_id)).fetchone()
+        "WHERE c.document_id = %s AND c.chunk_id = %s AND (%s::text IS NULL OR c.index_version = %s) "
+        "ORDER BY v.is_active DESC, v.created_at DESC LIMIT 1",
+        (document_id, chunk_id, index_version, index_version)).fetchone()
     if row is None:
         return None
     keys = ("chunk_id", "document_id", "document_title", "document_version", "page", "printed_page", "section",

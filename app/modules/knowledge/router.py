@@ -12,9 +12,10 @@ M4 維修知識 RAG 查證 — API 路由（契約 docs/04 第 4.2、4.3 節）
 
 import time
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.common import audit, db
@@ -46,8 +47,11 @@ class KnowledgeQueryRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=5)  # 預設及上限都是 5
 
 
-def _evidence(number: int, hit: retrieval.Hit) -> dict[str, Any]:
-    """一筆引用：citation_id 是 C1、C2……；source_url 開得到那一段原文（不是文件首頁）。"""
+def _evidence(number: int, hit: retrieval.Hit, index_version: str) -> dict[str, Any]:
+    """
+    一筆引用：citation_id 是 C1、C2……；source_url 開得到那一段原文（不是文件首頁），
+    而且帶著回答建立時的索引版本：之後換了索引，打開的還是當時引用的那段。
+    """
     return {
         "type": "document_chunk",
         "id": hit.chunk_id,
@@ -62,13 +66,14 @@ def _evidence(number: int, hit: retrieval.Hit) -> dict[str, Any]:
         "chunk_id": hit.chunk_id,
         "excerpt": hit.excerpt,
         "score": hit.score,
-        "source_url": f"/api/v1/knowledge/documents/{hit.document_id}/chunks/{hit.chunk_id}",
+        "source_url": (f"/api/v1/knowledge/documents/{hit.document_id}/chunks/{hit.chunk_id}"
+                       f"?index_version={quote(index_version, safe='')}"),
     }
 
 
 def baseline_answer(query: str, phrases: list[str], hits: list[retrieval.Hit], index_version: str) -> dict[str, Any]:
     """規則版的回答：找得到就列出原文段落（grounded），找不到就是證據不足（不憑空回答）。"""
-    evidence = [_evidence(number, hit) for number, hit in enumerate(hits, start=1)]
+    evidence = [_evidence(number, hit, index_version) for number, hit in enumerate(hits, start=1)]
     grounded = bool(evidence)
     refusal = None if grounded else (NO_TERMS if not phrases else NO_HITS)
     return {
@@ -148,10 +153,16 @@ def read_knowledge_answer(knowledge_answer_id: str, actor: Actor = Depends(curre
 
 
 @router.get("/knowledge/documents/{document_id}/chunks/{chunk_id}", response_model=SuccessEnvelope)
-def read_document_chunk(document_id: str, chunk_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """開啟引用的原文段落（PDF 頁碼、章節、原文）。手冊內容不屬於任何案件，所以 case_id 是 null。"""
+def read_document_chunk(document_id: str, chunk_id: str, actor: Actor = Depends(current_actor),
+                        index_version: Annotated[str | None, Query(
+                            description="回答建立時的索引版本（引用的 source_url 都有帶）；沒帶就用使用中的版本")] = None,
+                        ) -> SuccessEnvelope:
+    """
+    開啟引用的原文段落（PDF 頁碼、章節、原文）。手冊內容不屬於任何案件，所以 case_id 是 null。
+    有帶 index_version 時只開那個版本的段落，那個版本沒有這段就回 404。
+    """
     with db.connect() as conn:
-        chunk = store.read_chunk(conn, document_id, chunk_id)
+        chunk = store.read_chunk(conn, document_id, chunk_id, index_version)
     if chunk is None:
         raise ApiError(404, "CHUNK_NOT_FOUND", "找不到這段原文", module=MODULE)
     return SuccessEnvelope(
