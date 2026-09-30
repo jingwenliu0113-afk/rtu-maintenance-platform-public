@@ -92,7 +92,7 @@
       "actor": "system_agent",
       "channel": "API",
       "input": {
-        "sensor_fragment": "（待 M3 負責人補：見 assets 的 m3_sensor_fragment）"
+        "sensor_fragment": "inputs/m3_sensor_fragment_oa_damper_stuck.json"
       },
       "expected": {
         "label": "oa_damper_stuck",
@@ -229,7 +229,7 @@
       "kind": "unknown_or_low_confidence",
       "module": "M3、M5",
       "input": {
-        "sensor_fragment": "（待 M3 負責人補：一段分不出類別的片段）"
+        "sensor_fragment": "inputs/m3_sensor_fragment_unknown.json"
       },
       "expected": "M3 標成低信心或 unknown；M5 的草稿加警告，不寫成已確認的故障"
     },
@@ -282,12 +282,21 @@
     },
     {
       "asset_id": "m3_sensor_fragment",
-      "status": "pending_owner",
-      "path": null,
-      "source": "LBNL FDD Data Sets: Roof Top Unit（https://faultdetection.lbl.gov/dataset/rtu/）裡一段 oa_damper_stuck 的 case file；M3 負責人下載官方 ZIP 後選定，不可用 M3 鎖定測試的 group；另選一段分不出類別的片段給反例",
-      "source_version": null,
+      "status": "ready",
+      "path": "inputs/m3_sensor_fragment_oa_damper_stuck.json",
+      "source": "LBNL FDD Data Sets: Roof Top Unit（https://faultdetection.lbl.gov/dataset/rtu/，DOI 10.25984/1881324） ORNL_RTU/OA_damper_stuck_100_Spring_2021.csv 的時窗 OA_damper_stuck_100_Spring_2021_20210406T1200（M3 validation，不是鎖定測試）；主案例：外氣風門卡在 100%，模型判為 oa_damper_stuck",
+      "source_version": "archive sha256 9de1dc2e0d997d6e9f130ded3eb3c196fdf4b36005e60f9978351f44e452e5fa；case file sha256 ab28d4fec242475483117b23ccc6d0ae7c6cb5e34d8c19c66ab7d8f07d1cda92",
       "owner": "M3",
-      "sha256": null
+      "sha256": "8ae339b6155a05a15dbabe9f765e28306af0765107ffb3d3e1d6e2184a41941e"
+    },
+    {
+      "asset_id": "m3_sensor_fragment_unknown",
+      "status": "ready",
+      "path": "inputs/m3_sensor_fragment_unknown.json",
+      "source": "LBNL FDD Data Sets: Roof Top Unit（https://faultdetection.lbl.gov/dataset/rtu/，DOI 10.25984/1881324） ORNL_RTU/ERTU_Fall_2020.csv 的時窗 ERTU_Fall_2020_20200912T1600（M3 validation，不是鎖定測試）；反例：模型信心未達門檻，應標低信心並回 unknown",
+      "source_version": "archive sha256 9de1dc2e0d997d6e9f130ded3eb3c196fdf4b36005e60f9978351f44e452e5fa；case file sha256 c334af6748a3f67c89a9814b40146d67f7a47bd46908b2bc40d52b6e32978e95",
+      "owner": "M3",
+      "sha256": "00cf7f39d64e50b86f801f9977bc2fc29158e82facc5340b77942e50db639281"
     },
     {
       "asset_id": "m4_documents",
