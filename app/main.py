@@ -15,6 +15,7 @@ from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
 from app.modules.fault_analysis.router import router as fault_analysis_router
+from app.modules.knowledge.pages import pages as knowledge_pages
 from app.modules.knowledge.router import router as knowledge_router
 from app.modules.work_order.pages import pages as work_order_pages
 from app.modules.work_order.router import router as work_order_router
@@ -70,6 +71,7 @@ app.include_router(work_order_router)
 
 # 各模組的頁面（pages.py）掛在這裡，網址 /demo 開頭。上方導覽的連結在 app/web 的 NAV_LINKS。
 app.include_router(fault_analysis_pages)
+app.include_router(knowledge_pages)
 app.include_router(work_order_pages)
 
 # 整合頁（組長負責）：一個案件從報修到結案的完整時間線，網址 /demo/cases

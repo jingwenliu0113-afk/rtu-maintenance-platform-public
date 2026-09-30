@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% set ANSWER_STATUS = {"grounded": "有依據", "insufficient_evidence": "證據不足", "conflicting_sources": "文件互相衝突", "blocked_input": "擋下的輸入"} %}
+{% block title %}M4 查手冊｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
+  <h1 class="h4 mb-0">M4 查手冊</h1>
+  <span class="small text-body-secondary">只根據核准的手冊回答，每一段都附上可以點回原文的引用；手冊沒有的，會明確說查不到。</span>
+</div>
+
+<div class="row g-3">
+  {# ---------- 左邊：案件與上游資料 ---------- #}
+  <div class="col-lg-4">
+    <section id="case-picker" class="border rounded p-3 mb-3">
+      <h2 class="h6">1. 選擇案件</h2>
+      <form method="get" action="/demo/knowledge" class="d-flex gap-2">
+        <label class="visually-hidden" for="case-select">案件</label>
+        <select class="form-select form-select-sm" id="case-select" name="case_id" required>
+          <option value="">— 請選擇案件 —</option>
+          {% for item in selectable_cases %}
+          <option value="{{ item.case_id }}"{% if item.case_id == case_id %} selected{% endif %}>{{ item.case_id[:8] }}（{{ item.state|state_label }}）</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-sm btn-outline-primary text-nowrap" type="submit">選這個案件</button>
+      </form>
+      {% if not selectable_cases %}<p class="small text-body-secondary mt-2 mb-0">目前沒有你可以查看的案件。</p>{% endif %}
+      {% if case_error %}<div class="alert alert-warning small mt-2 mb-0" role="alert">{{ case_error }}</div>{% endif %}
+    </section>
+
+    {% if view %}
+    <section id="upstream" class="border rounded p-3 mb-3">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <h2 class="h6 mb-0">案件的上游資料</h2>
+        <span class="badge text-bg-warning">尚未人工確認</span>
+      </div>
+      <p class="small text-body-secondary">M2、M3 是 AI 或規則的輸出，還沒經過人工確認，只能當查手冊的背景，不是已確認的事實。</p>
+      <dl class="small mb-2">
+        <dt>案件</dt><dd><code>{{ view.case.case_id }}</code>（{{ view.case.state|state_label }}）</dd>
+        <dt>M3 故障分析</dt>
+        <dd>
+          {% if view.fault_analyses %}
+          <ul class="mb-0 ps-3">
+            {% for item in view.fault_analyses %}
+            <li>{{ item.label or "（無法判定）" }}{% if item.confidence is not none %}，信心 {{ "%.2f"|format(item.confidence) }}{% endif %}{% if item.low_confidence %} <span class="badge text-bg-danger">低信心</span>{% endif %}
+              <span class="text-body-secondary">（{{ item.model_version }}，{{ item.created_at|taipei_time }}）</span></li>
+            {% endfor %}
+          </ul>
+          {% else %}還沒有資料{% endif %}
+        </dd>
+        <dt>M2 照片辨識</dt>
+        <dd>
+          {% if view.ocr_results %}
+          <ul class="mb-0 ps-3">
+            {% for item in view.ocr_results %}<li>辨識結果 <code>{{ item.ocr_result_id[:8] }}</code>（人工確認：{{ item.review_status }}）</li>{% endfor %}
+          </ul>
+          {% elif view.evidence %}照片 {{ view.evidence|length }} 張，還沒有辨識結果
+          {% else %}還沒有資料{% endif %}
+        </dd>
+      </dl>
+    </section>
+
+    <section id="previous-answers" class="border rounded p-3 mb-3">
+      <h2 class="h6">這個案件之前的查詢</h2>
+      {% if view.knowledge_answers %}
+      <ul class="list-unstyled small mb-0">
+        {% for item in view.knowledge_answers|reverse %}
+        <li class="d-flex align-items-center gap-2 mb-1">
+          <span class="badge {{ 'text-bg-success' if item.answer_status == 'grounded' else 'text-bg-warning' }}">{{ ANSWER_STATUS.get(item.answer_status, item.answer_status) }}</span>
+          <span class="text-body-secondary">{{ item.created_at|taipei_time }}</span>
+          <button type="button" class="btn btn-link btn-sm p-0 js-load-answer" data-answer-id="{{ item.knowledge_answer_id }}">顯示</button>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="small text-body-secondary mb-0">還沒有查詢過。</p>{% endif %}
+    </section>
+    {% endif %}
+
+    <section id="index-info" class="border rounded p-3">
+      <h2 class="h6">文件與索引版本</h2>
+      {% if overview.version %}
+      <p class="small mb-2">索引 <code>{{ overview.version.index_version }}</code>，{{ overview.version.chunk_count }} 段（{{ overview.version.chunker }}，{{ overview.version.created_at|taipei_time }} 建立）</p>
+      <ul class="small mb-0 ps-3">
+        {% for doc in overview.documents %}
+        <li>{{ doc.title }}（版本 {{ doc.document_version }}）{% if not doc.pdf %} <span class="text-body-secondary">— 這台電腦沒有 PDF</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="alert alert-warning small mb-0" role="alert">知識庫還沒建立索引，現在查不到任何東西。請 Demo 管理重建索引。</div>
+      {% endif %}
+    </section>
+  </div>
+
+  {# ---------- 右邊：問問題與回答 ---------- #}
+  <div class="col-lg-8">
+    <section id="ask" class="border rounded p-3 mb-3">
+      <h2 class="h6">2. 問手冊</h2>
+      {% if not view %}
+      <p class="small text-body-secondary mb-0">先在左邊選擇案件，才能問問題（回答會存在那個案件底下，給工單參考）。</p>
+      {% else %}
+      <form id="query-form" data-key="{{ new_key() }}">
+        <label class="form-label small" for="query">問題</label>
+        <textarea class="form-control mb-2" id="query" name="query" rows="2" maxlength="500" required placeholder="例如：外氣風門卡住時，依手冊要檢查哪些項目？"></textarea>
+        <div class="d-flex flex-wrap gap-1 mb-3" aria-label="範例問題">
+          {% for kind, text in examples %}
+          <button type="button" class="btn btn-sm btn-outline-secondary js-example" data-text="{{ text }}">{{ kind }}：{{ text }}</button>
+          {% endfor %}
+        </div>
+        <div class="row g-2 align-items-end">
+          <div class="col-md-5">
+            <label class="form-label small" for="fault-analysis">參考的故障分析（尚未人工確認）</label>
+            <select class="form-select form-select-sm" id="fault-analysis" name="fault_analysis_id">
+              <option value="">不參考</option>
+              {% for item in view.fault_analyses|reverse %}
+              <option value="{{ item.fault_analysis_id }}"{% if loop.first %} selected{% endif %}>{{ item.label or "（無法判定）" }}（{{ item.created_at|taipei_time }}）</option>
+              {% endfor %}
+            </select>
+          </div>
+          <fieldset class="col-md-4">
+            <legend class="form-label small mb-1">方法</legend>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="method" id="method-baseline" value="baseline" checked>
+              <label class="form-check-label small" for="method-baseline">規則版（不用 AI）</label>
+            </div>
+            <div class="form-check form-check-inline">
+              <input class="form-check-input" type="radio" name="method" id="method-rag" value="rag" disabled>
+              <label class="form-check-label small text-body-secondary" for="method-rag">AI 版（第 6 步完成後開放）</label>
+            </div>
+          </fieldset>
+          <div class="col-md-3 text-md-end">
+            <button class="btn btn-primary" type="submit" id="query-submit">查手冊</button>
+          </div>
+        </div>
+      </form>
+      {% endif %}
+    </section>
+
+    <div id="query-status" aria-live="polite"></div>
+    <section id="result" class="d-none"></section>
+  </div>
+</div>
+
+{# 頁面設定（案件、這台電腦有哪些 PDF）；用 JSON 放，不拼進 JavaScript 程式碼裡 #}
+<script type="application/json" id="knowledge-config">{{ page_config|tojson }}</script>
+<script>
+/*
+ * 查手冊頁的一點點 JavaScript：送出問題、顯示查詢中／逾時／失敗、把回答和引用畫出來。
+ * 能不能查、看不到的案件，一律由伺服器（API）檢查。內容一律用 textContent 放進去，不當成 HTML。
+ */
+(() => {
+  'use strict';
+  const config = JSON.parse(document.getElementById('knowledge-config').textContent);
+  const form = document.getElementById('query-form');
+  const statusBox = document.getElementById('query-status');
+  const resultBox = document.getElementById('result');
+  const TIMEOUT_MS = 30000;
+  const STATUS = {
+    grounded: ['有依據', 'text-bg-success'],
+    insufficient_evidence: ['證據不足', 'text-bg-warning'],
+    conflicting_sources: ['文件互相衝突', 'text-bg-warning'],
+    blocked_input: ['擋下的輸入', 'text-bg-danger'],
+  };
+  const METHOD = { keyword_baseline: '規則版（不用 AI）' };
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function newKey() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  function showStatus(kind, text) {
+    statusBox.replaceChildren();
+    if (!kind) return;
+    const box = el('div', `alert alert-${kind} d-flex align-items-center gap-2`);
+    box.setAttribute('role', kind === 'danger' ? 'alert' : 'status');
+    if (kind === 'info') box.append(el('span', 'spinner-border spinner-border-sm'));
+    box.append(el('span', '', text));
+    statusBox.append(box);
+  }
+
+  function citationCard(item) {
+    const card = el('article', 'card h-100');
+    const header = el('div', 'card-header d-flex justify-content-between gap-2 small');
+    header.append(el('strong', '', `${item.citation_id}　${item.document_title}（版本 ${item.document_version}）`));
+    if (item.score !== null && item.score !== undefined) header.append(el('span', 'badge text-bg-light border text-nowrap align-self-start', `分數 ${item.score}`));
+    const body = el('div', 'card-body small');
+    const where = `PDF 第 ${item.page} 頁` + (item.printed_page ? `（手冊印第 ${item.printed_page} 頁）` : '');
+    body.append(el('div', 'text-body-secondary mb-1', `${where}　章節：${item.section || '（沒有章節）'}`));
+    body.append(el('blockquote', 'border-start ps-2 mb-2', item.excerpt));
+    const links = el('div', 'd-flex flex-wrap gap-2');
+    const chunkLink = el('a', 'btn btn-sm btn-outline-primary', '看原文段落');
+    chunkLink.href = `/demo/knowledge/chunks/${encodeURIComponent(item.document_id)}/${encodeURIComponent(item.chunk_id)}`;
+    links.append(chunkLink);
+    if (config.pdf_documents.includes(item.document_id)) {
+      const pdfLink = el('a', 'btn btn-sm btn-outline-secondary', `開 PDF 第 ${item.page} 頁`);
+      pdfLink.href = `/demo/knowledge/documents/${encodeURIComponent(item.document_id)}/pdf#page=${item.page}`;
+      pdfLink.target = '_blank';
+      pdfLink.rel = 'noopener';
+      links.append(pdfLink);
+    }
+    body.append(links);
+    card.append(header, body);
+    return card;
+  }
+
+  function render(envelope) {
+    const data = envelope.data;
+    const [label, badgeClass] = STATUS[data.answer_status] || [data.answer_status, 'text-bg-secondary'];
+    resultBox.replaceChildren();
+    resultBox.className = 'border rounded p-3';
+
+    const head = el('div', 'd-flex flex-wrap align-items-center gap-2 mb-2');
+    head.append(el('h2', 'h6 mb-0', '3. 回答'), el('span', `badge ${badgeClass}`, label));
+    if (envelope.needs_human_review) head.append(el('span', 'badge text-bg-info', '需要人工複核'));
+    resultBox.append(head);
+    resultBox.append(el('p', 'small text-body-secondary mb-2', `問題：${data.query}`));
+
+    if (data.answer_status === 'grounded') {
+      resultBox.append(el('p', 'mb-2', data.answer));
+    } else {
+      const refusal = el('div', 'alert alert-warning mb-2');
+      refusal.setAttribute('role', 'alert');
+      refusal.append(el('strong', 'd-block mb-1', '查不到可以依據的手冊內容，系統不會自己編答案。'));
+      refusal.append(el('span', '', data.refusal_reason));
+      resultBox.append(refusal);
+    }
+    if (envelope.warnings && envelope.warnings.length) {
+      const list = el('ul', 'small text-body-secondary mb-2');
+      envelope.warnings.forEach((text) => list.append(el('li', '', text)));
+      resultBox.append(list);
+    }
+
+    const meta = [`方法：${METHOD[data.method] || data.method}`, `版本：${envelope.model_version}`,
+      `索引：${data.retrieval.index_version}`, `耗時：${envelope.processing_ms} ms`,
+      `回答編號：${data.knowledge_answer_id}`];
+    resultBox.append(el('p', 'small text-body-secondary mb-3', meta.join('　·　')));
+
+    if (envelope.evidence && envelope.evidence.length) {
+      resultBox.append(el('h3', 'h6', `引用（${envelope.evidence.length} 段）`));
+      const grid = el('div', 'row g-2');
+      envelope.evidence.forEach((item) => {
+        const column = el('div', 'col-md-6');
+        column.append(citationCard(item));
+        grid.append(column);
+      });
+      resultBox.append(grid);
+    }
+  }
+
+  async function request(method, url, body, key) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const headers = { Accept: 'application/json' };
+    if (body) headers['Content-Type'] = 'application/json';
+    if (key) headers['Idempotency-Key'] = key;
+    try {
+      const response = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined,
+        credentials: 'same-origin', signal: controller.signal });
+      let json = null;
+      try { json = await response.json(); } catch { /* 回的不是 JSON */ }
+      return { ok: response.ok, status: response.status, json };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function failureText(result) {
+    const error = result.json && result.json.error;
+    return error ? `${error.message}（${error.code}）` : `伺服器回應 ${result.status}`;
+  }
+
+  async function run(label, action) {
+    showStatus('info', `${label}中…`);
+    try {
+      const result = await action();
+      if (result.ok) {
+        showStatus(null);
+        render(result.json);
+      } else {
+        showStatus('danger', `${label}沒有成功：${failureText(result)}`);
+      }
+      return result;
+    } catch (error) {
+      showStatus('danger', error && error.name === 'AbortError'
+        ? `${label}逾時（超過 ${TIMEOUT_MS / 1000} 秒），請稍後再試`
+        : `${label}沒有成功：連不上伺服器，請稍後再試`);
+      return null;
+    }
+  }
+
+  document.querySelectorAll('.js-example').forEach((button) => {
+    button.addEventListener('click', () => {
+      document.getElementById('query').value = button.dataset.text;
+      document.getElementById('query').focus();
+    });
+  });
+
+  document.querySelectorAll('.js-load-answer').forEach((button) => {
+    button.addEventListener('click', () => run('讀取回答',
+      () => request('GET', `/api/v1/knowledge-answers/${encodeURIComponent(button.dataset.answerId)}`)));
+  });
+
+  if (form) {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = document.getElementById('query-submit');
+      const body = { query: form.elements.query.value };
+      if (form.elements.fault_analysis_id.value) body.fault_analysis_id = form.elements.fault_analysis_id.value;
+      submit.disabled = true;
+      const url = `/api/v1/cases/${encodeURIComponent(config.case_id)}/knowledge-queries`;
+      const result = await run('查詢', () => request('POST', url, body, form.dataset.key));
+      if (result && result.ok) form.dataset.key = newKey();  // 下一次查詢用新的 key；失敗重送沿用同一個
+      submit.disabled = false;
+    });
+  }
+})();
+</script>
+{% endblock %}

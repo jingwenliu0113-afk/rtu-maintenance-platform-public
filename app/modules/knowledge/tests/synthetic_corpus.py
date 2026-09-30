@@ -59,12 +59,14 @@ def write_corpus(folder: Path, passages: list[tuple] = PASSAGES, approved: bool 
     used = list(dict.fromkeys(item["document_id"] for item in chunks))
     with (folder / "document_manifest.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=["document_id", "title", "document_version", "download_url",
-                                                    "sha256", "license_review", "downloaded_at", "index_approved"],
+                                                    "sha256", "license_review", "downloaded_at", "local_filename",
+                                                    "index_approved"],
                                 lineterminator="\n")
         writer.writeheader()
         for document_id in used:
             writer.writerow({"document_id": document_id, **DOCUMENTS[document_id], "download_url": "",
                              "license_review": "test only", "downloaded_at": "2026-09-30",
+                             "local_filename": f"{document_id}.pdf",
                              "index_approved": "true" if approved else "false"})
 
     chunk_set = chunk_set_sha256(chunks)
