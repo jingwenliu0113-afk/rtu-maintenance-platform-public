@@ -20,6 +20,8 @@ from fastapi.testclient import TestClient
 from app.common import audit, case_state, db
 from app.common.auth import DEMO_ACCOUNTS
 from app.main import app
+from app.modules.knowledge import index
+from app.modules.knowledge.tests.synthetic_corpus import write_corpus
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = json.loads((ROOT / "fixtures/golden_case_001/golden_case.json").read_text(encoding="utf-8"))
@@ -31,7 +33,8 @@ HOW = {
     3: ("M2", "略過", "M2 還沒接上主程式；接上後上傳 inputs/m2_panel_alarm_E07.png，檢查警報碼和讀數"),
     4: ("M3", "API", "主管送 2 小時的感測資料給 POST /api/v1/cases/{case_id}/fault-analyses（先用風門卡在全開的合成資料）；"
                      "M3 放進 Golden Case 的感測片段後，改送那個檔"),
-    5: ("M4", "API", "POST /api/v1/cases/{case_id}/knowledge-queries（現在是假資料）"),
+    5: ("M4", "API", "主管呼叫 POST /api/v1/cases/{case_id}/knowledge-queries（規則版：全文檢索前 5 段原文）；"
+                     "自動檢查上沒有手冊 PDF，先用 M4 的合成迷你手冊建索引，Mac 上用真的索引"),
     6: ("M5", "API", "主管建立工單草稿"),
     7: ("M5", "API", "主管核准"),
     8: ("M5", "API", "指派、技師開始作業、填完工回報送驗"),
@@ -77,7 +80,7 @@ def test_every_golden_case_step_is_covered():
     assert {item["step"]: item["module"] for item in GOLDEN["steps"]} == {number: how[0] for number, how in HOW.items()}
 
 
-def test_golden_case_walks_to_closed():
+def test_golden_case_walks_to_closed(tmp_path):
     """同一個 case_id 照劇本的狀態順序走到結案；M1 和 M5 的紀錄在同一條稽核鏈上；整合頁看得到。"""
     intake = step(2)["expected"]["fields"]
 
@@ -99,9 +102,10 @@ def test_golden_case_walks_to_closed():
     assert analysis.status_code == 201, analysis.text
     assert (analysis.json()["case_id"], analysis.json()["data"]["label"]) == (case_id, step(4)["expected"]["label"])
 
-    # 步驟 5（API）：M4 查手冊
-    knowledge = TestClient(app).post(f"/api/v1/cases/{case_id}/knowledge-queries",
-                                     json={"query": step(5)["input"]["question"]})
+    # 步驟 5（API）：M4 查手冊（規則版），主管查；自動檢查上沒有手冊 PDF，先用合成迷你手冊建索引
+    index.build_index("golden_case", *write_corpus(tmp_path / "m4_corpus"))
+    knowledge = supervisor.post(f"/api/v1/cases/{case_id}/knowledge-queries", headers=key(),
+                                json={"query": step(5)["input"]["question"]})
     assert knowledge.status_code == 201, knowledge.text
     assert (knowledge.json()["case_id"], knowledge.json()["data"]["answer_status"]) == (
         case_id, step(5)["expected"]["answer_status"])

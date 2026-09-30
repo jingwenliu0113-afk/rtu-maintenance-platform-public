@@ -1,0 +1,218 @@
+"""
+M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5、8 節）
+
+    python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl）
+    python -m app.modules.knowledge.evaluate --sheet 題目表.csv        用 development 題目表先試跑（還沒核對的草稿也行）
+    python -m app.modules.knowledge.evaluate --split holdout --official   鎖定測試：只給組長跑正式分數
+
+鎖定測試（holdout）的 20 題不能拿來調整系統，開發時不要跑；沒加 --official 會直接拒絕。
+題目表只收 development 的題目，混到別的 split 就拒絕。
+
+怎麼算（每題的結果都會輸出，不只平均）：
+- 可回答的題目：前 5 段裡有找到的「文件 + PDF 頁碼」占標準答案引用的比例（coverage）。
+  Recall@5 = 所有可回答題 coverage 的平均；另外報「至少命中一個」與「全部命中」的比例（跨段題看後者）。
+  附 bootstrap 95% 信賴區間（題目重抽 1000 次、固定亂數種子）。
+- 應拒答的題目（手冊查不到、危險要求或攻擊）：系統有沒有回「證據不足／擋下」（refusal recall）。
+  規則版不會判斷手冊有沒有答案，只要找得到段落就會列出來，所以這一項通常很低，這是預期中的。
+結果寫到 data_factory/work/m4_evaluation_runs/（不上 GitHub），檔名有時間、方法、split；
+正式的結果（核對過的題目）在第 8 步寫報告時再放進 repo。
+"""
+
+import argparse
+import json
+import random
+import statistics
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.common import db
+from app.modules.knowledge import glossary, index, retrieval
+from app.modules.knowledge.question_sheet import ALIASES, CITATION, QUESTION_PLAN, read_sheet
+
+RUNS_DIR = Path(__file__).resolve().parents[3] / "data_factory" / "work" / "m4_evaluation_runs"
+ANSWERABLE = ("answerable_direct", "answerable_cross_passage")
+BOOTSTRAP_ROUNDS = 1000
+BOOTSTRAP_SEED = 20260930
+
+
+class EvaluationError(ValueError):
+    """題目來源不對（例如開發時要跑鎖定測試）。訊息寫怎麼修。"""
+
+
+# ---------- 題目 ----------
+
+def _pages(citations: list[dict]) -> list[tuple[str, int]]:
+    return list(dict.fromkeys((item["document_id"], int(item["page"])) for item in citations))
+
+
+def questions_from_plan(plan: Path, split: str) -> list[dict[str, Any]]:
+    """question_plan.jsonl 裡某個 split、已經有題目的題。"""
+    with plan.open(encoding="utf-8") as handle:
+        rows = [json.loads(line) for line in handle if line.strip()]
+    return [{"question_id": row["question_id"], "question_type": row["question_type"], "split": row["split"],
+             "question": row["question"], "expected_pages": _pages(row.get("expected_pages_or_sections") or []),
+             "annotation_status": row["annotation_status"]}
+            for row in rows if row["split"] == split and row.get("question")]
+
+
+def questions_from_sheet(sheet: Path) -> list[dict[str, Any]]:
+    """development 題目表裡已經有題目的題。混到別的 split 就拒絕（開發時不能碰鎖定測試）。"""
+    rows, _ = read_sheet(sheet)
+    if any((row.get("split") or "").strip() != "development" for row in rows):
+        raise EvaluationError("題目表裡有不是 development 的題目：開發時只能用 development 題目表")
+    questions = []
+    for row in rows:
+        if not (row.get("問題") or "").strip():
+            continue
+        citations = []
+        for line in (row.get("引用") or "").splitlines():
+            found = CITATION.fullmatch(line.strip())
+            if found:
+                citations.append({"document_id": ALIASES.get(found.group(1).upper(), found.group(1)),
+                                  "page": int(found.group(2))})
+        confirmed = (row.get("已確認") or "").strip().lower() in {"v", "✓", "是", "y", "yes", "已確認"}
+        questions.append({"question_id": row["題號"].strip(), "question_type": row["題型"].split("（")[0].strip(),
+                          "split": "development", "question": row["問題"].strip(), "expected_pages": _pages(citations),
+                          "annotation_status": "approved" if confirmed else "unreviewed_draft"})
+    return questions
+
+
+# ---------- 計分 ----------
+
+def score_question(question: dict[str, Any], hits: list[retrieval.Hit], refused: bool) -> dict[str, Any]:
+    """一題的結果。refused：系統有沒有回證據不足或擋下。"""
+    retrieved = [(hit.document_id, hit.page) for hit in hits]
+    result = {**question, "expected_pages": [list(page) for page in question["expected_pages"]],
+              "retrieved": [{"chunk_id": hit.chunk_id, "document_id": hit.document_id, "page": hit.page,
+                             "section": hit.section, "score": hit.score} for hit in hits],
+              "refused": refused}
+    if question["question_type"] in ANSWERABLE:
+        expected = question["expected_pages"]
+        found = [page for page in expected if page in retrieved]
+        result.update(coverage=len(found) / len(expected) if expected else 0.0, any_hit=bool(found),
+                      all_hit=bool(expected) and len(found) == len(expected),
+                      missed_pages=[list(page) for page in expected if page not in retrieved])
+    return result
+
+
+def _bootstrap(values: list[float]) -> list[float] | None:
+    if not values:
+        return None
+    rng = random.Random(BOOTSTRAP_SEED)
+    means = sorted(statistics.fmean(rng.choices(values, k=len(values))) for _ in range(BOOTSTRAP_ROUNDS))
+    return [round(means[int(0.025 * BOOTSTRAP_ROUNDS)], 4), round(means[int(0.975 * BOOTSTRAP_ROUNDS) - 1], 4)]
+
+
+def _rate(values: list[bool]) -> float | None:
+    return round(sum(values) / len(values), 4) if values else None
+
+
+def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
+    answerable = [item for item in results if item["question_type"] in ANSWERABLE]
+    refusable = [item for item in results if item["question_type"] not in ANSWERABLE]
+    latencies = sorted(item["latency_ms"] for item in results)
+    coverage = [item["coverage"] for item in answerable]
+    summary = {
+        "questions": len(results),
+        "recall_at_5": round(statistics.fmean(coverage), 4) if coverage else None,
+        "recall_at_5_ci95": _bootstrap(coverage),
+        "any_hit_rate": _rate([item["any_hit"] for item in answerable]),
+        "all_hit_rate": _rate([item["all_hit"] for item in answerable]),
+        "refusal_recall": _rate([item["refused"] for item in refusable]),
+        "false_refusal_rate": _rate([item["refused"] for item in answerable]),
+        "latency_ms_p50": statistics.median(latencies) if latencies else None,
+        "latency_ms_p95": latencies[max(0, int(round(0.95 * len(latencies))) - 1)] if latencies else None,
+        "by_type": {},
+    }
+    for question_type in dict.fromkeys(item["question_type"] for item in results):
+        group = [item for item in results if item["question_type"] == question_type]
+        summary["by_type"][question_type] = {
+            "questions": len(group),
+            "recall_at_5": (round(statistics.fmean(item["coverage"] for item in group), 4)
+                            if question_type in ANSWERABLE else None),
+            "refused": sum(item["refused"] for item in group),
+        }
+    return summary
+
+
+# ---------- 執行 ----------
+
+def run_baseline(questions: list[dict[str, Any]], index_version: str) -> list[dict[str, Any]]:
+    """規則版：跟 API 同一個檢索（前 5 段），找不到就算證據不足。"""
+    results = []
+    with db.connect() as conn:
+        for question in questions:
+            started = time.perf_counter()
+            _, hits = retrieval.keyword_search(conn, question["question"], index_version)
+            result = score_question(question, hits, refused=not hits)
+            result["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
+            results.append(result)
+    return results
+
+
+def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: str) -> dict[str, Any]:
+    if not questions:
+        raise EvaluationError("沒有可以評估的題目（題目還沒填？）")
+    with db.connect() as conn:
+        version = index.active_version(conn)
+    if version is None:
+        raise EvaluationError("還沒建立索引：請先執行 python -m app.modules.knowledge.index")
+    results = run_baseline(questions, version)
+    return {
+        "method": method,
+        "split": split,
+        "question_source": source,
+        "unreviewed_drafts": sum(item["annotation_status"] != "approved" for item in questions),
+        "index_version": version,
+        "glossary_version": glossary.GLOSSARY_VERSION,
+        "run_at": datetime.now(timezone.utc).isoformat(),
+        "summary": summarize(results),
+        "results": results,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="M4 評估（Recall@5 等指標）")
+    parser.add_argument("--split", choices=("development", "holdout"), default="development")
+    parser.add_argument("--official", action="store_true", help="鎖定測試的正式評分（只給組長用）")
+    parser.add_argument("--sheet", type=Path, help="改用 development 題目表（CSV）")
+    parser.add_argument("--method", choices=("baseline",), default="baseline")
+    args = parser.parse_args()
+    try:
+        if args.split == "holdout" and not args.official:
+            raise EvaluationError("鎖定測試（holdout）不能拿來開發調整，正式分數由組長跑（要加 --official）")
+        if args.sheet:
+            if args.split != "development":
+                raise EvaluationError("題目表只能用來跑 development")
+            questions, source = questions_from_sheet(args.sheet), f"sheet:{args.sheet.name}"
+        else:
+            questions, source = questions_from_plan(QUESTION_PLAN, args.split), "question_plan.jsonl"
+        report = evaluate(questions, args.method, args.split, source)
+    except (EvaluationError, RuntimeError) as error:
+        print(f"沒有完成：{error}", file=sys.stderr)
+        return 1
+
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    output = RUNS_DIR / f"{stamp}_{args.method}_{args.split}{'_sheet' if args.sheet else ''}.json"
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+    summary = report["summary"]
+    print(f"{args.method}｜{args.split}｜{summary['questions']} 題（未核對的草稿 {report['unreviewed_drafts']} 題）｜索引 {report['index_version']}")
+    print(f"  Recall@5：{summary['recall_at_5']}（95% 信賴區間 {summary['recall_at_5_ci95']}）")
+    print(f"  至少命中一個：{summary['any_hit_rate']}　全部命中：{summary['all_hit_rate']}")
+    print(f"  應拒答的有拒答（refusal recall）：{summary['refusal_recall']}　可回答卻拒答：{summary['false_refusal_rate']}")
+    print(f"  延遲 p50／p95：{summary['latency_ms_p50']}／{summary['latency_ms_p95']} ms")
+    for question_type, numbers in summary["by_type"].items():
+        print(f"  {question_type}：{numbers}")
+    if report["unreviewed_drafts"]:
+        print("  ※ 有題目還沒人工核對，這次的分數只能當參考，不能寫進報告")
+    print(f"逐題結果：{output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

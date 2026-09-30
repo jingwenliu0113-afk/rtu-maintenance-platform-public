@@ -1268,7 +1268,7 @@
     },
     "/api/v1/cases/{case_id}/knowledge-queries": {
       "post": {
-        "description": "依案件問題查核准手冊，回傳有引用的回答或拒答。目前回傳固定假資料。",
+        "description": "依案件問題查核准手冊（規則版：全文檢索前 5 段原文），存成一筆回答。",
         "operationId": "create_knowledge_query_api_v1_cases__case_id__knowledge_queries_post",
         "parameters": [
           {
@@ -1278,6 +1278,24 @@
             "schema": {
               "title": "Case Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "同一個請求重送時用同一個值",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "同一個請求重送時用同一個值",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -1935,7 +1953,7 @@
     },
     "/api/v1/knowledge-answers/{knowledge_answer_id}": {
       "get": {
-        "description": "查一筆回答（M5 用 knowledge_answer_id 拿答案）。目前回傳固定假資料。",
+        "description": "查一筆回答（M5 用 knowledge_answer_id 拿答案）。找不到或看不到那個案件，回 404。",
         "operationId": "read_knowledge_answer_api_v1_knowledge_answers__knowledge_answer_id__get",
         "parameters": [
           {
@@ -1988,7 +2006,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/chunks/{chunk_id}": {
       "get": {
-        "description": "開啟引用的原文段落（頁碼、章節、原文）。不屬於任何案件，所以 case_id 是 null。目前回傳固定假資料。",
+        "description": "開啟引用的原文段落（PDF 頁碼、章節、原文）。手冊內容不屬於任何案件，所以 case_id 是 null。",
         "operationId": "read_document_chunk_api_v1_knowledge_documents__document_id__chunks__chunk_id__get",
         "parameters": [
           {
@@ -2050,7 +2068,7 @@
     },
     "/api/v1/knowledge/reindex": {
       "post": {
-        "description": "依文件清冊重建索引，產生新的 index version。只有 Demo 管理可以用。目前不會真的重建，回傳固定假資料。",
+        "description": "依文件清冊和切好的段落重建索引（同一組段落不會重複寫入）。只有 Demo 管理可以用。",
         "operationId": "reindex_api_v1_knowledge_reindex_post",
         "responses": {
           "201": {
