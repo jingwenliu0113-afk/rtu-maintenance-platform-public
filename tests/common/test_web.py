@@ -141,6 +141,13 @@ def test_nav_links_point_to_real_pages():
         assert client.get(link["url"]).status_code != 404, link["url"]
 
 
+def test_every_module_page_has_a_nav_link():
+    """接上主程式的模組頁面，上方導覽都有入口，不用自己打網址（M3、M4、M5 和整合頁）。"""
+    urls = {link["url"] for link in web.NAV_LINKS}
+    assert {"/demo/fault-analysis", "/demo/knowledge", "/demo/supervisor/work-orders",
+            "/demo/technician/work-orders", "/demo/cases"} <= urls
+
+
 def test_times_are_shown_in_taipei_time():
     """資料庫存 UTC；畫面上轉成台北時間（UTC+8，沒有日光節約時間）。"""
     assert web.taipei_time("2026-09-25T17:49:57.123456+00:00") == "2026-09-26 01:49:57"
