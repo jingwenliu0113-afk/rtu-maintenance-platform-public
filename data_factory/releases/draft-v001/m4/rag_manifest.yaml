@@ -26,4 +26,4 @@ documents:
   chunks: 626
 embedding: null
 reranker: null
-index_version: null
+index_version: rtu-kb-v1-d7fbea43

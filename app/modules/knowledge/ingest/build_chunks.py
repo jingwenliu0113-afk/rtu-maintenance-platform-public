@@ -13,7 +13,7 @@
    - data_factory/releases/draft-v001/m4/chunk_manifest.csv：每段的 ID、頁碼、章節、字數、雜湊（沒有原文），上 GitHub。
      在 Mac 重建後比對這份，就知道兩台電腦切出來的段落是不是一模一樣。
    - data_factory/releases/draft-v001/m4/rag_manifest.yaml：切法的參數、poppler 版本、每份文件的雜湊（docs/04 第 5 節）。
-     embedding、reranker、index_version 之後的步驟再補。
+     index_version 由整組段落的雜湊決定（見 app/modules/knowledge/index.py）；embedding、reranker 第 6 步再補。
 """
 
 import argparse
@@ -25,6 +25,7 @@ from pathlib import Path
 
 import yaml
 
+from app.modules.knowledge.index import index_version_for
 from app.modules.knowledge.ingest import chunker, poppler
 from app.modules.knowledge.ingest.extract import LAYOUTS, extract_document
 
@@ -107,7 +108,7 @@ def build(source_dir: Path, manifest_csv: Path, output: Path, release_dir: Path)
         "documents": documents,
         "embedding": None,       # 第 6 步補
         "reranker": None,        # 第 6 步補
-        "index_version": None,   # 第 4 步建索引時補
+        "index_version": index_version_for(chunk_set_sha256(all_chunks)),
     }
     with (release_dir / "rag_manifest.yaml").open("w", encoding="utf-8", newline="\n") as handle:
         yaml.safe_dump(rag_manifest, handle, allow_unicode=True, sort_keys=False)
