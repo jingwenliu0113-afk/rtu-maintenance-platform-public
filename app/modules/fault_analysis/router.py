@@ -11,9 +11,10 @@ M3 RTU 故障分析 — API 路由
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
 
@@ -51,8 +52,8 @@ class FaultAnalysisReviewRequest(BaseModel):
     """
     人工覆核請求（docs/03 第 4.3 節）。
 
-    actor_id 只供顯示與稽核比對；真正身分與 supervisor 權限要取自已驗證 session，
-    共用登入機制還沒做好，目前尚未比對。
+    actor_id 只供顯示與稽核比對；真正身分與 supervisor 權限取自登入的 session（docs/06 第 3 節），
+    actor_id 跟登入的人不一樣就擋下。
     """
     review_label: FaultLabel
     review_note: str
@@ -154,8 +155,16 @@ def get_fault_analysis(fault_analysis_id: str) -> SuccessEnvelope:
 
 # 覆核是對既有分析的動作，回 200（docs/06 第 5.2 節；組長在 app/common/openapi.py 的契約清單定為 200）
 @router.post("/fault-analyses/{fault_analysis_id}/reviews", response_model=SuccessEnvelope, status_code=200)
-def create_fault_analysis_review(fault_analysis_id: str, body: FaultAnalysisReviewRequest) -> SuccessEnvelope:
-    """主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。"""
+def create_fault_analysis_review(fault_analysis_id: str, body: FaultAnalysisReviewRequest,
+                                 actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """
+    主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。
+    只有登入的主管可以覆核（沒登入 401、不是主管 403），請求裡的 actor_id 要跟登入的人一樣（不一樣 403）。
+    """
+    if actor.role != "supervisor":
+        raise ApiError(403, "FORBIDDEN", "只有主管可以覆核故障分析", module=MODULE)
+    if body.actor_id != actor.actor_id:
+        raise ApiError(403, "ACTOR_MISMATCH", "actor_id 要跟登入的帳號一樣，不能用別人的身分覆核", module=MODULE)
     _ensure_fault_analysis_id(fault_analysis_id)
     return SuccessEnvelope(
         case_id=MOCK_CASE_ID,
@@ -167,11 +176,11 @@ def create_fault_analysis_review(fault_analysis_id: str, body: FaultAnalysisRevi
             "model_label": "oa_damper_stuck",
             "review_label": body.review_label,
             "review_note": body.review_note,
-            "actor_id": body.actor_id,
+            "actor_id": actor.actor_id,
         },
         # 覆核是人的判斷，不是模型輸出，沒有信心分數
         confidence=None,
         needs_human_review=False,
-        warnings=[MOCK_WARNING, "尚未接上登入機制，actor_id 還沒跟 session 比對"],
+        warnings=[MOCK_WARNING],
         model_version="mock-v0",
     )

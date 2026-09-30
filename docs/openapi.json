@@ -355,7 +355,7 @@
         "type": "object"
       },
       "FaultAnalysisReviewRequest": {
-        "description": "人工覆核請求（docs/03 第 4.3 節）。\n\nactor_id 只供顯示與稽核比對；真正身分與 supervisor 權限要取自已驗證 session，\n共用登入機制還沒做好，目前尚未比對。",
+        "description": "人工覆核請求（docs/03 第 4.3 節）。\n\nactor_id 只供顯示與稽核比對；真正身分與 supervisor 權限取自登入的 session（docs/06 第 3 節），\nactor_id 跟登入的人不一樣就擋下。",
         "properties": {
           "actor_id": {
             "title": "Actor Id",
@@ -1779,7 +1779,7 @@
     },
     "/api/v1/fault-analyses/{fault_analysis_id}/reviews": {
       "post": {
-        "description": "主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。",
+        "description": "主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。\n只有登入的主管可以覆核（沒登入 401、不是主管 403），請求裡的 actor_id 要跟登入的人一樣（不一樣 403）。",
         "operationId": "create_fault_analysis_review_api_v1_fault_analyses__fault_analysis_id__reviews_post",
         "parameters": [
           {

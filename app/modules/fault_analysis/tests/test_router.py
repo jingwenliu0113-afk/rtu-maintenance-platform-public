@@ -53,8 +53,15 @@ FAULT_ANALYSIS_ID = "00000000-0000-0000-0000-000000000000"
 REVIEW_REQUEST = {
     "review_label": "incorrect_economizer_setpoint",
     "review_note": "現場確認是設定值錯誤",
-    "actor_id": "supervisor-001",
+    "actor_id": "supervisor_a",
 }
+
+
+def as_supervisor():
+    """覆核只有登入的主管可以做（docs/06 第 3 節）；沒登入、不是主管、冒用別人的測試在 tests/contract/test_review_permissions.py。"""
+    browser = TestClient(app)
+    assert browser.post("/api/v1/demo/session", json={"account_id": "supervisor_a"}).status_code == 200
+    return browser
 
 
 def test_get_latest_fault_analysis():
@@ -91,7 +98,7 @@ def test_get_unknown_fault_analysis_returns_404():
 
 
 def test_create_review_keeps_model_label_and_review_label():
-    response = client.post(f"/api/v1/fault-analyses/{FAULT_ANALYSIS_ID}/reviews", json=REVIEW_REQUEST)
+    response = as_supervisor().post(f"/api/v1/fault-analyses/{FAULT_ANALYSIS_ID}/reviews", json=REVIEW_REQUEST)
     assert response.status_code == 200, response.text
 
     data = SuccessEnvelope.model_validate(response.json()).data
@@ -102,7 +109,7 @@ def test_create_review_keeps_model_label_and_review_label():
 
 def test_create_review_rejects_unknown_label():
     body = {**REVIEW_REQUEST, "review_label": "compressor_failure"}
-    response = client.post(f"/api/v1/fault-analyses/{FAULT_ANALYSIS_ID}/reviews", json=body)
+    response = as_supervisor().post(f"/api/v1/fault-analyses/{FAULT_ANALYSIS_ID}/reviews", json=body)
     assert response.status_code == 400
 
     envelope = ErrorEnvelope.model_validate(response.json())
@@ -111,6 +118,6 @@ def test_create_review_rejects_unknown_label():
 
 
 def test_create_review_for_unknown_fault_analysis_returns_404():
-    response = client.post("/api/v1/fault-analyses/does-not-exist/reviews", json=REVIEW_REQUEST)
+    response = as_supervisor().post("/api/v1/fault-analyses/does-not-exist/reviews", json=REVIEW_REQUEST)
     assert response.status_code == 404
     assert ErrorEnvelope.model_validate(response.json()).error.code == "FAULT_ANALYSIS_NOT_FOUND"
