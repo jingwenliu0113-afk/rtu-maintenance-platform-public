@@ -6,6 +6,7 @@
 - 碰到標題就換一段；同一個小節太長時，在行與行之間切開，下一段開頭重疊前一段的最後幾行（overlap）。
 - 每一段記下它屬於哪個標題（section）和完整的標題路徑（heading_path）；標題會延續到下一頁。
 - 連續幾行一樣大的標題（例如 ReliaTel 的「Economizer Fault Detection and」「Diagnostics」）接成一個標題。
+- 目錄頁整頁不收（extract.mark_table_of_contents 判斷），目錄裡的標題也不會延續到下一頁。
 - chunk_id = {document_id}-p{PDF 頁碼:03d}-c{同一頁的順序:02d}，跟契約範例（…-p42-c03）一樣；
   同樣的 PDF 和切法，在 Windows 和 Mac 切出來的 ID 一模一樣，引用才不會漂移。
 """
@@ -16,14 +17,13 @@ from dataclasses import asdict, dataclass
 
 from app.modules.knowledge.ingest.extract import PageText, TextLine
 
-CHUNKER_VERSION = "chunker-v1"
+# v2：目錄改用整頁內容判斷（v1 看章節名稱，漏掉了 LBNL 第 3 頁的目錄）
+CHUNKER_VERSION = "chunker-v2"
 MAX_CHARS = 1200      # 一段最多約 1200 字元（英文約 300 個 token）
 OVERLAP_CHARS = 150   # 同一小節切開時，下一段重疊前一段最後約 150 字元（以整行為單位）
 MIN_CHARS = 200       # 比這個短的尾巴，併進同一頁、同一小節的前一段
 MIN_WORDS = 3         # 英文單字（3 個字母以上）少於這個數目的不算一段：單獨的 WARNING、版權行、漏掉的頁碼
 _WORD = re.compile(r"[A-Za-z]{3,}")
-# 目錄底下的內容不收：只有被截斷的標題，沒有實際資訊，搜尋時卻到處都會命中
-SKIP_SECTIONS = {"table of contents", "contents"}
 
 
 @dataclass
@@ -81,8 +81,6 @@ def chunk_document(document_id: str, units: list[PageText]) -> list[Chunk]:
         text = "\n".join(lines).strip()
         if len(_WORD.findall(text)) < MIN_WORDS:
             return
-        if heading_path and heading_path[-1].lower() in SKIP_SECTIONS:
-            return
         previous = chunks[-1] if chunks else None
         same_place = (previous is not None and previous.page == unit.page and previous.locator == unit.locator
                       and previous.heading_path == heading_path)
@@ -115,6 +113,8 @@ def chunk_document(document_id: str, units: list[PageText]) -> list[Chunk]:
         ))
 
     for unit in units:
+        if unit.is_toc:
+            continue  # 目錄頁：不切段落，裡面的標題也不算數
         buffer: list[str] = []           # 這一段目前的行
         has_body = False                 # 這一段有沒有正文（只有標題的不算一段）
         buffer_path = current_path()     # 這一段屬於哪個標題（頁首沒有標題時，延續上一頁的）
