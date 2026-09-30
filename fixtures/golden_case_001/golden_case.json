@@ -3,7 +3,7 @@
   "status": "draft",
   "version": "draft-1",
   "contract": "docs/06 第 9 節；docs/08 第 2 週（G3）定稿",
-  "story": "桃園辦公室三樓的空調不冷，屋頂 RTU-02 的面板出現警報 E07；故障分析判斷外氣風門卡住，主管核准工單、指派技師修好後，驗證結案。",
+  "story": "桃園辦公室三樓的空調不冷，屋頂 RTU-02 的面板出現警報 E23；故障分析判斷外氣風門卡住，主管核准工單、指派技師修好後，驗證結案。",
   "notes": [
     "草稿：M3 的感測片段、M4 的手冊頁碼要等負責人補，補齊後由組長定稿（status 改成 final）。",
     "內容只用公開資料或為展示自製的合成資料；不使用任何模組的鎖定測試（holdout）。",
@@ -70,16 +70,16 @@
       "actor": "reporter_a",
       "channel": "內部 Web",
       "input": {
-        "image": "inputs/m2_panel_alarm_E07.png"
+        "image": "inputs/m2_panel_alarm_E23.png"
       },
       "expected": {
         "asset_id": "RTU-02",
-        "alarm_code": "E07",
+        "alarm_code": "E23",
         "status": "FAULT",
         "readings": {
-          "SAT": 12.4,
-          "OAD": 5,
-          "RAT": 22.5
+          "SAT": 13.9,
+          "OAD": 100,
+          "RAT": 20.2
         },
         "must_see": [
           "取出圖上標註的設備、警報和讀數文字"
@@ -89,7 +89,7 @@
     {
       "step": 4,
       "module": "M3",
-      "actor": "system_agent",
+      "actor": "supervisor_a",
       "channel": "API",
       "input": {
         "sensor_fragment": "inputs/m3_sensor_fragment_oa_damper_stuck.json"
@@ -263,12 +263,11 @@
     {
       "asset_id": "m2_panel_alarm",
       "status": "ready",
-      "path": "inputs/m2_panel_alarm_E07.png",
-      "source": "data_factory/releases/draft-v001/m2/images/clean/m2_clean_002.png（為展示自製的合成圖）",
-      "source_version": "draft-v001",
-      "data_factory_id": "M2-CLEAN-002",
+      "path": "inputs/m2_panel_alarm_E23.png",
+      "source": "組長用 data_factory/generators/golden_case_panel.py 畫的 Golden Case 專用合成圖（跟 M2 資料工廠同一套版面 A1）；讀數取 inputs/m3_sensor_fragment_oa_damper_stuck.json 最後一筆；警報碼 E23 是 M2 開發用的示範代碼，核准的手冊裡沒有",
+      "source_version": "golden_case_panel（2026-09-30）",
       "owner": "組長",
-      "sha256": "74fe5ae42011f1a059382fb625e3b8106f500b468c8f324c5c7dba9ef2ae7e3f"
+      "sha256": "aeacf8aff51f2b4dfdbce4ca8ba0dca5bfbadcfd35c4a885cc7f832a26f22cb0"
     },
     {
       "asset_id": "m2_panel_blurred",

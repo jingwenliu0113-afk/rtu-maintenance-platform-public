@@ -29,7 +29,7 @@ GOLDEN = json.loads((ROOT / "fixtures/golden_case_001/golden_case.json").read_te
 HOW = {
     1: ("M1", "替身", "直接在資料庫建立案件；M1 的 POST /api/v1/cases 接上資料庫後（M1 第 8 步），改呼叫它"),
     2: ("M1", "共用介面", "報修者用 case_state 送出報修；M1 的 intake/submit 做好後，改呼叫它"),
-    3: ("M2", "略過", "M2 還沒接上主程式；接上後上傳 inputs/m2_panel_alarm_E07.png，檢查警報碼和讀數"),
+    3: ("M2", "略過", "M2 還沒接上主程式；接上後上傳 inputs/m2_panel_alarm_E23.png，檢查警報碼和讀數"),
     4: ("M3", "API", "主管把 Golden Case 的感測片段 inputs/m3_sensor_fragment_oa_damper_stuck.json "
                      "送給 POST /api/v1/cases/{case_id}/fault-analyses"),
     5: ("M4", "API", "主管呼叫 POST /api/v1/cases/{case_id}/knowledge-queries（規則版：全文檢索前 5 段原文）；"

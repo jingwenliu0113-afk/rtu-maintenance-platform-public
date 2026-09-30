@@ -7,6 +7,9 @@ fixtures/golden_case_001/golden_case.json 要符合：
 - 從資料工廠複製來的素材，跟來源檔案一模一樣，而且不是任何模組的鎖定測試（holdout）
 - 預期結果只用全組共用的案件狀態、M3 的四種故障類別
 - 草稿（draft）可以有「待補」的素材；定稿（final）時所有素材都要到齊、都有雜湊
+- 步驟 3 的面板圖跟步驟 4 的感測片段說的是同一件事：讀數一樣（外氣風門卡在全開）
+- 面板的警報碼是 M2 開發用的示範代碼，而且手冊裡沒有（拿去查手冊不會查到不相干的真實故障）
+- 面板圖是程式畫的，重畫一次內容一模一樣；故障分析由主管執行
 
 不需要資料庫。
     pytest tests/common/test_golden_case.py -q
@@ -18,6 +21,7 @@ from pathlib import Path
 from typing import get_args
 
 from app.common.schemas import CaseState
+from data_factory.generators import generate_m2
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures/golden_case_001"
@@ -25,6 +29,8 @@ DATA_FACTORY = ROOT / "data_factory/releases/draft-v001"
 FAULT_LABELS = {"normal", "oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias"}
 COUNTEREXAMPLES = {"low_quality_image", "missing_field", "unknown_or_low_confidence", "rag_no_evidence",
                    "unauthorized_approval", "duplicate_request"}
+# ReliaTel 手冊（RT-SVD03N-EN）第 81～82 頁真的有 E-05、E-07、E-12 這幾個錯誤碼，意思跟我們的示範代碼無關
+CODES_IN_MANUALS = {"E05", "E07", "E12"}
 
 
 def load():
@@ -95,3 +101,39 @@ def test_final_version_has_every_asset():
         assert all(asset["status"] == "ready" and asset["sha256"] for asset in case["assets"])
     else:
         assert any(asset["status"] == "pending_owner" for asset in case["assets"])  # 草稿要寫明還缺什麼
+
+
+def step_of(case, module):
+    return next(step for step in case["steps"] if step["module"] == module)
+
+
+def test_panel_readings_match_the_sensor_fragment():
+    """步驟 3 面板圖的讀數，跟步驟 4 感測片段最後一筆一樣（同一台設備、同一個時間），故事前後才對得上。"""
+    case = load()
+    fragment = json.loads((FIXTURE / step_of(case, "M3")["input"]["sensor_fragment"]).read_text(encoding="utf-8"))
+    last = fragment["observations"][-1]
+    assert step_of(case, "M2")["expected"]["readings"] == {
+        "SAT": round(last["supply_air_temp_c"], 1),
+        "RAT": round(last["return_air_temp_c"], 1),
+        "OAD": round(last["oa_damper_command_pct"]),
+    }
+
+
+def test_panel_alarm_is_a_demo_code_not_found_in_manuals():
+    """警報碼是 M2 開發用的示範代碼（不是 M2 鎖定測試用的），而且核准的手冊裡沒有這個代碼。"""
+    alarm = step_of(load(), "M2")["expected"]["alarm_code"]
+    assert alarm in generate_m2.DEV_ALARMS and alarm not in generate_m2.HOLDOUT_ALARMS
+    assert alarm not in CODES_IN_MANUALS, f"{alarm} 是 ReliaTel 手冊裡真的錯誤碼，拿去查手冊會查到不相干的故障"
+
+
+def test_panel_image_is_redrawn_exactly(tmp_path):
+    """面板圖用 data_factory/generators/golden_case_panel.py 畫：照預期結果重畫一次，畫面跟放進來的一模一樣。"""
+    from data_factory.generators import golden_case_panel
+
+    image = FIXTURE / step_of(load(), "M2")["input"]["image"]
+    assert golden_case_panel.pixels(golden_case_panel.render(tmp_path / "panel.png")) == golden_case_panel.pixels(image)
+
+
+def test_fault_analysis_is_run_by_a_supervisor():
+    """故障分析只有主管可以執行（M3 的決定，docs/06 第 3 節），劇本的第 4 步也是主管。"""
+    assert step_of(load(), "M3")["actor"] == "supervisor_a"
