@@ -2,7 +2,7 @@
 展示要用的檔案（資產）在不在（docs/06 第 5.1 節：健康檢查回報資產狀態；docs/08 G2：Mac 資產路徑檢查；共用，組長）
 
 現在檢查兩類：
-- Golden Case 已經放進來的素材（fixtures/golden_case_001，進 git）
+- Golden Case 已經放進來的素材（fixtures/golden_case_001，進 git）；Golden Case 的手冊素材沒有檔案，算在下一類
 - M4 清冊裡核准、已下載的手冊 PDF（data_factory/work/m4_sources；PDF 不進 git，每台電腦自己下載）
 
 每個檔案：在、雜湊對 → ok；不在 → missing；內容跟記的雜湊不一樣 → hash_mismatch。
@@ -31,7 +31,7 @@ def expected() -> list[dict[str, Any]]:
     items = []
     golden = json.loads((GOLDEN_CASE_DIR / "golden_case.json").read_text(encoding="utf-8"))
     for entry in golden["assets"]:
-        if entry["status"] == "ready":
+        if entry["status"] == "ready" and entry.get("path"):  # 手冊素材的 PDF 由下面 M4 清冊那一項檢查
             items.append({"name": f"Golden Case：{entry['asset_id']}", "path": GOLDEN_CASE_DIR / entry["path"],
                           "sha256": entry["sha256"]})
     with M4_MANIFEST.open(encoding="utf-8", newline="") as handle:

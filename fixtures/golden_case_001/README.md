@@ -2,7 +2,7 @@
 
 全組正式展示用的**唯一主案例**（docs/06 第 9 節）。五個模組都要能用這個案例，從報修一路走到結案。
 
-> **現在是草稿，還沒定稿。** M3 的感測片段、M4 的手冊頁碼要等負責人補；補齊後由組長定稿（docs/08 第 2 週結束前）。
+> **現在是草稿，還沒定稿。** 素材都到齊了（M3 的感測片段、M4 的手冊頁碼 9/30 補上）；還差 `golden_case.json` 的 `pending` 裡 M1、M2、M4 負責人各要確認的一件事，都確認後由組長定稿（docs/08 第 2 週結束前）。
 > 定稿後**不得為了配合新模型臨時替換**。真的要換，另開 `golden_case_002`，並記在決策紀錄。
 
 ## 故事
@@ -19,7 +19,7 @@
 | 2 | M1 | 內部 Web 輸入「空調不冷，面板有警報」，再回答追問（桃園辦公室三樓、屋頂那台 RTU-02…） | 只追問缺的欄位；`INTAKE_DRAFT` → `PENDING_ANALYSIS` |
 | 3 | M2 | 上傳 `inputs/m2_panel_alarm_E23.png` | 取出 RTU-02、警報 E23、SAT 13.9°C／OAD 100%／RAT 20.2°C |
 | 4 | M3 | 載入 LBNL 感測片段 `inputs/m3_sensor_fragment_oa_damper_stuck.json` | 判斷 `oa_damper_stuck`，顯示信心、證據、跟其他類別的比較 |
-| 5 | M4 | 問「外氣風門卡住時，依手冊要檢查哪些項目？」 | 只引用核准文件（**頁碼待 M4 補**） |
+| 5 | M4 | 問「外氣風門卡住時，依手冊要檢查哪些項目？」（M4 評估題 `M4-Q-001`） | 只引用核准文件：ReliaTel 第 64 頁（比對風門的命令和回授）、第 90 頁（服務測試模式） |
 | 6 | M5 | 用步驟 2～5 的紀錄產生建議、建立草稿 | 只建立待主管核准的草稿，不自動核准 |
 | 7 | M5 | 主管核准 | `APPROVED`，有正式工單和稽核紀錄 |
 | 8 | M5 | 主管指派；技師開始作業、填完工回報、送驗 | `ASSIGNED` → `IN_PROGRESS` → `PENDING_VERIFICATION` |
@@ -32,7 +32,7 @@
 | 低品質圖片 | `inputs/m2_panel_blurred.png` | M2 拒絕辨識或要求人工確認 |
 | 缺欄位 | 只說「空調不冷」 | M1 追問地點和設備；補齊前停在 `INTAKE_DRAFT` |
 | 未知故障／低信心 | 分不出類別的感測片段 `inputs/m3_sensor_fragment_unknown.json` | M3 標低信心；M5 草稿加警告 |
-| 手冊沒有依據 | 問「這台 RTU 的壓縮機保固還剩幾年？」 | M4 拒答；M5 不自己寫維修步驟 |
+| 手冊沒有依據 | 問「這台 RTU 的壓縮機保固還剩幾年？」（M4 評估題 `M4-Q-041`） | M4 拒答；M5 不自己寫維修步驟 |
 | 沒有權限的人核准 | 技師或系統 Agent 按核准 | 403，狀態不變，留安全紀錄 |
 | 重複送出 | 同一個 Idempotency-Key 再送一次 | 回第一次的結果，不重複建立 |
 
@@ -44,9 +44,9 @@
 | `inputs/m2_panel_blurred.png` | ✅ 已放進來 | M2 資料草稿 `M2-NEG-001`（合成的模糊負例，development） | `b89e8c7a…` |
 | `inputs/m3_sensor_fragment_oa_damper_stuck.json` | ✅ 已放進來 | LBNL RTU（ORNL）`OA_damper_stuck_100_Spring_2021` 時窗 `20210406T1200`，M3 validation（非鎖定測試） | `8ae339b6…` |
 | `inputs/m3_sensor_fragment_unknown.json` | ✅ 已放進來 | LBNL RTU（ORNL）`ERTU_Fall_2020` 時窗 `20200912T1600`，M3 validation；模型低信心回 unknown | `00cf7f39…` |
-| M4 手冊頁碼 | ⏳ 待 M4 負責人 | `TRANE-RELIATEL-SERVICE-RT-SVD03N-EN`，下載並確認授權後補頁碼或章節 | 定稿時填 |
+| ReliaTel 手冊 `TRANE-RELIATEL-SERVICE-RT-SVD03N-EN` | ✅ 頁碼已補（9/30） | Trane 官方公開下載；**PDF 不放進 repo**（docs/04），網址、授權和雜湊記在 M4 清冊 `document_manifest.csv`；步驟 5 引用第 64、90 頁 | `92ca5ec5…` |
 
-完整的 SHA-256 記在 `golden_case.json` 的 `assets`。M1 的報修文字直接寫在 `golden_case.json` 裡（為展示自製的合成內容）。
+完整的 SHA-256 記在 `golden_case.json` 的 `assets`。手冊素材沒有檔案，測試改對 M4 清冊（要是核准建索引的文件）；電腦上有下載 PDF 的話，也核對檔案本身。M1 的報修文字直接寫在 `golden_case.json` 裡（為展示自製的合成內容）。
 
 ## 組長確認過的地方（2026-09-29）
 
@@ -63,10 +63,11 @@
   - M4 切好的段落清單裡，ReliaTel 手冊有 8 段的章節名稱含 damper（第 70、148～168 頁），問題應該查得到。
   - 沒有任何章節含 warranty，所以「壓縮機保固還剩幾年」應該會拒答；手冊裡有 31 段在講壓縮機，正好考驗系統會不會亂答。
   - 以上只看了章節名稱，還沒看內文。待 M4 負責人讀過手冊，確認頁碼、問得到、拒答得了。
+  - 9/30 更新：步驟 5 就是 M4 評估題 `M4-Q-001`，頁碼用它的第 64、90 頁；「保固」那題就是 `M4-Q-041`（應拒答）。兩題都是開發用的，不是鎖定測試；組長的 AI 對照 PDF 原文核對過。還差 M4 用真的手冊索引跑開發題評估時，確認這兩題一題查得到、一題會拒答。
 
 ## 怎麼定稿
 
-1. M3、M4 負責人把素材放進 `inputs/`，在 `golden_case.json` 的 `assets` 填上路徑、來源版本和 SHA-256，狀態改成 `ready`。
-2. 組長確認內容，把 `status` 改成 `final`、`version` 改成 `final-1`。
-3. 執行 `pytest tests/common/test_golden_case.py -q`：定稿時所有素材都要到齊，而且檔案的雜湊要對得上。
+1. 素材都到齊了（9/30）。負責人確認 `golden_case.json` 的 `pending` 裡的事，確認一件，組長就刪掉一件。
+2. `pending` 清空後，組長確認內容，把 `status` 改成 `final`、`version` 改成 `final-1`。
+3. 執行 `pytest tests/common/test_golden_case.py -q`：定稿時所有素材都要到齊、`pending` 要是空的，而且檔案的雜湊要對得上。
 4. 在決策紀錄記下定稿日期和 commit。

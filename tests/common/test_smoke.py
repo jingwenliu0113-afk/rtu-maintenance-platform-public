@@ -30,12 +30,17 @@ def asset(path, content=b"demo"):
 # ---------- 資產清單 ----------
 
 def test_golden_case_assets_are_listed():
-    """Golden Case 已經放進來的素材都在清單上，雜湊跟 golden_case.json 記的一樣。"""
+    """Golden Case 已經放進來的素材都在清單上，雜湊跟 golden_case.json 記的一樣。
+    手冊素材沒有檔案（PDF 不進 git）：它的 PDF 要在 M4 手冊那一類裡、雜湊一樣。"""
     golden = json.loads((ROOT / "fixtures/golden_case_001/golden_case.json").read_text(encoding="utf-8"))
     ready = {(ROOT / "fixtures/golden_case_001" / a["path"]).resolve(): a["sha256"]
-             for a in golden["assets"] if a["status"] == "ready"}
+             for a in golden["assets"] if a["status"] == "ready" and a.get("path")}
     listed = {item["path"].resolve(): item["sha256"] for item in assets.expected()}
     assert ready and all(listed.get(path) == sha for path, sha in ready.items())
+    manuals = {f"M4 手冊：{a['document_id']}": a["sha256"] for a in golden["assets"]
+               if a["status"] == "ready" and a.get("document_id")}
+    listed_by_name = {item["name"]: item["sha256"] for item in assets.expected()}
+    assert all(listed_by_name.get(name) == sha for name, sha in manuals.items())
 
 
 def test_m4_documents_are_listed():

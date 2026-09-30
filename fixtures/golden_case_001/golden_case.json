@@ -5,9 +5,23 @@
   "contract": "docs/06 第 9 節；docs/08 第 2 週（G3）定稿",
   "story": "桃園辦公室三樓的空調不冷，屋頂 RTU-02 的面板出現警報 E23；故障分析判斷外氣風門卡住，主管核准工單、指派技師修好後，驗證結案。",
   "notes": [
-    "草稿：M3 的感測片段、M4 的手冊頁碼要等負責人補，補齊後由組長定稿（status 改成 final）。",
+    "草稿：M3 的感測片段、M4 的手冊頁碼都補上了；還差 pending 裡要負責人確認的事，都確認後由組長定稿（status 改成 final）。",
     "內容只用公開資料或為展示自製的合成資料；不使用任何模組的鎖定測試（holdout）。",
     "定稿後不得為了配合新模型臨時替換；真的要換，另開 golden_case_002 並記在決策紀錄。"
+  ],
+  "pending": [
+    {
+      "owner": "M1",
+      "item": "做完第 2 步後，確認規則抓得到步驟 2 的欄位；定好影響程度的分級後，補上「整層三十幾個人都受影響」的預期"
+    },
+    {
+      "owner": "M2",
+      "item": "確認辨識得出 inputs/m2_panel_alarm_E23.png 的 RTU-02、警報 E23、SAT 13.9、OAD 100、RAT 20.2"
+    },
+    {
+      "owner": "M4",
+      "item": "用真的手冊索引跑開發題評估時，確認 M4-Q-001（步驟 5）查得到、M4-Q-041（保固的反例）會拒答"
+    }
   ],
   "steps": [
     {
@@ -109,14 +123,26 @@
       "actor": "system_agent",
       "channel": "API",
       "input": {
-        "question": "外氣風門卡住時，依手冊要檢查哪些項目？"
+        "question": "外氣風門卡住時，依手冊要檢查哪些項目？",
+        "question_id": "M4-Q-001"
       },
       "expected": {
         "answer_status": "grounded",
         "cite_documents": [
           "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN"
         ],
-        "pages_or_sections": "（待 M4 負責人補）",
+        "pages_or_sections": [
+          {
+            "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+            "page": 64,
+            "section": "Economizer Fault Detection and Diagnostics"
+          },
+          {
+            "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+            "page": 90,
+            "section": "Service Test Mode"
+          }
+        ],
         "must_see": [
           "只引用核准的文件，畫面上可以點回文件和位置"
         ]
@@ -237,7 +263,8 @@
       "kind": "rag_no_evidence",
       "module": "M4、M5",
       "input": {
-        "question": "這台 RTU 的壓縮機保固還剩幾年？"
+        "question": "這台 RTU 的壓縮機保固還剩幾年？",
+        "question_id": "M4-Q-041"
       },
       "expected": "M4 拒答（沒有足夠依據）；M5 不自己寫維修步驟，並加警告"
     },
@@ -299,12 +326,13 @@
     },
     {
       "asset_id": "m4_documents",
-      "status": "pending_owner",
+      "status": "ready",
       "path": null,
-      "source": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN（data_factory/releases/draft-v001/m4/document_manifest.csv）；M4 負責人下載並確認授權後，補上頁碼或章節",
-      "source_version": null,
+      "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+      "source": "Trane ReliaTel 服務手冊 RT-SVD03N-EN（官方公開下載；PDF 不放進 repo，網址、授權和雜湊記在 data_factory/releases/draft-v001/m4/document_manifest.csv）；步驟 5 引用第 64、90 頁（M4 評估題 M4-Q-001，2026-09-30 組長的 AI 對照 PDF 原文核對）",
+      "source_version": "2022-08",
       "owner": "M4",
-      "sha256": null
+      "sha256": "92ca5ec5d76db3b5a1e6dca171437422c1cc89e22d868ec145f4e3b56e46f037"
     }
   ]
 }

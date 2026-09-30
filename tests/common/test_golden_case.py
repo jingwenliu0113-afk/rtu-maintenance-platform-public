@@ -4,10 +4,12 @@ Golden Case｜測試（docs/06 第 9 節；docs/08 第 2 週：組長定稿並�
 fixtures/golden_case_001/golden_case.json 要符合：
 - 照 docs/06 第 9 節的 9 個步驟，順序、模組都對；6 種反例都有
 - 每個素材都寫明來源和狀態；已經放進來的檔案，SHA-256 要跟記錄的一樣（有人偷換檔案就會失敗）
+- 手冊 PDF 不放進 repo（docs/04）：手冊素材改對 M4 清冊，要是核准的文件，雜湊、版本跟清冊一樣
 - inputs/ 裡只有素材清單列出的檔案：換掉的舊素材要刪掉，免得有人拿錯
 - 從資料工廠複製來的素材，跟來源檔案一模一樣，而且不是任何模組的鎖定測試（holdout）
 - 預期結果只用全組共用的案件狀態、M3 的四種故障類別
-- 草稿（draft）可以有「待補」的素材；定稿（final）時所有素材都要到齊、都有雜湊
+- 草稿（draft）要寫明還缺什麼（待補的素材，或 pending 裡待負責人確認的事）；定稿（final）時素材都要到齊、都有雜湊，pending 也要清空
+- 步驟 5 的問題和「手冊沒有依據」的反例，就是 M4 評估題裡開發用的題目；步驟 5 要引用的頁碼跟評估題一樣
 - 步驟 3 的面板圖跟步驟 4 的感測片段說的是同一件事：讀數一樣（外氣風門卡在全開）
 - 面板的警報碼是 M2 開發用的示範代碼，而且手冊裡沒有（拿去查手冊不會查到不相干的真實故障）
 - 面板圖是程式畫的，重畫一次內容一模一樣；故障分析由主管執行
@@ -16,6 +18,7 @@ fixtures/golden_case_001/golden_case.json 要符合：
     pytest tests/common/test_golden_case.py -q
 """
 
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -27,6 +30,8 @@ from data_factory.generators import generate_m2
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures/golden_case_001"
 DATA_FACTORY = ROOT / "data_factory/releases/draft-v001"
+M4_RELEASE = DATA_FACTORY / "m4"
+M4_SOURCES = ROOT / "data_factory/work/m4_sources"  # 手冊 PDF，每台電腦自己下載，不進 git
 FAULT_LABELS = {"normal", "oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias"}
 COUNTEREXAMPLES = {"low_quality_image", "missing_field", "unknown_or_low_confidence", "rag_no_evidence",
                    "unauthorized_approval", "duplicate_request"}
@@ -71,15 +76,34 @@ def test_expected_results_use_shared_names():
 
 
 def test_assets_match_their_recorded_hashes():
-    """放進來的素材，SHA-256 要跟記錄的一樣；每個素材都寫明來源和狀態。"""
+    """放進來的素材，SHA-256 要跟記錄的一樣；每個素材都寫明來源和狀態。（手冊素材沒有檔案，下一個測試對清冊）"""
     case = load()
     assert case["assets"]
     for asset in case["assets"]:
         assert asset["source"] and asset["status"] in ("ready", "pending_owner"), asset["asset_id"]
-        if asset["status"] == "ready":
+        if asset["status"] == "ready" and not asset.get("document_id"):
             path = FIXTURE / asset["path"]
             assert path.is_file(), asset["path"]
             assert sha256(path) == asset["sha256"], f"{asset['path']} 的內容跟記錄的雜湊不一樣"
+
+
+def manifest_row(document_id):
+    with (M4_RELEASE / "document_manifest.csv").open(encoding="utf-8", newline="") as handle:
+        return next((row for row in csv.DictReader(handle) if row["document_id"] == document_id), None)
+
+
+def test_manual_asset_matches_the_m4_manifest():
+    """手冊 PDF 不放進 repo（docs/04），手冊素材改對 M4 清冊：要是核准建索引的文件，雜湊、版本跟清冊一樣。
+    這台電腦有下載 PDF 的話，也核對檔案本身（自動檢查上沒有 PDF，只核對清冊）。"""
+    manual = next(asset for asset in load()["assets"] if asset["asset_id"] == "m4_documents")
+    assert manual["status"] == "ready", "手冊素材還沒補齊"
+    row = manifest_row(manual["document_id"])
+    assert row is not None, f"M4 清冊裡沒有 {manual['document_id']}"
+    assert row["index_approved"] == "true", "Golden Case 只能引用核准建索引的文件"
+    assert (manual["sha256"], manual["source_version"]) == (row["sha256"], row["document_version"])
+    pdf = M4_SOURCES / row["local_filename"]
+    if pdf.is_file():
+        assert sha256(pdf) == manual["sha256"], f"{pdf.name} 跟清冊記的雜湊不一樣"
 
 
 def test_inputs_folder_has_only_listed_assets():
@@ -103,13 +127,17 @@ def test_copied_assets_come_from_non_locked_data():
 
 
 def test_final_version_has_every_asset():
-    """草稿可以有待補的素材；定稿時所有素材都要到齊、都有雜湊（docs/08 第 2 週）。"""
+    """草稿要寫明還缺什麼：待補的素材，或 pending 裡待負責人確認的事（每一項寫明是哪個模組、確認什麼）。
+    定稿時所有素材都要到齊、都有雜湊，pending 也要清空（docs/08 第 2 週）。"""
     case = load()
     assert case["status"] in ("draft", "final")
+    pending = case.get("pending", [])
+    assert all(item["owner"] in {"M1", "M2", "M3", "M4", "M5"} and item["item"] for item in pending)
     if case["status"] == "final":
+        assert not pending, "定稿前 pending 裡的事都要確認完"
         assert all(asset["status"] == "ready" and asset["sha256"] for asset in case["assets"])
     else:
-        assert any(asset["status"] == "pending_owner" for asset in case["assets"])  # 草稿要寫明還缺什麼
+        assert pending or any(asset["status"] == "pending_owner" for asset in case["assets"])  # 草稿要寫明還缺什麼
 
 
 def step_of(case, module):
@@ -146,3 +174,30 @@ def test_panel_image_is_redrawn_exactly(tmp_path):
 def test_fault_analysis_is_run_by_a_supervisor():
     """故障分析只有主管可以執行（M3 的決定，docs/06 第 3 節），劇本的第 4 步也是主管。"""
     assert step_of(load(), "M3")["actor"] == "supervisor_a"
+
+
+def m4_questions():
+    rows = map(json.loads, (M4_RELEASE / "question_plan.jsonl").read_text(encoding="utf-8").splitlines())
+    return {row["question_id"]: row for row in rows if row}
+
+
+def test_m4_step_is_a_development_evaluation_question():
+    """步驟 5 的問題就是 M4 評估題（開發用，不是鎖定測試）；要引用的文件和頁碼跟那一題一樣。"""
+    m4 = step_of(load(), "M4")
+    question = m4_questions().get(m4["input"].get("question_id"))
+    assert question, "步驟 5 要寫明是哪一題 M4 評估題（question_id）"
+    assert question["split"] == "development"
+    assert (question["question"], question["expected_status"]) == (m4["input"]["question"],
+                                                                     m4["expected"]["answer_status"])
+    assert m4["expected"]["cite_documents"] == question["expected_document_ids"]
+    assert m4["expected"]["pages_or_sections"] == question["expected_pages_or_sections"]
+
+
+def test_rag_counterexample_is_a_development_evaluation_question():
+    """「手冊沒有依據」的反例，就是 M4 評估題裡開發用、應該拒答（insufficient_evidence）的那一題。"""
+    example = next(item for item in load()["counterexamples"] if item["kind"] == "rag_no_evidence")
+    question = m4_questions().get(example["input"].get("question_id"))
+    assert question, "反例要寫明是哪一題 M4 評估題（question_id）"
+    assert question["split"] == "development"
+    assert (question["question"], question["expected_status"]) == (example["input"]["question"],
+                                                                     "insufficient_evidence")
