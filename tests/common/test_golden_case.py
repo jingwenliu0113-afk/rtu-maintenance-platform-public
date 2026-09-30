@@ -4,6 +4,7 @@ Golden Case｜測試（docs/06 第 9 節；docs/08 第 2 週：組長定稿並�
 fixtures/golden_case_001/golden_case.json 要符合：
 - 照 docs/06 第 9 節的 9 個步驟，順序、模組都對；6 種反例都有
 - 每個素材都寫明來源和狀態；已經放進來的檔案，SHA-256 要跟記錄的一樣（有人偷換檔案就會失敗）
+- inputs/ 裡只有素材清單列出的檔案：換掉的舊素材要刪掉，免得有人拿錯
 - 從資料工廠複製來的素材，跟來源檔案一模一樣，而且不是任何模組的鎖定測試（holdout）
 - 預期結果只用全組共用的案件狀態、M3 的四種故障類別
 - 草稿（draft）可以有「待補」的素材；定稿（final）時所有素材都要到齊、都有雜湊
@@ -79,6 +80,14 @@ def test_assets_match_their_recorded_hashes():
             path = FIXTURE / asset["path"]
             assert path.is_file(), asset["path"]
             assert sha256(path) == asset["sha256"], f"{asset['path']} 的內容跟記錄的雜湊不一樣"
+
+
+def test_inputs_folder_has_only_listed_assets():
+    """inputs/ 裡的每個檔案都列在素材清單裡；換掉的舊素材要刪掉，免得有人拿錯檔案。"""
+    listed = {asset["path"] for asset in load()["assets"] if asset.get("path")}
+    files = {path.relative_to(FIXTURE).as_posix() for path in (FIXTURE / "inputs").rglob("*")
+             if path.is_file() and not path.name.startswith(".")}  # Mac 的 .DS_Store 這類隱藏檔不算
+    assert files <= listed, f"素材清單裡沒有這些檔案：{sorted(files - listed)}"
 
 
 def test_copied_assets_come_from_non_locked_data():
