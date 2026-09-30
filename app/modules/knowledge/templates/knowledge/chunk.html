@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}手冊原文｜RTU 維運平台{% endblock %}
+{% block content %}
+<p class="mb-2"><a href="/demo/knowledge">← 回到查手冊</a></p>
+<h1 class="h5 mb-1">{{ chunk.document_title }}</h1>
+<p class="small text-body-secondary mb-3">版本 {{ chunk.document_version }}　·　PDF 第 {{ chunk.page }} 頁{% if chunk.printed_page %}（手冊印第 {{ chunk.printed_page }} 頁）{% endif %}　·　索引 <code>{{ chunk.index_version }}</code>{% if not chunk.index_active %}（舊版索引）{% endif %}</p>
+
+<dl class="row small mb-2">
+  <dt class="col-sm-2">章節</dt><dd class="col-sm-10">{{ chunk.heading_path|join(" › ") if chunk.heading_path else "（沒有章節）" }}</dd>
+  <dt class="col-sm-2">段落編號</dt><dd class="col-sm-10"><code>{{ chunk.chunk_id }}</code></dd>
+</dl>
+
+{% if pdf %}
+<p><a class="btn btn-sm btn-outline-secondary" href="/demo/knowledge/documents/{{ chunk.document_id }}/pdf#page={{ chunk.page }}" target="_blank" rel="noopener">在 PDF 打開第 {{ chunk.page }} 頁</a></p>
+{% else %}
+<p class="small text-body-secondary">這台電腦沒有這份手冊的 PDF，只能看下面的原文。</p>
+{% endif %}
+
+<section id="chunk-text" class="border rounded p-3 bg-body-tertiary">
+  <h2 class="visually-hidden">原文</h2>
+  <pre class="mb-0" style="white-space: pre-wrap; font-family: inherit;">{{ chunk.text }}</pre>
+</section>
+<p class="small text-body-secondary mt-2">以上是核准手冊的原文（公開文件，專題 PoC 用），不是原廠維修建議；實際操作請依原廠文件與現場規定。</p>
+{% endblock %}
