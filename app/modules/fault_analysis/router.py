@@ -1,50 +1,60 @@
 """
-M3 RTU 故障分析 — API 路由
+M3 RTU 故障分析 — API 路由（docs/03 第 4 節）
 
-【這是給五個模組抄的範本】
-把 tags、網址、module 名稱、請求格式、data 內容換成你自己的就好。
+流程：資料品質檢查 → 規則版判斷（實際判斷在 service.py；AI 模型在第 4 步加入）。
 
-現在回傳的是寫死的假資料（mock），目的是讓整條流程先接得起來。
-之後再把 data 裡面換成真的分析結果。
+權限（docs/06 第 3 節；「誰在操作」一律取自登入 session，不相信 request 裡自己填的身分）：
+- 建立分析：主管（會寫入資料；報修者不可修改故障分析、稽核只能看）
+- 查詢：主管、稽核
+- 人工覆核：只有主管；body 的 actor_id 必須等於登入的人，只用來比對與稽核，不當授權依據
+被擋下的操作（角色不對、身分不符、覆核衝突）另外留安全紀錄。
+會改資料的請求接受 Idempotency-Key：同一個人用同一個 key 重送，回傳第一次的結果。
 """
 
-from typing import Any, Literal
-from uuid import UUID
+from typing import Annotated, Any
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
+from app.modules.fault_analysis import service, store
+from app.modules.fault_analysis.domain import MODULE, FaultLabel
 
 router = APIRouter(prefix="/api/v1", tags=["M3 RTU 故障分析"])
 
-MODULE = "rtu_fault_analysis"
-MOCK_WARNING = "目前為假資料（mock），尚未接上模型"
+WRITE_ROLES = ("supervisor",)
+READ_ROLES = ("supervisor", "auditor")
 
-# 假資料用的固定編號。GET 單筆、POST reviews 只認得這個 fault_analysis_id。
-MOCK_CASE_ID = "11111111-1111-4111-8111-111111111111"
-MOCK_FAULT_ANALYSIS_ID = "00000000-0000-0000-0000-000000000000"
-MOCK_REVIEW_ID = "00000000-0000-0000-0000-000000000001"
-MOCK_DATASET_ID = "lbnl-rtu-experimental-v1"
-MOCK_WINDOW_ID = "exp_case_001_window_01"
-
-# docs/03 第 3 節的四類標籤；unknown 是拒答結果（不是第五個故障類別）
-FaultLabel = Literal[
-    "normal",
-    "oa_damper_stuck",
-    "incorrect_economizer_setpoint",
-    "supply_air_temperature_sensor_bias",
-    "unknown",
-]
+IdempotencyKey = Annotated[str | None, Header(
+    alias="Idempotency-Key", min_length=1, max_length=200,
+    description="選填。重送同一個請求時用同一個值，只會建立一次（docs/06 第 5.1 節）。")]
 
 
 class FaultAnalysisRequest(BaseModel):
-    """請求格式照 docs/03 第 4.2 節。缺了必填欄位，會自動回 400 ErrorEnvelope。"""
+    """
+    請求格式照 docs/03 第 4.2 節。缺了必填欄位，會自動回 400 ErrorEnvelope。
+
+    observations：每分鐘一筆、風機運轉中的 2 小時時窗（約 120 筆），欄位為 canonical 名稱，
+    溫度攝氏、風門 0–100、狀態 0/1、timestamp 必須帶時區。筆數不足、單位錯誤等會回 unknown 並說明原因。
+    """
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "telemetry_dataset_id": "lbnl-rtu-experimental-v1",
+        "telemetry_window_id": "OA_damper_stuck_100_Spring_2021_20210406T1200",
+        "observations": [{
+            "timestamp": "2021-04-06T12:00:00-04:00",
+            "outdoor_air_temp_c": 22.1, "return_air_temp_c": 20.3, "mixed_air_temp_c": 22.0,
+            "supply_air_temp_c": 12.4, "oa_damper_command_pct": 100.0,
+            "fan_status": 1, "cooling_call": 1,
+        }],
+        "source_evidence_ids": [],
+    }]})
+
     telemetry_dataset_id: str
     telemetry_window_id: str
-    observations: list[dict[str, Any]] = Field(default_factory=list)
+    observations: list[dict[str, Any]] = Field(default_factory=list, max_length=10_000)
     source_evidence_ids: list[str] = Field(default_factory=list)
 
 
@@ -52,135 +62,139 @@ class FaultAnalysisReviewRequest(BaseModel):
     """
     人工覆核請求（docs/03 第 4.3 節）。
 
-    actor_id 只供顯示與稽核比對；真正身分與 supervisor 權限取自登入的 session（docs/06 第 3 節），
-    actor_id 跟登入的人不一樣就擋下。
+    actor_id 必須等於登入的主管，只用來比對與稽核，不是授權依據（docs/06 第 3 節）。
+    based_on_review_id（選填）：送出時看到的最新一筆覆核（還沒有覆核就送 null 或空字串）；
+    已經有人搶先覆核時回 409，避免互相覆蓋。
     """
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "review_label": "oa_damper_stuck", "review_note": "現場確認風門致動器卡死",
+        "actor_id": "supervisor_a", "based_on_review_id": None,
+    }]})
+
     review_label: FaultLabel
-    review_note: str
-    actor_id: str
+    review_note: str = Field(min_length=1, max_length=2000)
+    actor_id: str = Field(min_length=1, max_length=200)
+    based_on_review_id: str | None = None
 
 
-def _ensure_case_id(case_id: str) -> None:
-    """case_id 是全平台共同 UUID（docs/03 第 4.1 節）。格式不對就不可能是既有案件。"""
-    try:
-        UUID(case_id)
-    except ValueError:
-        raise ApiError(404, "CASE_NOT_FOUND", "找不到這個案件", module=MODULE)
+def _forbid(actor: Actor, case_id: str | None, attempted_action: str, message: str, **extra: Any) -> ApiError:
+    store.write_security_rejection(case_id, actor, attempted_action, message, **extra)
+    return ApiError(403, "FORBIDDEN", message, module=MODULE)
 
 
-def _ensure_fault_analysis_id(fault_analysis_id: str) -> None:
-    """還沒接資料庫，只認得假資料那一筆。"""
-    if fault_analysis_id != MOCK_FAULT_ANALYSIS_ID:
-        raise ApiError(404, "FAULT_ANALYSIS_NOT_FOUND", "找不到這筆故障分析", module=MODULE)
+def _require_read(actor: Actor) -> None:
+    if actor.role not in READ_ROLES:
+        raise ApiError(403, "FORBIDDEN", "只有主管和稽核可以查看故障分析", module=MODULE)
 
 
-def _mock_analysis(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str) -> SuccessEnvelope:
-    """一筆固定的故障分析結果，格式照 docs/03 第 4.2 節。"""
-    return SuccessEnvelope(
-        case_id=case_id,
-        module=MODULE,
-        status="success",
-        data={
-            "fault_analysis_id": MOCK_FAULT_ANALYSIS_ID,
-            "telemetry_dataset_id": telemetry_dataset_id,
-            "telemetry_window_id": telemetry_window_id,
-            "label": "oa_damper_stuck",
-            "low_confidence": False,
-            "data_quality": {
-                "status": "pass",
-                "missing_ratio": 0.01,
-            },
-            "class_probabilities": {
-                "normal": 0.04,
-                "oa_damper_stuck": 0.87,
-                "incorrect_economizer_setpoint": 0.06,
-                "supply_air_temperature_sensor_bias": 0.03,
-            },
-        },
-        confidence=0.87,
-        # evidence 除了 type、id，可以再加自己模組的欄位（feature 等），會原樣保留
-        evidence=[
-            {
-                "type": "model_feature",
-                "id": f"{MOCK_FAULT_ANALYSIS_ID}:oa_damper_command_pct",
-                "feature": "oa_damper_command_pct",
-                "direction": "supports",
-                "importance": 0.31,
-                "summary": "命令值變動但混合空氣溫度反應有限",
-            },
-            {
-                "type": "model_feature",
-                "id": f"{MOCK_FAULT_ANALYSIS_ID}:mixed_air_temp_c",
-                "feature": "mixed_air_temp_c",
-                "direction": "supports",
-                "importance": 0.22,
-                "summary": "混合空氣溫度貼近回風溫度，外氣比例偏低",
-            },
-            {
-                "type": "model_feature",
-                "id": f"{MOCK_FAULT_ANALYSIS_ID}:supply_air_temp_c",
-                "feature": "supply_air_temp_c",
-                "direction": "opposes",
-                "importance": 0.08,
-                "summary": "送風溫度在正常範圍，不支持感測器偏移",
-            },
-        ],
-        needs_human_review=False,
-        warnings=[MOCK_WARNING],
-        model_version="mock-v0",
-    )
+def _envelope(record: dict[str, Any]) -> SuccessEnvelope:
+    return service.to_envelope(record, store.audit_events(record["case_id"], record["fault_analysis_id"]))
 
 
 # 「建立」型的 POST 成功時回 201 Created（docs/03、04、05 都這樣規定）
 @router.post("/cases/{case_id}/fault-analyses", response_model=SuccessEnvelope, status_code=201)
-def create_fault_analysis(case_id: str, body: FaultAnalysisRequest) -> SuccessEnvelope:
-    """依感測資料判斷 RTU 故障類別。目前回傳固定假資料。"""
-    _ensure_case_id(case_id)
-    return _mock_analysis(case_id, body.telemetry_dataset_id, body.telemetry_window_id)
+def create_fault_analysis(case_id: str, body: FaultAnalysisRequest, idempotency_key: IdempotencyKey = None,
+                          actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """依感測資料判斷 RTU 故障類別；資料品質不合格或信心不足時回 unknown（status=needs_review）。"""
+    if actor.role not in WRITE_ROLES:
+        raise _forbid(actor, case_id, store.CREATE_ACTION, "只有主管可以執行故障分析")
+    if store.as_uuid(case_id) is None:
+        raise store.case_not_found()
+    request_id = str(uuid4())
+
+    def operation(conn) -> dict[str, Any]:
+        store.lock_case(conn, case_id)
+        record = service.analyze(case_id=case_id, telemetry_dataset_id=body.telemetry_dataset_id,
+                                 telemetry_window_id=body.telemetry_window_id, observations=body.observations,
+                                 source_evidence_ids=body.source_evidence_ids)
+        store.insert_analysis(conn, record)
+        event = store.append_audit(
+            conn, case_id, store.CREATE_ACTION, actor, None,
+            {"label": record["label"], "confidence": record["confidence"], "status": record["status"]},
+            request_id, fault_analysis_id=record["fault_analysis_id"], model_version=record["model_version"],
+            fallback_used=record["fallback_used"], method=record["method"], label=record["label"],
+            reason=record["abstention_reason"], decision_trail=record["decision_trail"])
+        return service.to_envelope(record, [event]).model_dump(mode="json")
+
+    request = {"action": store.CREATE_ACTION, "case_id": case_id, "body": body.model_dump()}
+    result, _ = store.run_once(actor, idempotency_key, request, operation, 201)
+    return SuccessEnvelope.model_validate(result)
 
 
 @router.get("/cases/{case_id}/fault-analyses/latest", response_model=SuccessEnvelope)
-def get_latest_fault_analysis(case_id: str) -> SuccessEnvelope:
-    """取得這個案件最新一筆故障分析。目前回傳固定假資料。"""
-    _ensure_case_id(case_id)
-    return _mock_analysis(case_id, MOCK_DATASET_ID, MOCK_WINDOW_ID)
+def get_latest_fault_analysis(case_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """取得這個案件最新一筆故障分析（含人工覆核紀錄與稽核時間軸）。"""
+    _require_read(actor)
+    if not store.case_exists(case_id):
+        raise store.case_not_found()
+    record = store.get_latest_analysis(case_id)
+    if record is None:
+        raise ApiError(404, "FAULT_ANALYSIS_NOT_FOUND", "這個案件還沒有故障分析", module=MODULE)
+    return _envelope(record)
 
 
 @router.get("/fault-analyses/{fault_analysis_id}", response_model=SuccessEnvelope)
-def get_fault_analysis(fault_analysis_id: str) -> SuccessEnvelope:
-    """用 fault_analysis_id 取得單筆故障分析。目前只有假資料那一筆。"""
-    _ensure_fault_analysis_id(fault_analysis_id)
-    return _mock_analysis(MOCK_CASE_ID, MOCK_DATASET_ID, MOCK_WINDOW_ID)
+def get_fault_analysis(fault_analysis_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """用 fault_analysis_id 取得單筆故障分析。M4、M5 用這支引用 M3 結果。"""
+    _require_read(actor)
+    record = store.get_analysis(fault_analysis_id)
+    if record is None:
+        raise store.analysis_not_found()
+    return _envelope(record)
 
 
-# 覆核是對既有分析的動作，回 200（docs/06 第 5.2 節；組長在 app/common/openapi.py 的契約清單定為 200）
+# 覆核是對既有分析的動作，不是新建資源，回 200（docs/06 第 5.2 節；組長 2026-09-30 回覆第 5 點定案，contract list 見 app/common/openapi.py）
 @router.post("/fault-analyses/{fault_analysis_id}/reviews", response_model=SuccessEnvelope, status_code=200)
 def create_fault_analysis_review(fault_analysis_id: str, body: FaultAnalysisReviewRequest,
+                                 idempotency_key: IdempotencyKey = None,
                                  actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """
-    主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳。
-    只有登入的主管可以覆核（沒登入 401、不是主管 403），請求裡的 actor_id 要跟登入的人一樣（不一樣 403）。
-    """
+    """主管人工覆核。model_label 保留模型原判，review_label 是主管的判斷，兩者都要回傳；覆核不會改掉原判。"""
+    record = store.get_analysis(fault_analysis_id)
+    if record is None:
+        raise store.analysis_not_found()
+    case_id = record["case_id"]
     if actor.role != "supervisor":
-        raise ApiError(403, "FORBIDDEN", "只有主管可以覆核故障分析", module=MODULE)
+        raise _forbid(actor, case_id, store.REVIEW_ACTION, "只有主管可以覆核故障分析",
+                      fault_analysis_id=record["fault_analysis_id"])
     if body.actor_id != actor.actor_id:
-        raise ApiError(403, "ACTOR_MISMATCH", "actor_id 要跟登入的帳號一樣，不能用別人的身分覆核", module=MODULE)
-    _ensure_fault_analysis_id(fault_analysis_id)
-    return SuccessEnvelope(
-        case_id=MOCK_CASE_ID,
-        module=MODULE,
-        status="success",
-        data={
-            "review_id": MOCK_REVIEW_ID,
-            "fault_analysis_id": fault_analysis_id,
-            "model_label": "oa_damper_stuck",
-            "review_label": body.review_label,
-            "review_note": body.review_note,
-            "actor_id": actor.actor_id,
-        },
-        # 覆核是人的判斷，不是模型輸出，沒有信心分數
-        confidence=None,
-        needs_human_review=False,
-        warnings=[MOCK_WARNING],
-        model_version="mock-v0",
-    )
+        raise _forbid(actor, case_id, store.REVIEW_ACTION, "覆核者與登入的帳號不符",
+                      fault_analysis_id=record["fault_analysis_id"], claimed_actor_id=body.actor_id)
+    request_id = str(uuid4())
+    # 表單送空字串也當作「我看到的時候還沒有覆核」
+    based_on = body.based_on_review_id or None
+
+    def operation(conn) -> dict[str, Any]:
+        store.lock_case(conn, case_id)
+        latest = store.latest_review_id(conn, case_id, record["fault_analysis_id"])
+        if "based_on_review_id" in body.model_fields_set and based_on != latest:
+            raise ApiError(409, "REVIEW_CONFLICT", "這筆分析已有較新的覆核，請重新載入後再送出",
+                           module=MODULE, details={"latest_review_id": latest})
+        review_id = str(uuid4())
+        event = store.append_audit(
+            conn, case_id, store.REVIEW_ACTION, actor, {"model_label": record["model_label"]},
+            {"review_label": body.review_label}, request_id, fault_analysis_id=record["fault_analysis_id"],
+            review_id=review_id, model_label=record["model_label"], review_label=body.review_label,
+            review_note=body.review_note, model_version=record["model_version"])
+        review = store.reviews_from_events([event])[0]
+        return SuccessEnvelope(
+            case_id=case_id,
+            module=MODULE,
+            status="success",
+            data=review,
+            confidence=None,   # 覆核是人的判斷，不是模型輸出，沒有信心分數
+            evidence=[{"type": "record", "id": record["fault_analysis_id"], "record_type": "fault_analysis",
+                       "version": record["model_version"]}],
+            needs_human_review=False,
+            model_version=record["model_version"],
+        ).model_dump(mode="json")
+
+    request = {"action": store.REVIEW_ACTION, "fault_analysis_id": record["fault_analysis_id"],
+               "body": body.model_dump(), "fields": sorted(body.model_fields_set)}
+    try:
+        result, _ = store.run_once(actor, idempotency_key, request, operation, 200)
+    except ApiError as error:
+        if error.code == "REVIEW_CONFLICT":
+            store.write_security_rejection(case_id, actor, store.REVIEW_ACTION, error.message,
+                                           fault_analysis_id=record["fault_analysis_id"])
+        raise
+    return SuccessEnvelope.model_validate(result)
