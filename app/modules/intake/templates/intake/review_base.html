@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}M1 審查｜{{ split }}{% endblock %}</title>
+  {# 只在本機開的審查工具：不用共用版型（沒有登入、導覽），只借 repo 裡的 Bootstrap #}
+  <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
+  <style>
+    .turn { white-space: pre-wrap; }
+    .turn-reporter { border-left: 4px solid var(--bs-primary); }
+    .turn-assistant { border-left: 4px solid var(--bs-secondary-border-subtle); color: var(--bs-secondary-color); }
+  </style>
+</head>
+<body>
+  <header class="navbar bg-dark" data-bs-theme="dark">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="/">M1 報修對話審查｜{{ split }}</a>
+      <span class="navbar-text small">只在這台電腦開（127.0.0.1），不會上傳</span>
+    </div>
+  </header>
+  <main class="container-fluid py-3">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

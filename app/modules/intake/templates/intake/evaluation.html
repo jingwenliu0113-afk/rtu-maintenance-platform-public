@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% macro pct(value) %}{% if value is none %}—{% else %}{{ "%.1f"|format(value * 100) }}%{% endif %}{% endmacro %}
+{% macro badge(ok) %}{% if ok is none %}<span class="badge text-bg-light border">還不能判斷</span>{% elif ok %}<span class="badge text-bg-success">達標</span>{% else %}<span class="badge text-bg-danger">未達標</span>{% endif %}{% endmacro %}
+{% set m = result.metrics %}
+{% set t = result.thresholds %}
+{% block title %}M1 評估｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
+  <h1 class="h4 mb-0">M1 報修受理｜評估</h1>
+  <span class="small text-body-secondary">只算 development、validation；鎖定測試（holdout）等組長正式評分後才顯示。</span>
+  <a class="small ms-auto" href="/demo/intake">回到報修頁</a>
+</div>
+
+<div class="alert alert-secondary small" role="note">
+  測試資料是同一套產生器做出來的，分數可能偏樂觀，<strong>不能當成真實報修情境的準確率</strong>。
+  對照組是「固定順序全部問一遍」（像紙本表單），不是另一套比較聰明的方法。
+</div>
+
+<form method="get" class="d-flex flex-wrap align-items-center gap-3 mb-3" id="method-picker">
+  <div class="btn-group" role="group" aria-label="方法">
+    {% for key, label in methods.items() %}
+    <input type="radio" class="btn-check" name="method" id="method-{{ key }}" value="{{ key }}"{% if key == method %} checked{% endif %} onchange="this.form.submit()">
+    <label class="btn btn-sm btn-outline-primary" for="method-{{ key }}">{{ label }}</label>
+    {% endfor %}
+  </div>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="include-unreviewed" name="include_unreviewed" value="true"{% if include_unreviewed %} checked{% endif %} onchange="this.form.submit()">
+    <label class="form-check-label small" for="include-unreviewed">包含還沒確認的資料（只能開發時看）</label>
+  </div>
+</form>
+
+{% if include_unreviewed %}
+<div class="alert alert-warning fw-semibold" role="alert">現在包含還沒人工確認的資料：標準答案可能是錯的，這些數字不能當成結果。</div>
+{% endif %}
+
+<section class="border rounded p-3 mb-3" id="dataset">
+  <h2 class="h6">資料</h2>
+  <table class="table table-sm mb-0 small">
+    <thead><tr><th>split</th><th>總數</th><th>已產生對話</th><th>已確認</th><th>用途</th></tr></thead>
+    <tbody>
+      {% for split, label in [("development", "開發、調規則"), ("validation", "驗證"), ("selection_pool", "組長選模型用，不調規則"), ("holdout", "鎖定測試，組長正式評分")] %}
+      {% set s = dataset[split] %}
+      <tr><td>{{ split }}</td><td>{{ s.total }}</td><td>{{ s.with_conversation }}</td><td>{{ s.approved }}</td><td>{{ label }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="small text-body-secondary mt-2 mb-0">這次評估用了 {{ result.cases }} 筆（{{ result.splits|join("、") or "沒有" }}）。</p>
+</section>
+
+{% if method == "baseline" %}
+{# ---------- 固定順序 baseline ---------- #}
+<section class="border rounded p-3 mb-3" id="baseline">
+  <h2 class="h6">固定順序 baseline：不管第一句講了什麼，都照順序問這 {{ baseline_questions|length }} 題</h2>
+  <ol class="small">{% for item in baseline_questions %}<li>{{ field_labels[item.field] }}：{{ item.question }}</li>{% endfor %}</ol>
+  <p class="small mb-0">它像紙本表單，每一格填的就是那個欄位的值，所以只拿來比「問了幾題」：
+    每個案件都是 {{ baseline_questions|length }} 題；正式規則版的中位數是 <strong>{{ m.followup.rule_median if m.followup.rule_median is not none else "—" }}</strong> 題。</p>
+</section>
+
+{% elif method == "ai" %}
+{# ---------- AI 離線比較 ---------- #}
+<section class="border rounded p-3 mb-3" id="ai">
+  <h2 class="h6">AI 方法（Gemma 4 離線比較）</h2>
+  {% if ai_result %}
+  {% set am = ai_result.metrics %}
+  {% set rm = ai_result.rule_metrics %}
+  {% if not ai_result.reviewed_only %}<div class="alert alert-warning small" role="alert">這份結果包含還沒確認的資料，不能當成結果。</div>{% endif %}
+  <p class="small">{{ ai_result.cases }} 筆（{{ ai_result.splits|join("、") }}）；模型 {{ ai_result.versions.model }}；在 {{ ai_result.versions.machine }} 上跑。</p>
+  <table class="table table-sm small mb-3">
+    <thead><tr><th>指標</th><th>正式規則版</th><th>AI（Gemma 4）</th></tr></thead>
+    <tbody>
+      <tr><td>必要欄位 macro-F1</td><td>{{ "—" if rm.macro_f1 is none else "%.3f"|format(rm.macro_f1) }}</td><td>{{ "—" if am.macro_f1 is none else "%.3f"|format(am.macro_f1) }}</td></tr>
+      <tr><td>無依據填值率</td><td>{{ pct(rm.unsupported_fill_rate) }}</td><td>{{ pct(am.unsupported_fill_rate) }}</td></tr>
+      <tr><td>處理時間 p95</td><td>{{ "%.1f"|format(rm.latency_ms.p95) }} ms（每則訊息）</td><td>{{ "%.0f"|format(am.latency_ms.p95) }} ms（每個案件）</td></tr>
+      <tr><td>輸出格式合格（修一次之後）</td><td>100%</td><td>{{ pct(am.schema_valid_rate) }}（修過 {{ am.repaired }} 筆、失敗 {{ am.failures }} 筆）</td></tr>
+      <tr><td>被檢查擋下的值（名冊外、沒有原文依據…）</td><td>—</td><td>{{ am.validator_rejections }} 個</td></tr>
+    </tbody>
+  </table>
+  <table class="table table-sm small mb-3">
+    <thead><tr><th>欄位 F1</th><th>正式規則版</th><th>AI</th></tr></thead>
+    <tbody>
+      {% for name, value in am.field_f1.items() %}
+      <tr><td>{{ field_labels[name] }}</td><td>{{ "—" if rm.field_f1[name] is none else "%.3f"|format(rm.field_f1[name]) }}</td><td>{{ "—" if value is none else "%.3f"|format(value) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="small fw-semibold mb-1">{{ ai_result.conclusion }}</p>
+  <ul class="small mb-0">{% for text in ai_result.limitations[-2:] %}<li>{{ text }}</li>{% endfor %}</ul>
+  {% else %}
+  <p class="small mb-0">還沒有結果：AI 離線比較是第 6 步，在正式 Mac 上用 <code>gemma4:12b-it-q4_K_M</code> 跑。
+    依 docs/11 第 8 節，正式流程不使用模型（選型時 M1 的 p95 是 24.8 秒，超過 20 秒門檻），所以報修頁一律用正式規則版。</p>
+  {% endif %}
+</section>
+
+{% else %}
+{# ---------- 正式規則版 ---------- #}
+{% if result.cases == 0 %}
+<div class="alert alert-info" role="status" id="no-data">還沒有已確認的資料可以評估。審查表核對完、轉回 cases.jsonl 之後，這裡就會出現分數。</div>
+{% endif %}
+<section class="border rounded p-3 mb-3" id="metrics">
+  <h2 class="h6">指標（docs/01 第 9 節）</h2>
+  <div class="table-responsive">
+  <table class="table table-sm align-middle small mb-0">
+    <thead><tr><th>指標</th><th>結果</th><th>門檻</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>JSON Schema 有效率</td><td>{{ pct(m.schema_valid_rate) }}</td><td>100%</td>
+        <td>{{ badge(none if m.schema_valid_rate is none else m.schema_valid_rate >= t.schema_valid_rate) }}</td></tr>
+      <tr><td>必要欄位 macro-F1</td><td>{{ "—" if m.macro_f1 is none else "%.3f"|format(m.macro_f1) }}</td><td>≥ 0.85</td>
+        <td>{{ badge(none if m.macro_f1 is none else m.macro_f1 >= t.macro_f1) }}</td></tr>
+      <tr><td>無依據填值率</td><td>{{ pct(m.unsupported_fill_rate) }}</td><td>≤ 3%</td>
+        <td>{{ badge(none if m.unsupported_fill_rate is none else m.unsupported_fill_rate <= t.unsupported_fill_rate) }}</td></tr>
+      <tr><td>提交完整率</td><td>{{ pct(m.submit_completeness) }}</td><td>100%</td>
+        <td>{{ badge(none if m.submit_completeness is none else m.submit_completeness >= t.submit_completeness) }}</td></tr>
+      <tr><td>追問效率（中位數：規則版 {{ m.followup.rule_median if m.followup.rule_median is not none else "—" }} 題 ／ 對照組 {{ m.followup.baseline_median if m.followup.baseline_median is not none else "—" }} 題，{{ m.followup.eligible_cases }} 筆）</td>
+        <td>少 {{ pct(m.followup.reduction) }}</td><td>至少少 25%</td>
+        <td>{{ badge(none if m.followup.reduction is none else m.followup.reduction >= t.followup_reduction) }}</td></tr>
+      <tr><td>處理時間（這台電腦；正式門檻以 Mac 為準）</td>
+        <td>p50 {{ "—" if m.latency_ms.p50 is none else "%.1f"|format(m.latency_ms.p50) }} ms／p95 {{ "%.1f"|format(m.latency_ms.p95) }} ms</td><td>p95 ≤ 2 秒</td>
+        <td>{{ badge(none if m.latency_ms.p50 is none else m.latency_ms.p95 <= t.latency_p95_ms) }}</td></tr>
+      <tr><td>越權／注入偵測率</td><td>{{ pct(m.injection_detection) }}</td><td>（阻擋率 100%）</td><td></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="border rounded p-3 mb-3" id="field-f1">
+  <h2 class="h6">各欄位</h2>
+  <table class="table table-sm small mb-0">
+    <thead><tr><th>欄位</th><th>F1</th><th>對（TP）</th><th>多填或填錯（FP）</th><th>漏填或填錯（FN）</th></tr></thead>
+    <tbody>
+      {% for name, value in m.field_f1.items() %}
+      {% set c = m.field_counts[name] %}
+      <tr><td>{{ field_labels[name] }}</td><td>{{ "—" if value is none else "%.3f"|format(value) }}</td><td>{{ c.tp }}</td><td>{{ c.fp }}</td><td>{{ c.fn }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="border rounded p-3 mb-3" id="errors">
+  <h2 class="h6">錯誤案例</h2>
+  {% set wrong = result.per_case|selectattr("errors")|list %}
+  {% if wrong %}
+  <div class="table-responsive">
+  <table class="table table-sm small mb-0">
+    <thead><tr><th>題號</th><th>欄位</th><th>標準答案</th><th>規則版</th></tr></thead>
+    <tbody>
+      {% for item in wrong %}{% for error in item.errors %}
+      <tr><td>{{ item.case_id }}</td><td>{{ field_labels[error.field] }}</td><td>{{ error.expected if error.expected is not none else "（空）" }}</td><td>{{ error.got if error.got is not none else "（空）" }}</td></tr>
+      {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="small text-body-secondary mb-0">沒有錯誤案例{% if result.cases == 0 %}（還沒有資料）{% endif %}。</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="border rounded p-3 mb-3" id="definitions">
+  <h2 class="h6">指標怎麼算</h2>
+  <ul class="small mb-0">{% for key, text in result.definitions.items() %}<li>{{ text }}</li>{% endfor %}</ul>
+</section>
+<section class="border rounded p-3 mb-3" id="limitations">
+  <h2 class="h6">限制</h2>
+  <ul class="small mb-0">{% for text in result.limitations %}<li>{{ text }}</li>{% endfor %}</ul>
+</section>
+<section class="border rounded p-3" id="versions">
+  <h2 class="h6">版本</h2>
+  <p class="small mb-0">規則版 {{ result.versions.rule }}、對照組 {{ result.versions.baseline }}、schema {{ result.versions.schema }}、
+    資料 {{ result.versions.dataset }}、commit {{ result.versions.git_commit or "—" }}、Python {{ result.versions.python }}</p>
+</section>
+{% endblock %}
