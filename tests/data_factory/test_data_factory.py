@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import json
+import urllib.request
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -9,7 +11,7 @@ import pytest
 
 from data_factory.build_all import build_release
 from data_factory.common import DATA_FACTORY_ROOT, load_dataset_plan, read_json, read_jsonl, write_jsonl
-from data_factory.generators.generate_m1 import build_m1_drafts
+from data_factory.generators.generate_m1 import _ollama_chat, build_m1_drafts
 from data_factory.generators.generate_m2 import generate_m2_dataset
 from data_factory.generators.generate_m5 import build_m5_scenarios
 from data_factory.pipelines.ingest_m4 import build_question_plan, ingest_documents
@@ -83,6 +85,22 @@ def test_m1_ready_mode_rejects_unrecognised_provenance(tmp_path: Path) -> None:
     errors: list[str] = []
     _validate_m1(path.parent.parent, load_dataset_plan(), True, errors, [])
     assert any("unrecognised provenance 'copied_from_web'" in error for error in errors)
+
+
+def test_m1_ollama_request_turns_off_thinking(monkeypatch: pytest.MonkeyPatch) -> None:
+    """qwen3.5 預設會先「思考」，768 個字的額度用完，回答就是空的（PR #25 實測）；送給 Ollama 要關掉思考，其他設定不變。"""
+    sent: list[dict] = []
+    reply = {"message": {"content": json.dumps({"turns": [{"role": "reporter", "text": "三樓 RTU-01 送風不冷"}]})}}
+
+    class FakeOpener:
+        def open(self, request: urllib.request.Request, timeout: float) -> io.BytesIO:
+            sent.append(json.loads(request.data.decode("utf-8")))
+            return io.BytesIO(json.dumps(reply).encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: FakeOpener())
+    _ollama_chat("qwen3.5:9b-q4_K_M", "產生一段報修對話", 123, "http://127.0.0.1:11434")
+    assert sent[0]["think"] is False
+    assert sent[0]["options"] == {"temperature": 0.7, "seed": 123, "num_ctx": 4096, "num_predict": 768}
 
 
 def test_m2_generates_independent_core_images_and_capture_queue(tmp_path: Path) -> None:

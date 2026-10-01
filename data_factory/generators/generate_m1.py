@@ -193,6 +193,8 @@ def _ollama_chat(model: str, prompt: str, seed: int, base_url: str) -> dict[str,
     payload = {
         "model": model,
         "stream": False,
+        # qwen3.5 預設會先「思考」，num_predict 768 用完回答就是空的（PR #25 實測）；app/common/llm.py 也關掉
+        "think": False,
         "format": "json",
         "messages": [
             {"role": "system", "content": "只產生合成教學資料；不得填入真實個資、密碼、token 或企業機密。"},
