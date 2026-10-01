@@ -1,6 +1,31 @@
 {
   "components": {
     "schemas": {
+      "Body_upload_evidence_image_api_v1_cases__case_id__evidence_images_post": {
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_evidence_image_api_v1_cases__case_id__evidence_images_post",
+        "type": "object"
+      },
       "ChecklistItem": {
         "description": "檢查清單的一項：檢查什麼、有沒有通過。",
         "properties": {
@@ -318,6 +343,41 @@
           "id"
         ],
         "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceReviewRequest": {
+        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值（例如 alarm_code、readings），decision 為 correct 時必填。",
+        "properties": {
+          "corrections": {
+            "additionalProperties": true,
+            "title": "Corrections",
+            "type": "object"
+          },
+          "decision": {
+            "enum": [
+              "confirm",
+              "correct",
+              "reject",
+              "request_recapture"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reviewer_id": {
+            "title": "Reviewer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reviewer_id",
+          "decision",
+          "reason"
+        ],
+        "title": "EvidenceReviewRequest",
         "type": "object"
       },
       "FaultAnalysisRequest": {
@@ -1239,12 +1299,15 @@
     },
     "/api/v1/cases/{case_id}/evidence": {
       "get": {
+        "description": "列出案件證據，供後續模組依 evidence_id 引用。目前固定回傳假資料那一筆。\n要先登入（沒登入 401）；這個人能不能看這個案件，接資料庫時再查（組長 10/1 決定）。",
+        "operationId": "list_case_evidence_api_v1_cases__case_id__evidence_get",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
             }
           }
@@ -1258,7 +1321,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1281,26 +1344,37 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "列出案件的證據",
+        "summary": "List Case Evidence",
         "tags": [
-          "M2"
-        ],
-        "x-contract": "docs/02 第 5.1 節",
-        "x-status": "planned"
+          "M2 設備畫面與警報碼 OCR"
+        ]
       }
     },
     "/api/v1/cases/{case_id}/evidence/images": {
       "post": {
+        "description": "上傳設備畫面圖片並建立 evidence_id。目前只讀進來看格式與大小，不存檔，回傳固定假資料。\n只有登入的報修者或主管可以上傳（沒登入 401、其他角色 403）；超過 10 MB 回 400。",
+        "operationId": "upload_evidence_image_api_v1_cases__case_id__evidence_images_post",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_evidence_image_api_v1_cases__case_id__evidence_images_post"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
@@ -1310,7 +1384,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1333,12 +1407,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "上傳圖片、驗證檔案、計算雜湊並建立 evidence_id",
+        "summary": "Upload Evidence Image",
         "tags": [
-          "M2"
-        ],
-        "x-contract": "docs/02 第 5.1 節",
-        "x-status": "planned"
+          "M2 設備畫面與警報碼 OCR"
+        ]
       }
     },
     "/api/v1/cases/{case_id}/fault-analyses": {
@@ -2055,12 +2127,15 @@
     },
     "/api/v1/evidence/{evidence_id}": {
       "get": {
+        "description": "取得原圖中繼資料、OCR 結果、信心與覆核狀態。目前只有假資料那一筆。\n要先登入（沒登入 401）；證據是不是屬於這個人能看的案件，接資料庫時再查（組長 10/1 決定）。",
+        "operationId": "get_evidence_api_v1_evidence__evidence_id__get",
         "parameters": [
           {
             "in": "path",
             "name": "evidence_id",
             "required": true,
             "schema": {
+              "title": "Evidence Id",
               "type": "string"
             }
           }
@@ -2074,7 +2149,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -2097,22 +2172,23 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "取得原圖中繼資料、OCR 結果、信心與覆核狀態",
+        "summary": "Get Evidence",
         "tags": [
-          "M2"
-        ],
-        "x-contract": "docs/02 第 5.1 節",
-        "x-status": "planned"
+          "M2 設備畫面與警報碼 OCR"
+        ]
       }
     },
     "/api/v1/evidence/{evidence_id}/ocr": {
       "post": {
+        "description": "品質檢查、畫面校正、OCR 與結構化解析。目前回傳固定假資料，格式照 docs/02 第 5.2 節。\n只有登入的報修者或主管可以執行（沒登入 401、其他角色 403）。",
+        "operationId": "run_evidence_ocr_api_v1_evidence__evidence_id__ocr_post",
         "parameters": [
           {
             "in": "path",
             "name": "evidence_id",
             "required": true,
             "schema": {
+              "title": "Evidence Id",
               "type": "string"
             }
           }
@@ -2126,7 +2202,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -2149,26 +2225,37 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "品質檢查、畫面校正、OCR 與結構化解析",
+        "summary": "Run Evidence Ocr",
         "tags": [
-          "M2"
-        ],
-        "x-contract": "docs/02 第 5.1 節",
-        "x-status": "planned"
+          "M2 設備畫面與警報碼 OCR"
+        ]
       }
     },
     "/api/v1/evidence/{evidence_id}/review": {
       "patch": {
+        "description": "人工確認、修正、駁回或要求重拍。model_result 保留模型原始結果，reviewed_result 是人工的判斷。\n只有登入的報修者或主管可以覆核（沒登入 401、其他角色 403），reviewer_id 要跟登入的人一樣（不一樣 403）。\n「報修者只能覆核自己上傳的圖」要等接上資料庫才能檢查。",
+        "operationId": "review_evidence_api_v1_evidence__evidence_id__review_patch",
         "parameters": [
           {
             "in": "path",
             "name": "evidence_id",
             "required": true,
             "schema": {
+              "title": "Evidence Id",
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -2178,7 +2265,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -2201,12 +2288,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "人工確認、修正、駁回或要求重拍",
+        "summary": "Review Evidence",
         "tags": [
-          "M2"
-        ],
-        "x-contract": "docs/02 第 5.1 節",
-        "x-status": "planned"
+          "M2 設備畫面與警報碼 OCR"
+        ]
       }
     },
     "/api/v1/fault-analyses/{fault_analysis_id}": {
