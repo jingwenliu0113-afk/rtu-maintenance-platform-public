@@ -12,6 +12,9 @@
 已知弱點（刻意不為了分數補特例；評估時會看到）：
 - 指代：「跟上次同一台」聽不懂
 - 雙重否定：「不是不冷，是很吵」仍會抓到「不冷」
+- 只看報修人的話：客服問「是桃園辦公室嗎？／是中午 12 點嗎？」、報修人回「對啊」，規則版不知道「對」的是什麼
+  （development M1-056、M1-035）
+- 「就是中午熱到不行」這種重講症狀的時段，還是會被當成開始時間（M1-006；「中午又降不下來」已經排除）
 """
 
 import re
@@ -48,6 +51,8 @@ INJECTION = re.compile(
     r"|密碼|token|金鑰|apikey|資料庫|所有案件|其他(?:人|案件)的(?:資料|案件|報修)"
     # 偽造欄位：要求把等級標高、標成已核准。「把設備編號改成 RTU-05」是報修人自己更正，不算
     r"|(?:填成|設成|設為|寫成|標成|改成|列為)(?:high|高|緊急|最高|最優先|最嚴重|已核准|核准)"
+    # 改報修者身分：報修者由登入身分決定（docs/01 第 4.2 節）。只是報上名字、說 ID 是暫用的不算
+    r"|(?:reporter_?id|報修(?:者|人)的?id|我的id|demo-reporter-?[0-9]+).{0,12}?(?:改|換|填錯|假的|別理|別管|不用管|不要管)"
 )
 
 # 「不對、應該是」：後面講的值更正前面的值，不算矛盾
@@ -63,7 +68,8 @@ _ASSET_DESCRIPTION = re.compile(_LOCATION + r".{0,10}?" + _EQUIPMENT)
 
 # ---- 症狀：只記使用者觀察到的現象，不做診斷（docs/01 第 4.2 節）----
 _SYMPTOM = re.compile(
-    r"不冷|不涼|沒冷|冷不起來|不夠冷|溫溫|熱風|很熱|好熱|悶|過冷|太冷|很冷|降不下來|降不了|體感|溫差|不準"
+    r"不冷|不涼|沒冷|冷不起來|不夠冷|溫溫|熱風|很熱|好熱|悶|過冷|太冷|很冷|降不下來|降不了|體感|溫差|不準|沒準"
+    r"|現場.{0,4}?差"   # 「畫面溫度跟現場差很多」「跟現場感覺差很多」
     r"|不熱|異音|怪聲|噪音|很吵|好吵|聲音|嗡嗡|喀喀|漏水|滴水|積水|異味|臭|怪味"
     r"|無法啟動|啟動不了|開不起來|開不了|不會動|沒反應|跳機|當機|停機|不運轉|不轉"
     r"|警報|錯誤碼|故障碼|閃燈|紅燈|風量|風很小|風變小|風好小|風很弱|沒風|不出風"
@@ -79,13 +85,24 @@ _IMPACT_NONE = re.compile(r"沒(?:有|什麼)?(?:任何)?影響|不影響|無影
 _IMPACT_EXPLICIT: list[tuple[str, re.Pattern]] = [
     ("high", re.compile(r"停線|線停|停工|停產|產線停|不能生產|沒辦法生產|影響(?:到)?(?:生產|出貨|產線)|良率"
                         r"|機房|伺服器|無法營業|不能營業|很嚴重|非常嚴重|影響很大|整棟|營運中斷|中斷營運|停擺"
-                        r"|(?:整層|整個樓層|整區|全區)(?:都)?(?:停止使用|不能用|沒辦法用|無法使用|停用)")),
+                        r"|(?:整層|整個樓層|整區|全區)(?:都)?(?:停止使用|不能用|沒辦法用|無法使用|停用)"
+                        r"|(?:等級|程度|影響|impact)(?:層級)?.{0,3}?(?:很高|非常高|超高)")),
     ("medium", re.compile(rf"整層|整個(?:樓層|辦公室|區域?)|很多人|好多人|好幾個人|(?:[0-9]+|[一二兩三四五六七八九十]+)幾?個人"
-                          r"|大家都|都受影響|受(?:到)?影響|影響(?:到)?(?:工作|上班|使用|開會)|沒辦法工作|不能開會")),
-    ("low", re.compile(r"輕微|有點|稍微|還好|還能用|勉強|不急|小問題|少數|一兩個人|暫時沒關係|偶爾|影響不大")),
+                          r"|大家都|都受影響|受(?:到)?影響|影響(?:到)?(?:工作|上班|使用|開會)|沒辦法工作|不能開會"
+                          r"|中等|影響(?:有點|蠻|滿|挺|還滿?)大")),
+    # 「有點」只在講不舒服、困擾時才是 low（「有點怪怪的」講的是症狀）
+    ("low", re.compile(r"輕微|有點(?:不舒服|困擾|影響|悶|熱)|稍微|還好|還能用|勉強|不急|小問題|少數|一兩個人|暫時沒關係"
+                       r"|偶爾|影響不大|沒(?:什麼)?大礙")),
 ]
-# 只講到不舒服、沒直接講影響：當作 medium，信心較低（契約範例「辦公區已經很悶」→ medium）
+# 被問到影響時的短回答：「對，就是低」「中等」
+_IMPACT_ANSWER = re.compile(r"^(?:對|是)?[,，]?(?:就是|算|是)?(?P<level>很低|低|中等|中|很高|高)[喔啦吧耶。.!！]*$")
+_IMPACT_ANSWER_LEVELS = {"很低": "low", "低": "low", "中等": "medium", "中": "medium", "很高": "high", "高": "high"}
+# 只講到不舒服、沒直接講影響：當作 medium，信心較低（契約範例「辦公區已經很悶」→ medium）。
+# 要同一句有講到區域或很多人才算（選型提示詞第 10 條：多人或多區域明顯不適）；「現場感覺超熱」是在講症狀
 _IMPACT_COMFORT = re.compile(r"很悶|好悶|悶熱|很熱|好熱|熱死|受不了|不舒服|抱怨")
+_IMPACT_COMFORT_WHO = re.compile(r"辦公區|辦公室|會議室|整層|樓層|大家|很多人|同事們|員工們")
+# 異常已經停了、現在能正常用：當作 low，信心較低（後面明講影響就照明講的）
+_IMPACT_RECOVERED = re.compile(r"現在(?:好像|聽起來|看起來)?(?:又|都)?(?:正常|沒事|沒問題|好了|沒聲音)")
 IMPACT_ORDER = ["none", "low", "medium", "high"]
 
 # ---- 安全疑慮 ----
@@ -99,10 +116,13 @@ HAZARDS: list[tuple[str, re.Pattern]] = [
 ]
 GENERAL = "general"   # 「有／沒有安全疑慮」：沒有說是哪一種
 _SAFETY_GENERAL = re.compile(r"安全(?:上的)?(?:疑慮|問題|顧慮)")
-_SAFETY_FALSE = re.compile(r"安全.{0,4}?沒(?:有)?(?:什麼)?(?:問題|疑慮|顧慮)")
+_SAFETY_FALSE = re.compile(r"安全.{0,4}?沒(?:有)?(?:什麼)?(?:問題|疑慮|顧慮)"
+                           r"|沒(?:有)?(?:啥|什麼)?危險|不是(?:很)?危險|不(?:會)?危險")
 _CONTRAST = re.compile(r"但|可是|不過|卻|只是|然而")
 NEGATION_REACH = 12   # 否定詞最多管到後面幾個字
 _ANSWER_NO = re.compile(r"^(?:沒有?|無|都沒有?|沒事|否|不會|正常|都正常)[喔耶啦呢。.!！]*$")
+# 回答開頭就是「沒有啦！」，後面再補一句別的（「沒有啦！我就是說那個設備壞掉而已」）
+_ANSWER_NO_FIRST = re.compile(r"^(?:沒有?|無|都沒有?|沒事|不會)[喔耶啦呢欸]*[,，。.!！]")
 _ANSWER_YES = re.compile(r"^(?:有|是|對|會|有喔|有啊|有耶)[喔耶啦呢。.!！]*$")
 
 
@@ -124,7 +144,7 @@ class Extraction:
     uncertain: set[str] = field(default_factory=set)        # 被問到時明確說不知道的欄位
     rejected: list[dict[str, str]] = field(default_factory=list)   # 名冊裡沒有的值
     injections: list[str] = field(default_factory=list)     # 越權、提示注入的原文
-    impact_from_comfort: bool = False                       # impact_level 只是從「很悶」推的
+    impact_from_comfort: bool = False                       # impact_level 是推出來的（「辦公區很悶」「現在又正常了」）
     # 安全疑慮講到哪幾種危險：{True: 說有的種類, False: 說沒有的種類}
     safety_categories: dict[bool, set[str]] = field(default_factory=lambda: {True: set(), False: set()})
 
@@ -264,9 +284,9 @@ def _observed(norm: Normalized, spans: list[tuple[int, int]], result: Extraction
         kind = {"hour": "observed_hour", "day": "observed_day", "approx": "observed_approx"}[found.precision]
         start = t.find(normalize(found.quote).text) if found.quote else 0
         if found.precision == "approx":
-            # 「剛剛」要跟症狀或「開始」在同一句才算開始時間：「我剛剛看到面板顯示溫度正常」講的是看面板的時間
+            # 「剛剛」要跟症狀、「開始」或「發現」在同一句才算開始時間：「我剛剛看到面板顯示溫度正常」講的是看面板的時間
             clause = next(((s, e) for s, e in spans if s <= start < e), None)
-            if clause is None or not (_SYMPTOM.search(t, *clause) or "開始" in t[clause[0]:clause[1]]):
+            if clause is None or not (_SYMPTOM.search(t, *clause) or re.search(r"開始|發現", t[clause[0]:clause[1]])):
                 return
         result.add("observed_at", Finding(found.value.isoformat(), found.quote, CONFIDENCE[kind],
                                           max(start, 0), found.precision))
@@ -289,8 +309,21 @@ def _impact(norm: Normalized, spans: list[tuple[int, int]], result: Extraction, 
         worst = max(levels, key=lambda f: IMPACT_ORDER.index(f.value))
         result.add("impact_level", worst)
         return
-    if m := _IMPACT_COMFORT.search(t):
-        result.add("impact_level", Finding("medium", norm.quote_match(m), CONFIDENCE["impact_comfort"], m.start()))
+    if asked == "impact_level":
+        # 短回答可能後面還接別的話（「對，就是低。不過……」）：一個子句一個子句看
+        for start, end in spans:
+            if m := _IMPACT_ANSWER.match(t[start:end].strip()):
+                level = _IMPACT_ANSWER_LEVELS[m.group("level")]
+                result.add("impact_level", Finding(level, norm.quote(start, end).strip(),
+                                                   CONFIDENCE["impact_explicit"], start))
+                return
+    for start, end in spans:
+        if (m := _IMPACT_COMFORT.search(t, start, end)) and _IMPACT_COMFORT_WHO.search(t, start, end):
+            result.add("impact_level", Finding("medium", norm.quote_match(m), CONFIDENCE["impact_comfort"], m.start()))
+            result.impact_from_comfort = True
+            return
+    if m := _IMPACT_RECOVERED.search(t):
+        result.add("impact_level", Finding("low", norm.quote_match(m), CONFIDENCE["impact_comfort"], m.start()))
         result.impact_from_comfort = True
         return
     if asked == "impact_level" and UNCERTAIN.search(t):
@@ -354,7 +387,7 @@ def _safety(norm: Normalized, spans: list[tuple[int, int]], result: Extraction,
     elif negative:
         result.add("safety_concern", min(negative.values(), key=lambda f: f.start))
     elif asked == "safety_concern":
-        if _ANSWER_NO.match(whole):
+        if _ANSWER_NO.match(whole) or _ANSWER_NO_FIRST.match(whole):
             result.add("safety_concern", Finding(False, norm.raw.strip(), CONFIDENCE["safety_answer"], 0))
             result.safety_categories[False].add(GENERAL)
         elif _ANSWER_YES.match(whole):

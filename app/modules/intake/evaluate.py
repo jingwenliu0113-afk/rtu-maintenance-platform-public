@@ -14,6 +14,7 @@ selection_pool 是組長選模型用的，也不拿來調規則。
 import argparse
 import json
 import platform
+import re
 import statistics
 import subprocess
 import time
@@ -43,7 +44,7 @@ FIELD_LABELS = {"site_code": "地點", "asset_id": "設備編號", "asset_descri
 
 # 資料集裡「客服」那一句在問哪個欄位：回放對話時，報修人的短回答（「沒有」「2 號」）才知道在回答什麼
 ASSISTANT_HINTS = (
-    ("safety_concern", ("煙", "火花", "焦味", "燒焦", "安全")),
+    ("safety_concern", ("煙", "火花", "焦味", "燒焦", "安全", "危險", "受傷", "短路")),
     ("asset_id", ("編號", "哪一台", "哪台", "資產")),
     ("observed_at", ("什麼時候", "何時", "幾點", "哪天", "多久", "時間")),
     ("site_code", ("地點", "哪裡", "哪個廠", "哪一廠", "廠區", "站別")),
@@ -63,7 +64,8 @@ DEFINITIONS = {
     "macro_f1": "必要欄位 macro-F1：對 7 個欄位分別算 F1 再平均。系統填了值且跟標準答案一樣算 TP；"
                 "填了但標準答案是空的、或填錯算 FP；標準答案有值但沒填、或填錯算 FN。"
                 "開始時間：只知道日期的比日期，知道幾點的比到小時。"
-                "症狀：兩邊有共同的症狀關鍵字（不冷、異音、漏水……）就算對，因為是原話摘要，不比一字不差。"
+                "症狀：兩邊有共同的症狀關鍵字（不冷、異音、漏水……）就算對，因為是原話摘要，不比一字不差；"
+                "同一類的說法算同一個（怪聲＝異音、跟現場差很多＝體感差）。"
                 "設備描述：自由文字，有填（而且標準答案也有）就算對，內容靠人審。"
                 "標準答案列為「缺漏」的欄位，系統應該留空（留空或填 unknown 都算對，填了值算 FP）："
                 "審查表沒講影響也得填 unknown，AI 照選型提示詞沒資訊時也填 unknown，跟規則版留空是同一個意思。",
@@ -94,6 +96,9 @@ def load_cases(path: Path = CASES, splits: tuple[str, ...] = DEFAULT_SPLITS,
 
 
 def _asked_by(text: str) -> str | None:
+    # 客服常先複述再問（「已記錄 RTU-03 資產……請問影響程度是低嗎？」）：有「請問」就只看後面問的那段
+    if "請問" in text:
+        text = text[text.rindex("請問"):]
     for name, words in ASSISTANT_HINTS:
         if any(word in text for word in words):
             return name
@@ -133,8 +138,16 @@ def replay(case: dict[str, Any]) -> tuple[IntakeDraft, list[float], list[list[st
     return draft, latencies, problems, first_filled
 
 
+# 症狀關鍵字的同義詞：同一類的說法比對時算同一個
+SYMPTOM_GROUPS = (
+    ("溫差", re.compile(r"體感|溫差|不準|沒準|現場.{0,4}?差")),
+    ("異音", re.compile(r"異音|怪聲|噪音|聲音|很吵|好吵|嗡嗡|喀喀")),
+)
+
+
 def _symptom_words(text: str | None) -> set[str]:
-    return set(_SYMPTOM.findall(normalize(text or "").text))
+    words = set(_SYMPTOM.findall(normalize(text or "").text))
+    return {next((group for group, pattern in SYMPTOM_GROUPS if pattern.search(word)), word) for word in words}
 
 
 def _same(name: str, predicted: Any, truth: Any, precision: str | None) -> bool:

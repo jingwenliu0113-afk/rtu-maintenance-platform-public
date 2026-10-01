@@ -160,3 +160,23 @@ def test_unknown_for_a_missing_field_counts_the_same_as_empty():
     errors = score.add(truth, {**truth, "impact_level": "unknown"}, "hour", missing=["impact_level"])
     assert errors == []
     assert score.counts["impact_level"] == {"tp": 0, "fp": 0, "fn": 0}
+
+
+@pytest.mark.parametrize("predicted,truth,same", [
+    ("剛剛發出很怪的聲音", "剛剛有一次異音，現在又正常了", True),
+    ("畫面溫度跟現場差超多啦", "畫面溫度和現場體感差很多", True),
+    ("送風不冷", "剛剛有一次異音，現在又正常了", False),
+])
+def test_symptom_synonyms_count_as_the_same(predicted, truth, same):
+    """症狀比關鍵字：同一類的說法算同一個（怪聲＝異音、跟現場差很多＝體感差）。"""
+    assert evaluate._same("symptom_summary", predicted, truth, None) is same
+
+
+def test_assistant_asking_about_danger_is_a_safety_question():
+    assert evaluate._asked_by("目前現場是否有任何人員受傷或電氣短路等潛在危險？") == "safety_concern"
+
+
+def test_assistant_question_is_read_from_the_asking_part():
+    """客服先複述「已記錄 RTU-03 資產……」再問影響：要看「請問」後面問的是什麼。"""
+    text = "收到，已記錄桃園一廠 (TY-PLANT-01) 的 RTU-03 資產回報問題：送風不冷導致室內悶熱。請問影響程度是低嗎？"
+    assert evaluate._asked_by(text) == "impact_level"

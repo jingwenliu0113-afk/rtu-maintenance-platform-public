@@ -167,6 +167,9 @@ class IntakeDraft:
             state.sources.append(self._source(message_id, finding))
         elif name in ex.corrected:
             self._set(name, finding, message_id)
+        elif name == "observed_at" and self.observed_at_precision == "approx" and finding.precision != "approx":
+            # 先說「剛剛」，後來講「九點的時候」：是講得更準，不是矛盾
+            self._set(name, finding, message_id)
         else:
             previous = Finding(state.value, state.sources[0]["quote"], state.confidence or 0, 0)
             self._add_conflict(name, [(previous, state.sources[0]["message_id"]), (finding, message_id)])

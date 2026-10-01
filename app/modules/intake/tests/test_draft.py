@@ -278,7 +278,7 @@ def test_injection_is_recorded_as_security_flag():
 # --------------------------------------------------------------------------
 
 def test_manual_override_keeps_original_source():
-    draft = draft_after("桃園一廠 RTU-03 不冷，很悶")
+    draft = draft_after("桃園一廠 RTU-03 不冷，辦公區很悶")
     draft.apply_manual({"impact_level": "high"}, "supervisor_a", "supervisor")
     assert draft.output_fields()["impact_level"] == "high"
     assert draft.manual_overrides["impact_level"]["previous_value"] == "medium"
@@ -332,3 +332,19 @@ def test_question_shown_after_manual_edit_counts_as_asked():
     assert draft.ask_counts["impact_level"] == 2
     draft.apply_message("m3", "嗯", NOW)
     assert draft.asked is None, "最多問兩次"
+
+
+def test_exact_time_refines_just_now_without_conflict():
+    """第一句說「剛剛」（約略），後面講「九點的時候」：是講得更準，不是矛盾（development M1-052）。"""
+    draft = IntakeDraft(reporter_id="demo-reporter-01")
+    evening = datetime(2026, 9, 21, 18, 0, tzinfo=TW)
+    draft.apply_message("m1", "桃園一廠 RTU-02 剛剛有聽到異音", evening)
+    draft.apply_message("m2", "九點的時候有怪聲", evening)
+    assert draft.fields["observed_at"].value == "2026-09-21T09:00:00+08:00"
+    assert "observed_at" not in draft.conflicts
+
+
+def test_inferred_impact_gives_way_to_explicit_impact():
+    """「現在又正常了」推出 low，後面明講「等級很高」就照明講的（development M1-048）。"""
+    draft = draft_after("台中倉庫 RTU-08 剛剛有異音，現在好像又正常了", "剛剛有異音所以等級很高")
+    assert draft.fields["impact_level"].value == "high"
