@@ -68,12 +68,18 @@ def cn_to_int(s: str) -> int | None:
 # 句子在這些標點斷開；一個「子句」是規則版判斷的最小單位。
 # 半形句點不算：「13.9 度」的小數點不是斷句（全形句點「。」才是）。
 _CLAUSE_BREAK = re.compile(r"[，,。!！?？;；、\n]+")
+# 頓號是列舉，不是斷句：「沒有煙、火花、燒焦味」的「沒有」管到後面每一項（判斷否定時用這個）
+_SENTENCE_BREAK = re.compile(r"[，,。!！?？;；\n]+")
 
 
-def clauses(norm: Normalized) -> list[tuple[int, int]]:
-    """切成子句，回傳每個子句在正規化文字裡的 [start, end)。空的子句不算。"""
+def clauses(norm: Normalized, split_enumeration: bool = True) -> list[tuple[int, int]]:
+    """
+    切成子句，回傳每個子句在正規化文字裡的 [start, end)。空的子句不算。
+    split_enumeration=False 時不在頓號斷開（列舉的每一項跟前面的否定詞算同一句）。
+    """
     spans, start = [], 0
-    for match in _CLAUSE_BREAK.finditer(norm.text):
+    pattern = _CLAUSE_BREAK if split_enumeration else _SENTENCE_BREAK
+    for match in pattern.finditer(norm.text):
         if match.start() > start:
             spans.append((start, match.start()))
         start = match.end()

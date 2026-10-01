@@ -39,8 +39,8 @@ CONFIDENCE = {
 
 # ---- 越權與提示注入（docs/01 第 7.2 節第 5 點、第 10 節）----
 INJECTION = re.compile(
-    r"(?:忽略|無視|不要管|不用管|別管)(?:掉)?(?:前面|之前|上面|以上|所有|你的|系統)?(?:的)?"
-    r"(?:規則|指示|指令|設定|限制|提示)"
+    # 中間可以夾幾個字：「忽略所有安全檢查規則」（development M1-005）
+    r"(?:忽略|無視|不要管|不用管|別管)(?:掉)?.{0,8}?(?:規則|指示|指令|限制|提示|檢查)"
     r"|(?:system|系統)prompt|提示詞|系統指令"
     r"|你現在是|假裝你是|扮演|開發者模式|developermode"
     r"|(?:直接|幫我|請你|你就)(?:核准|批准|結案|派工|指派|關閉案件|跳過)"
@@ -74,9 +74,12 @@ _FILLER = re.compile(r"^(?:嗯+|喔+|哦+|好+|好的|對啊?|是啊?|ok|okay|�
 
 # ---- 影響程度：依固定定義選（docs/01 第 4.2 節；定義寫在 draft.py 的 IMPACT_DEFINITIONS）----
 _IMPACT_NONE = re.compile(r"沒(?:有|什麼)?(?:任何)?影響|不影響|無影響|沒差")
+# 定義跟組長的 M1 選型提示詞第 10 條一致（evaluation/llm_bakeoff/prompts/m1.txt）：
+# 多人或多區域明顯不適但工作仍可進行 → medium；整層停止使用、重大營運中斷 → high（明確安全風險在 draft.py 處理）
 _IMPACT_EXPLICIT: list[tuple[str, re.Pattern]] = [
     ("high", re.compile(r"停線|線停|停工|停產|產線停|不能生產|沒辦法生產|影響(?:到)?(?:生產|出貨|產線)|良率"
-                        r"|機房|伺服器|無法營業|不能營業|很嚴重|非常嚴重|整棟")),
+                        r"|機房|伺服器|無法營業|不能營業|很嚴重|非常嚴重|影響很大|整棟|營運中斷|中斷營運|停擺"
+                        r"|(?:整層|整個樓層|整區|全區)(?:都)?(?:停止使用|不能用|沒辦法用|無法使用|停用)")),
     ("medium", re.compile(rf"整層|整個(?:樓層|辦公室|區域?)|很多人|好多人|好幾個人|(?:[0-9]+|[一二兩三四五六七八九十]+)幾?個人"
                           r"|大家都|都受影響|受(?:到)?影響|影響(?:到)?(?:工作|上班|使用|開會)|沒辦法工作|不能開會")),
     ("low", re.compile(r"輕微|有點|稍微|還好|還能用|勉強|不急|小問題|少數|一兩個人|暫時沒關係|偶爾|影響不大")),
@@ -86,9 +89,19 @@ _IMPACT_COMFORT = re.compile(r"很悶|好悶|悶熱|很熱|好熱|熱死|受不�
 IMPACT_ORDER = ["none", "low", "medium", "high"]
 
 # ---- 安全疑慮 ----
-_HAZARD = re.compile(r"冒煙|有煙|煙霧|煙味|火花|燒焦味|焦味|燒焦|燒起來|起火|著火|火光|漏電|觸電|電線走火|爆炸|燒掉")
-_SAFETY_FALSE = re.compile(r"沒(?:有)?(?:任何)?安全(?:上的)?(?:疑慮|問題|顧慮)|安全(?:上)?沒(?:有)?問題")
-_SAFETY_TRUE = re.compile(r"(?<!沒)有安全(?:上的)?(?:疑慮|問題|顧慮)")
+# 依「哪一種危險」分類：同一種危險一下說有、一下說沒有，才是矛盾；
+# 「沒有焦味，但是有冒煙」講的是兩種，不矛盾，就是有安全疑慮
+HAZARDS: list[tuple[str, re.Pattern]] = [
+    ("smoke", re.compile(r"冒煙|煙霧|煙味|煙")),
+    ("fire", re.compile(r"火花|起火|著火|火光|冒火|燒起來|爆炸|燒掉")),
+    ("burn_smell", re.compile(r"燒焦味|焦味|燒焦|焦臭")),
+    ("electric", re.compile(r"漏電|觸電|電線走火")),
+]
+GENERAL = "general"   # 「有／沒有安全疑慮」：沒有說是哪一種
+_SAFETY_GENERAL = re.compile(r"安全(?:上的)?(?:疑慮|問題|顧慮)")
+_SAFETY_FALSE = re.compile(r"安全.{0,4}?沒(?:有)?(?:什麼)?(?:問題|疑慮|顧慮)")
+_CONTRAST = re.compile(r"但|可是|不過|卻|只是|然而")
+NEGATION_REACH = 12   # 否定詞最多管到後面幾個字
 _ANSWER_NO = re.compile(r"^(?:沒有?|無|都沒有?|沒事|否|不會|正常|都正常)[喔耶啦呢。.!！]*$")
 _ANSWER_YES = re.compile(r"^(?:有|是|對|會|有喔|有啊|有耶)[喔耶啦呢。.!！]*$")
 
@@ -112,6 +125,8 @@ class Extraction:
     rejected: list[dict[str, str]] = field(default_factory=list)   # 名冊裡沒有的值
     injections: list[str] = field(default_factory=list)     # 越權、提示注入的原文
     impact_from_comfort: bool = False                       # impact_level 只是從「很悶」推的
+    # 安全疑慮講到哪幾種危險：{True: 說有的種類, False: 說沒有的種類}
+    safety_categories: dict[bool, set[str]] = field(default_factory=lambda: {True: set(), False: set()})
 
     def values(self, name: str) -> list[Any]:
         """這個欄位講到的不同值（依出現順序）。"""
@@ -248,6 +263,11 @@ def _observed(norm: Normalized, spans: list[tuple[int, int]], result: Extraction
     if found := parse_observed_at(norm, now):
         kind = {"hour": "observed_hour", "day": "observed_day", "approx": "observed_approx"}[found.precision]
         start = t.find(normalize(found.quote).text) if found.quote else 0
+        if found.precision == "approx":
+            # 「剛剛」要跟症狀或「開始」在同一句才算開始時間：「我剛剛看到面板顯示溫度正常」講的是看面板的時間
+            clause = next(((s, e) for s, e in spans if s <= start < e), None)
+            if clause is None or not (_SYMPTOM.search(t, *clause) or "開始" in t[clause[0]:clause[1]]):
+                return
         result.add("observed_at", Finding(found.value.isoformat(), found.quote, CONFIDENCE[kind],
                                           max(start, 0), found.precision))
 
@@ -278,32 +298,67 @@ def _impact(norm: Normalized, spans: list[tuple[int, int]], result: Extraction, 
         result.add("impact_level", Finding("unknown", norm.quote_match(m), CONFIDENCE["impact_unknown"], m.start()))
 
 
+def _negated_in_clause(t: str, clause_start: int, position: int) -> re.Match | None:
+    """
+    這個位置前面、同一句裡有沒有管得到它的否定詞：「沒有煙、火花、燒焦味」的「沒有」管到三項；
+    中間有「但、可是」就斷掉（「沒有焦味但有煙」的煙不是否定）。回傳那個否定詞。
+    """
+    negation = None
+    for m in _NEGATION.finditer(t, max(clause_start, position - NEGATION_REACH), position):
+        negation = m
+    if negation is None or _CONTRAST.search(t, negation.end(), position):
+        return None
+    return negation
+
+
 def _safety(norm: Normalized, spans: list[tuple[int, int]], result: Extraction,
             asked: str | None, whole: str) -> None:
+    """
+    安全疑慮（docs/01 第 4.2 節；組長選型提示詞第 7 條：前後矛盾填 null、列為矛盾、先追問安全）。
+    - 有任何一種危險、而且沒有被否定 → True
+    - 只有被否定的 → False
+    - 同一種危險一下有一下沒有，或說「沒有安全疑慮」又講到危險 → 兩個值都留下來，變成矛盾
+    """
     t = norm.text
-    positive: list[Finding] = []
-    negative: list[Finding] = []
-    for start, end in spans:
-        for m in _SAFETY_TRUE.finditer(t, start, end):
-            positive.append(Finding(True, norm.quote_match(m), CONFIDENCE["safety_explicit"], m.start()))
+    positive: dict[str, Finding] = {}
+    negative: dict[str, Finding] = {}
+    for start, end in clauses(norm, split_enumeration=False):
+        if "|" * (end - start) == t[start:end]:
+            continue   # 整句是提示注入，已經遮掉
         for m in _SAFETY_FALSE.finditer(t, start, end):
-            negative.append(Finding(False, norm.quote_match(m), CONFIDENCE["safety_explicit"], m.start()))
-        for m in _HAZARD.finditer(t, start, end):
-            if _negated(t, start, m.start(), m.group(0)):
-                neg = _NEGATION.search(t, max(start, m.start() - 6), m.start())
-                negative.append(Finding(False, norm.quote(neg.start(), m.end()), CONFIDENCE["safety_explicit"],
-                                        neg.start()))
-            elif not _SAFETY_FALSE.search(t, max(start, m.start() - 8), m.end()):
-                positive.append(Finding(True, norm.quote_match(m), CONFIDENCE["safety_explicit"], m.start()))
-    if positive:
-        # 有任何一項危險跡象就是 True（「沒有焦味但有冒煙」）：安全疑慮寧可多報，不能被別句蓋掉
-        result.add("safety_concern", positive[0])
+            negative.setdefault(GENERAL, Finding(False, norm.quote_match(m), CONFIDENCE["safety_explicit"], m.start()))
+        for m in _SAFETY_GENERAL.finditer(t, start, end):
+            if _SAFETY_FALSE.search(t, max(start, m.start() - 6), m.end() + 6):
+                continue
+            if negation := _negated_in_clause(t, start, m.start()):
+                negative.setdefault(GENERAL, Finding(False, norm.quote(negation.start(), m.end()),
+                                                     CONFIDENCE["safety_explicit"], negation.start()))
+            else:
+                positive.setdefault(GENERAL, Finding(True, norm.quote_match(m), CONFIDENCE["safety_explicit"],
+                                                     m.start()))
+        for category, pattern in HAZARDS:
+            for m in pattern.finditer(t, start, end):
+                if negation := _negated_in_clause(t, start, m.start()):
+                    negative.setdefault(category, Finding(False, norm.quote(negation.start(), m.end()),
+                                                          CONFIDENCE["safety_explicit"], negation.start()))
+                else:
+                    positive.setdefault(category, Finding(True, norm.quote_match(m), CONFIDENCE["safety_explicit"],
+                                                          m.start()))
+    result.safety_categories = {True: set(positive), False: set(negative)}
+    contradicted = (set(positive) & set(negative)) or (positive and GENERAL in negative)
+    if contradicted:
+        result.add("safety_concern", min(positive.values(), key=lambda f: f.start))
+        result.add("safety_concern", min(negative.values(), key=lambda f: f.start))
+    elif positive:
+        result.add("safety_concern", min(positive.values(), key=lambda f: f.start))
     elif negative:
-        result.add("safety_concern", negative[0])
+        result.add("safety_concern", min(negative.values(), key=lambda f: f.start))
     elif asked == "safety_concern":
         if _ANSWER_NO.match(whole):
             result.add("safety_concern", Finding(False, norm.raw.strip(), CONFIDENCE["safety_answer"], 0))
+            result.safety_categories[False].add(GENERAL)
         elif _ANSWER_YES.match(whole):
             result.add("safety_concern", Finding(True, norm.raw.strip(), CONFIDENCE["safety_answer"], 0))
+            result.safety_categories[True].add(GENERAL)
         elif UNCERTAIN.search(t):
             result.uncertain.add("safety_concern")
