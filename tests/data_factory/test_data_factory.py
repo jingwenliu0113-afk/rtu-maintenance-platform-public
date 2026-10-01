@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import shutil
 import urllib.request
 import zipfile
 from collections import Counter
@@ -177,6 +179,35 @@ def test_m2_validator_catches_leaked_holdout(tmp_path: Path) -> None:
     errors: list[str] = []
     _validate_m2(tmp_path, load_dataset_plan(), False, errors, [])
     assert any("holdout reuses screen templates" in error for error in errors), errors
+
+
+def test_m2_generates_no_duplicate_images(tmp_path: Path) -> None:
+    """同一張圖不能重複算進 120 張、也不能放在不同組（docs/02 第 6.2 節）：產生的每一張圖都要不一樣。"""
+    groups: dict[str, list[str]] = {}
+    for row in generate_m2_dataset(tmp_path):
+        if row["file_status"] == "ready":
+            digest = hashlib.sha256((tmp_path / row["file_path"]).read_bytes()).hexdigest()
+            groups.setdefault(digest, []).append(row["image_id"])
+    assert [ids for ids in groups.values() if len(ids) > 1] == []
+
+
+def test_m2_validator_catches_duplicate_images(tmp_path: Path) -> None:
+    """兩張其實是同一張圖：正式放行時擋下，草稿時先提醒（docs/02 第 6.2 節）。"""
+    from data_factory.validators.validate_release import _validate_m2
+
+    rows = generate_m2_dataset(tmp_path / "m2")
+    ready = [row for row in rows if row["file_status"] == "ready"]
+    first = next(row for row in ready if row["split"] == "development")
+    copy = next(row for row in ready if row["split"] == "holdout")
+    shutil.copyfile(tmp_path / "m2" / first["file_path"], tmp_path / "m2" / copy["file_path"])
+    for ready_mode in (True, False):
+        errors: list[str] = []
+        warnings: list[str] = []
+        _validate_m2(tmp_path, load_dataset_plan(), ready_mode, errors, warnings)
+        duplicated = [message for message in (errors if ready_mode else warnings) if "same image" in message]
+        assert duplicated and first["image_id"] in duplicated[0] and copy["image_id"] in duplicated[0], (errors, warnings)
+        if not ready_mode:
+            assert not any("same image" in message for message in errors)
 
 
 def test_m4_uses_real_primary_documents_and_builds_50_question_slots() -> None:

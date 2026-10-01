@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -119,6 +120,7 @@ def _validate_m2(
     approved = 0
     pending_capture = 0
     whitelist = set(config.get("quality_issues_whitelist", []))
+    images_by_digest: dict[str, list[str]] = {}
     for row in rows:
         row_id = row.get("image_id")
         # quality_issues 只能用 docs/02 第 4.2 節的白名單值
@@ -145,6 +147,9 @@ def _validate_m2(
         elif status == "ready":
             if not local_file.is_file():
                 errors.append(f"M2: {row_id} points to a missing image")
+            else:
+                digest = hashlib.sha256(local_file.read_bytes()).hexdigest()
+                images_by_digest.setdefault(digest, []).append(f"{row_id} ({row.get('split')})")
         else:
             errors.append(f"M2: {row_id} has invalid file_status {status!r}")
 
@@ -164,6 +169,10 @@ def _validate_m2(
         leaked = _seen(True, pick) & _seen(False, pick)
         if leaked:
             errors.append(f"M2: holdout reuses {label}s seen in development/validation: {sorted(leaked)}")
+    # 同一張圖不能重複算進 120 張、也不能放在不同組（docs/02 第 6.2 節）：正式放行時擋下，草稿時先提醒
+    repeated = [" = ".join(images) for images in images_by_digest.values() if len(images) > 1]
+    if repeated:
+        (errors if ready_mode else warnings).append(f"M2: same image used more than once: {'; '.join(repeated)}")
     if not ready_mode and pending_capture:
         warnings.append(f"M2: {pending_capture} phone recaptures remain")
     if not ready_mode and approved < len(rows):

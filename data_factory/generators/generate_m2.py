@@ -5,6 +5,7 @@ import binascii
 import random
 import struct
 import zlib
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +146,15 @@ LAYOUTS: dict[str, dict[str, Any]] = {
 
 # 負例要涵蓋 docs/02 第 6.1 節的五種：嚴重模糊、過曝、截斷、空白、非設備畫面
 NEGATIVE_KINDS = ("blur", "overexposed", "cropped", "blank", "unrelated")
+# 非設備畫面：每張畫不同的牌子（底色、字、字色），同一張圖才不會重複算、分散到不同組（docs/02 第 6.2 節）
+UNRELATED_SIGNS = (
+    ((245, 239, 220), "MEETING ROOM", (35, 35, 35)),
+    ((40, 120, 70), "EXIT", (240, 250, 240)),
+    ((70, 70, 80), "PARKING B2", (250, 210, 60)),
+    ((200, 210, 225), "WAREHOUSE 3", (30, 40, 70)),
+    ((150, 40, 40), "NO SMOKING", (250, 250, 250)),
+    ((235, 225, 200), "LOBBY 1F", (60, 40, 20)),
+)
 
 TEXT_COLOR = (220, 244, 236)
 ALERT_COLOR = (255, 112, 104)
@@ -233,9 +243,13 @@ def _draw_panel(
 
 
 def _draw_negative(
-    path: Path, index: int, kind: str, layout_id: str, theme: int, alarms: tuple[str | None, ...]
+    path: Path, index: int, kind: str, layout_id: str, theme: int, alarms: tuple[str | None, ...], variant: int = 0
 ) -> tuple[str, list[str], list[list[int]] | None]:
-    """畫一張負例，回傳 (quality_status, quality_issues, screen_region)。"""
+    """
+    畫一張負例，回傳 (quality_status, quality_issues, screen_region)。
+    variant：同一種負例、同一個畫面配置第幾次出現（0 是第一次，照原本的畫法）。
+    空白和非設備畫面本來每次都畫成一樣的圖，要靠它畫得不一樣；其他三種每張本來就不同。
+    """
     values = _panel_values(200 + index, alarms)
     if kind == "blur":
         canvas = Canvas()
@@ -254,13 +268,16 @@ def _draw_negative(
         annotation = _draw_panel(canvas, values, layout_id, theme, offset_x=430)   # 畫面大半在圖外
         result = ("needs_recapture", ["cropped"], annotation["screen_region"])
     elif kind == "blank":
-        canvas = Canvas(color=BACKGROUNDS[theme])
+        # 同一個配置的空白螢幕再出現時，背景調亮一點，才不會是同一張圖
+        canvas = Canvas(color=tuple(min(255, channel + 14 * variant) for channel in BACKGROUNDS[theme]))
         annotation = _draw_panel(canvas, values, layout_id, theme, screen_off=True)   # 螢幕沒顯示
         result = ("needs_recapture", ["blank"], annotation["screen_region"])
     else:
+        background, sign, color = UNRELATED_SIGNS[variant % len(UNRELATED_SIGNS)]
         canvas = Canvas()
-        canvas.rectangle(30, 30, 580, 300, (245, 239, 220))
-        canvas.text(130, 140, "MEETING ROOM", scale=6, color=(35, 35, 35))
+        canvas.rectangle(30, 30, 580, 300, background)
+        # 第一張（MEETING ROOM）照原本的位置；其他的字置中
+        canvas.text(130 if variant == 0 else 30 + (580 - 36 * len(sign)) // 2, 140, sign, scale=6, color=color)
         result = ("unrelated", [], None)
     canvas.write_png(path)
     return result
@@ -375,12 +392,18 @@ def generate_m2_dataset(output_dir: Path, plan: dict[str, Any] | None = None) ->
             }
         )
 
+    seen_negatives: Counter = Counter()
     for index in range(counts["negative"]):
         split = _split_for("negative", index)
         layout_id, theme, alarms = _template_for(split, index)
         kind = NEGATIVE_KINDS[index % len(NEGATIVE_KINDS)]
+        # 非設備畫面不看畫面配置，其他的看「同一種、同一個配置」出現過幾次
+        variant_key = (kind,) if kind == "unrelated" else (kind, layout_id, theme)
+        variant = seen_negatives[variant_key]
+        seen_negatives[variant_key] += 1
         relative = Path("images") / "negative" / f"m2_negative_{index + 1:03d}.png"
-        status, issues, screen_region = _draw_negative(output_dir / relative, index, kind, layout_id, theme, alarms)
+        status, issues, screen_region = _draw_negative(
+            output_dir / relative, index, kind, layout_id, theme, alarms, variant)
         rows.append(
             {
                 "image_id": f"M2-NEG-{index + 1:03d}",
