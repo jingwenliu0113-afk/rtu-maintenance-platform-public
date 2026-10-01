@@ -3,6 +3,8 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
 
     python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl），規則版
     python -m app.modules.knowledge.evaluate --method rag             同一批題目跑 AI 版（整條流程：檢索＋重新排序＋Gemma 4）
+    python -m app.modules.knowledge.evaluate --method rag --llm-passages 3 --max-answer-chars 300
+                                                                      換交給 Gemma 的方式比較（見 rag.LLMSettings）
     python -m app.modules.knowledge.evaluate --sheet 題目表.csv        用 development 題目表先試跑（還沒核對的草稿也行）
     python -m app.modules.knowledge.evaluate --split holdout --official   鎖定測試：只給組長跑正式分數
 
@@ -20,6 +22,8 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
   fallback 幾題、引用檢查沒通過幾題（不存在的引用編號會被擋下，不會顯示）、各種 answer_status 的題數。
   延遲是整條流程（不含第一次載入模型）；契約的門檻是正式 Mac 上 p95 ≤ 20 秒（docs/04 第 8 節）。
 - 評估題沒有案件，所以不用 M3 的故障標籤（組長 2026-10-01）。
+- 交給 Gemma 的方式（段數、提示詞版本、答案長度、引用檢查模式）可以用參數換，在 development 題目上比較（組長 2026-10-01）。
+  逐題結果記下 Gemma 的完整答案、token 數，以及「如果整段擋下（block 模式）會不會被擋」，一次就能比較兩種引用檢查。
 - 拒答統計不含 fallback 的題目（語言模型沒開或輸出不合格時，回的也是 insufficient_evidence，但那不是系統判斷手冊沒有答案）；
   fallback 的題數另外按題型列出（組長 2026-10-01）。
 - 契約第 8 節的引用正確率、引證完整率、重點涵蓋率，程式沒辦法自己判斷引文支不支持主張，所以逐題結果的 review 欄
@@ -40,6 +44,8 @@ from pathlib import Path
 from typing import Any
 
 from app.common import db
+from dataclasses import asdict
+
 from app.modules.knowledge import glossary, index, models, rag, retrieval
 from app.modules.knowledge.question_sheet import ALIASES, CITATION, QUESTION_PLAN, read_sheet
 
@@ -175,7 +181,15 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
             validation_failed=sum(item["validation"].get("passed") is False for item in results),
             invalid_citation_blocked=sum(any(problem.startswith("引用了不存在的編號") for problem in
                                              item["validation"].get("problems") or []) for item in results),
+            sentences_removed_questions=sum(bool(item["validation"].get("removed_sentences")) for item in results),
+            would_block_answerable=sum(bool(item["validation"].get("would_block")) for item in answerable),
+            pack_recall=(round(statistics.fmean(item["pack_coverage"] for item in answerable), 4)
+                         if answerable and all("pack_coverage" in item for item in answerable) else None),
         )
+        for key in ("prompt_tokens", "output_tokens"):
+            values = [item["llm"][key] for item in results if (item.get("llm") or {}).get(key) is not None]
+            summary[f"{key}_p50"] = statistics.median(values) if values else None
+            summary[f"{key}_p95"] = _p95(values)
     for question_type in dict.fromkeys(item["question_type"] for item in results):
         group = [item for item in results if item["question_type"] == question_type]
         summary["by_type"][question_type] = {
@@ -202,7 +216,8 @@ def run_baseline(questions: list[dict[str, Any]], index_version: str) -> list[di
     return results
 
 
-def run_rag(questions: list[dict[str, Any]], index_version: str) -> list[dict[str, Any]]:
+def run_rag(questions: list[dict[str, Any]], index_version: str,
+            settings: rag.LLMSettings = rag.DEFAULT_LLM_SETTINGS) -> list[dict[str, Any]]:
     """AI 版：跟 API 同一條流程（rag.retrieve＋rag.answer），沒有案件（不用故障標籤）。"""
     try:
         encoder, scorer = models.embedder(), models.reranker()  # 先載入模型，延遲不算第一次載入的時間
@@ -216,13 +231,21 @@ def run_rag(questions: list[dict[str, Any]], index_version: str) -> list[dict[st
                 retrieved = rag.retrieve(conn, question["question"], index_version, encoder=encoder, scorer=scorer)
             except models.ModelUnavailable as error:
                 raise EvaluationError(f"AI 版不能用：{error.message}") from None
-        answer = rag.answer(question["question"], retrieved, index_version)
+        answer = rag.answer(question["question"], retrieved, index_version, settings=settings)
         latency = round((time.perf_counter() - started) * 1000, 1)
         result_review = review(answer, retrieved)
         refused = answer["answer_status"] != "grounded"
         result = score_question(question, retrieved.hits, refused)
         data = answer["data"]
+        llm_info = data.get("llm") or {}
+        if question["question_type"] in ANSWERABLE:  # 交給 Gemma 的那幾段，涵蓋了幾成標準答案的頁
+            in_pack = {(hit.document_id, hit.page) for hit in retrieved.hits[:settings.passages]}
+            expected = question["expected_pages"]
+            result["pack_coverage"] = (sum(tuple(page) in in_pack for page in expected) / len(expected)
+                                       if expected else 0.0)
         result.update(
+            llm={key: llm_info.get(key) for key in ("prompt_tokens", "output_tokens", "attempts", "passages",
+                                                     "model_answer", "raw_output")},
             latency_ms=latency, answer_status=answer["answer_status"], answer=answer["answer"],
             refusal_reason=answer["refusal_reason"], cited=[item["citation_id"] for item in answer["evidence"]],
             rerank_top_score=retrieved.top_score, fallback_reason=data["fallback_reason"],
@@ -238,29 +261,40 @@ def review(answer: dict[str, Any], retrieved: rag.Retrieved) -> dict[str, Any]:
     給人（或組長指定的 AI）逐題核對引用正確率、引證完整率、重點涵蓋率用的資料：
     答案的每一句＋它引用的段落原文（引用編號 C1… 就是交給模型的第幾段），以及這次交給模型的全部段落。
     """
+    llm_info = answer["data"].get("llm") or {}
+    given = llm_info.get("passages") or len(retrieved.hits)
+    limit = (llm_info.get("settings") or {}).get("passage_chars")
+    phrases = retrieved.phrases + retrieved.hint_phrases
+    # 段落原文用模型看到的版本（有設定 passage_chars 時是縮短過的）
     passages = {f"C{number}": {"citation_id": f"C{number}", "chunk_id": hit.chunk_id, "document_id": hit.document_id,
-                               "page": hit.page, "section": hit.section, "text": retrieved.texts[hit.chunk_id]}
-                for number, hit in enumerate(retrieved.hits, start=1)}
+                               "page": hit.page, "section": hit.section,
+                               "text": rag.trim_passage(retrieved.texts[hit.chunk_id], phrases, limit)}
+                for number, hit in enumerate(retrieved.hits[:given], start=1)}
+    removed = set((answer["data"].get("validation") or {}).get("removed_sentences") or [])
+    # 看 Gemma 寫的完整答案（拿掉沒有引用的句子之前），每句標出有沒有顯示
+    full = llm_info.get("model_answer") if answer["answer_status"] == "grounded" else answer["answer"]
     claims = []
-    for item in rag.sentences(answer["answer"] or ""):
-        claims.append({**item, "cited_passages": [passages[citation_id] for citation_id in item["citation_ids"]
-                                                  if citation_id in passages]})
+    for item in rag.sentences(full or ""):
+        claims.append({**item, "shown": item["sentence"] not in removed,
+                       "cited_passages": [passages[citation_id] for citation_id in item["citation_ids"]
+                                          if citation_id in passages]})
     return {"answer_sentences": claims, "refusal_reason": answer["refusal_reason"],
             "evidence_pack": [{key: value for key, value in passage.items() if key != "text"}
                               for passage in passages.values()],
             "how_to_review": ("可回答題：逐句看 cited_passages 是否支持該句（引用正確率）、needs_citation 的句子是否都有引用"
-                              "（引證完整率）、required_answer_points 有幾成被答案涵蓋（重點涵蓋率）。"
+                              "（引證完整率）、required_answer_points 有幾成被顯示的答案（shown=true 的句子）涵蓋（重點涵蓋率）。"
                               "應拒答題：看 answer_status 與 refusal_reason。fallback 的題目不算。")}
 
 
-def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: str) -> dict[str, Any]:
+def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: str,
+             settings: rag.LLMSettings = rag.DEFAULT_LLM_SETTINGS) -> dict[str, Any]:
     if not questions:
         raise EvaluationError("沒有可以評估的題目（題目還沒填？）")
     with db.connect() as conn:
         version = index.active_version(conn)
     if version is None:
         raise EvaluationError("還沒建立索引：請先執行 python -m app.modules.knowledge.index")
-    results = run_rag(questions, version) if method == "rag" else run_baseline(questions, version)
+    results = run_rag(questions, version, settings) if method == "rag" else run_baseline(questions, version)
     report = {
         "method": method,
         "split": split,
@@ -275,7 +309,7 @@ def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: s
     if method == "rag":
         report["rag"] = {"version": rag.RAG_VERSION, "embedding": models.EMBEDDING.version,
                          "reranker": models.RERANKER.version, "rerank_candidates": rag.RERANK_CANDIDATES,
-                         "rerank_min_score": rag.RERANK_MIN_SCORE}
+                         "rerank_min_score": rag.RERANK_MIN_SCORE, "llm_settings": asdict(settings)}
     return report
 
 
@@ -286,6 +320,16 @@ def main() -> int:
     parser.add_argument("--sheet", type=Path, help="改用 development 題目表（CSV）")
     parser.add_argument("--method", choices=("baseline", "rag"), default="baseline",
                         help="baseline＝規則版；rag＝AI 版（要裝 requirements-m4-models.txt、下載模型，Gemma 4 沒開時會列原文）")
+    defaults = rag.DEFAULT_LLM_SETTINGS
+    parser.add_argument("--llm-passages", type=int, default=defaults.passages, help="AI 版：交給 Gemma 幾段（1～5）")
+    parser.add_argument("--prompt", choices=("v1", "v2"), default=defaults.prompt,
+                        help="AI 版：v1＝選型時的提示詞；v2＝每一句都要標引用")
+    parser.add_argument("--max-answer-chars", type=int, default=defaults.max_answer_chars,
+                        help="AI 版：答案最多幾個字（不加＝不限）")
+    parser.add_argument("--passage-chars", type=int, default=defaults.passage_chars,
+                        help="AI 版：每段最多給 Gemma 幾個字（不加＝整段）")
+    parser.add_argument("--citation-mode", choices=("drop", "block"), default=defaults.citation_mode,
+                        help="AI 版：drop＝沒有引用的句子拿掉；block＝有一句沒引用就整段不顯示")
     args = parser.parse_args()
     try:
         if args.split == "holdout" and not args.official:
@@ -296,14 +340,24 @@ def main() -> int:
             questions, source = questions_from_sheet(args.sheet), f"sheet:{args.sheet.name}"
         else:
             questions, source = questions_from_plan(QUESTION_PLAN, args.split), "question_plan.jsonl"
-        report = evaluate(questions, args.method, args.split, source)
+        if not 1 <= args.llm_passages <= 5:
+            raise EvaluationError("--llm-passages 要是 1～5")
+        settings = rag.LLMSettings(passages=args.llm_passages, prompt=args.prompt,
+                                   max_answer_chars=args.max_answer_chars, citation_mode=args.citation_mode,
+                                   passage_chars=args.passage_chars)
+        report = evaluate(questions, args.method, args.split, source, settings)
     except (EvaluationError, RuntimeError) as error:
         print(f"沒有完成：{error}", file=sys.stderr)
         return 1
 
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = RUNS_DIR / f"{stamp}_{args.method}_{args.split}{'_sheet' if args.sheet else ''}.json"
+    tag = ""
+    if args.method == "rag":  # 檔名看得出這次交給 Gemma 的方式
+        tag = (f"_p{settings.passages}_{settings.prompt}_{settings.citation_mode}"
+               + (f"_c{settings.max_answer_chars}" if settings.max_answer_chars else "")
+               + (f"_t{settings.passage_chars}" if settings.passage_chars else ""))
+    output = RUNS_DIR / f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}.json"
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     summary = report["summary"]
@@ -317,7 +371,12 @@ def main() -> int:
     if args.method == "rag":
         print("  各步驟 p95（ms）：" + "　".join(f"{step[:-3]} {numbers['p95']}"
                                             for step, numbers in summary["step_latency_ms"].items()))
+        print(f"  交給 Gemma：{report['rag']['llm_settings']}")
         print(f"  answer_status：{summary['answer_status']}　語言模型叫了 {summary['llm_called']} 題")
+        print(f"  token p50／p95：提示詞 {summary['prompt_tokens_p50']}／{summary['prompt_tokens_p95']}　"
+              f"輸出 {summary['output_tokens_p50']}／{summary['output_tokens_p95']}")
+        print(f"  交給 Gemma 的段落涵蓋標準答案頁：{summary['pack_recall']}　拿掉沒引用句子的題數："
+              f"{summary['sentences_removed_questions']}　可回答題若用 block 會被整段擋下：{summary['would_block_answerable']}")
         print(f"  fallback 依題型：{summary['fallback_by_type']}")
         print("  引用正確率、引證完整率、重點涵蓋率：要看逐題結果的 review 欄逐題核對（程式不自動判斷）")
         print(f"  fallback：{summary['fallback']} 題 {summary['fallback_reasons']}　引用檢查沒通過："
