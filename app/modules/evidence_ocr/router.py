@@ -202,8 +202,11 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
 
 
 @router.get("/evidence/{evidence_id}", response_model=SuccessEnvelope)
-def get_evidence(evidence_id: str) -> SuccessEnvelope:
-    """取得原圖中繼資料、OCR 結果、信心與覆核狀態。目前只有假資料那一筆。"""
+def get_evidence(evidence_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """
+    取得原圖中繼資料、OCR 結果、信心與覆核狀態。目前只有假資料那一筆。
+    要先登入（沒登入 401）；證據是不是屬於這個人能看的案件，接資料庫時再查（組長 10/1 決定）。
+    """
     _ensure_evidence_id(evidence_id)
     return SuccessEnvelope(
         case_id=MOCK_CASE_ID,
@@ -260,8 +263,11 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest,
 
 
 @router.get("/cases/{case_id}/evidence", response_model=SuccessEnvelope)
-def list_case_evidence(case_id: str) -> SuccessEnvelope:
-    """列出案件證據，供後續模組依 evidence_id 引用。目前固定回傳假資料那一筆。"""
+def list_case_evidence(case_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """
+    列出案件證據，供後續模組依 evidence_id 引用。目前固定回傳假資料那一筆。
+    要先登入（沒登入 401）；這個人能不能看這個案件，接資料庫時再查（組長 10/1 決定）。
+    """
     _ensure_case_id(case_id)
     ocr = _mock_ocr_data()
     item = {**_mock_metadata(), "case_id": case_id, "quality_status": ocr["quality_status"],

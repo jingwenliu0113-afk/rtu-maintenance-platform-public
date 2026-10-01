@@ -221,10 +221,24 @@ def test_other_roles_cannot_run_ocr(account_id):
 
 
 # ---------- 查詢、列表 ----------
+# 讀取也要先登入（跟 M3、M4、M5 一樣）；證據是不是屬於這個人能看的案件，等接資料庫時再查（組長 10/1 決定）
+READ_URLS = (f"/api/v1/evidence/{MOCK_EVIDENCE_ID}", f"/api/v1/cases/{CASE_ID}/evidence")
+
+
+def test_reading_evidence_requires_login():
+    for url in READ_URLS:
+        assert_error(client.get(url), 401, "UNAUTHORIZED")
+
+
+def test_every_logged_in_role_can_read_evidence():
+    for account_id in (*ALLOWED_ACCOUNTS, *OTHER_ACCOUNTS):
+        browser = login(account_id)
+        for url in READ_URLS:
+            assert browser.get(url).status_code == 200, (account_id, url)
 
 
 def test_get_evidence_has_metadata_and_ocr_result():
-    response = client.get(f"/api/v1/evidence/{MOCK_EVIDENCE_ID}")
+    response = login("reporter_a").get(f"/api/v1/evidence/{MOCK_EVIDENCE_ID}")
     assert response.status_code == 200, response.text
     data = SuccessEnvelope.model_validate(response.json()).data
     assert (
@@ -235,7 +249,7 @@ def test_get_evidence_has_metadata_and_ocr_result():
 
 
 def test_list_case_evidence():
-    response = client.get(f"/api/v1/cases/{CASE_ID}/evidence")
+    response = login("supervisor_a").get(f"/api/v1/cases/{CASE_ID}/evidence")
     assert response.status_code == 200, response.text
     envelope = SuccessEnvelope.model_validate(response.json())
     assert envelope.case_id == CASE_ID
@@ -247,13 +261,13 @@ def test_list_case_evidence():
 def test_unknown_evidence_id_returns_not_found():
     for response in (
         run_ocr(login("reporter_a"), "unknown"),
-        client.get("/api/v1/evidence/unknown"),
+        login("reporter_a").get("/api/v1/evidence/unknown"),
     ):
         assert_error(response, 404, "EVIDENCE_NOT_FOUND")
 
 
 def test_list_with_invalid_case_id_returns_case_not_found():
-    assert_error(client.get("/api/v1/cases/not-a-uuid/evidence"), 404, "CASE_NOT_FOUND")
+    assert_error(login("reporter_a").get("/api/v1/cases/not-a-uuid/evidence"), 404, "CASE_NOT_FOUND")
 
 
 # ---------- 人工覆核 ----------
