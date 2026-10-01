@@ -137,8 +137,8 @@ _loaded: dict[str, Any] = {}
 
 
 def _import_sentence_transformers():
-    os.environ["HF_HUB_OFFLINE"] = "1"         # 只從本機資料夾載入，不連網
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    # 只從本機資料夾載入，不連網（是程式自己設定的，不是讓人在 .env 裡改的設定）
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
     try:
         import sentence_transformers
         import torch
