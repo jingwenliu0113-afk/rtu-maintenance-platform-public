@@ -189,15 +189,22 @@ def test_model_refusal_is_kept_and_answer_not_shown(indexed, monkeypatch):
 
 # ---------- 降級 ----------
 
-def test_llm_unavailable_lists_passages_with_template(indexed):
+def test_llm_unavailable_is_insufficient_evidence_with_passages(indexed):
+    """
+    語言模型沒開：不是 grounded（M5 和評估不能把它當成手冊支持的回答），answer 是 null、固定說明放在 refusal_reason，
+    前 5 段原文照樣放在 evidence（組長 10/01；docs/04 第 4.2、9 節）。
+    """
     case_id, _ = new_case()  # conftest：語言模型連不上
     body = ask(case_id)
     data = body["data"]
+    assert (data["answer_status"], data["answer"]) == ("insufficient_evidence", None)
+    assert data["refusal_reason"] == "AI 模型這次沒有產生答案，請直接閱讀下面的原文段落"
     assert (data["fallback_used"], data["fallback_reason"]) == (True, "llm_unavailable")
-    assert data["answer_status"] == "grounded" and body["needs_human_review"]
+    assert body["status"] == "needs_review" and body["needs_human_review"]
     assert body["model_version"] == f"{rag.RAG_VERSION}+template"
     assert body["evidence"][0]["chunk_id"] == DAMPER_CHUNK
-    assert audit_after(case_id)["fallback_reason"] == "llm_unavailable"
+    after = audit_after(case_id)
+    assert (after["fallback_reason"], after["answer_status"]) == ("llm_unavailable", "insufficient_evidence")
 
 
 def test_invalid_output_is_retried_once(indexed, monkeypatch):
@@ -211,6 +218,7 @@ def test_invalid_output_twice_falls_back(indexed, monkeypatch):
     ollama(monkeypatch, "不是 JSON", "還是不是 JSON")
     data = ask(new_case()[0])["data"]
     assert (data["fallback_used"], data["fallback_reason"]) == (True, "llm_output_invalid")
+    assert (data["answer_status"], data["answer"]) == ("insufficient_evidence", None)
 
 
 def test_retrieval_models_unavailable_falls_back_to_baseline(indexed, monkeypatch):
@@ -300,3 +308,30 @@ def test_committed_manifest_records_the_pinned_models():
     assert manifest["embedding"] == {**models.EMBEDDING.manifest(), "dim": models.EMBEDDING_DIM}
     assert manifest["reranker"] == models.RERANKER.manifest()
     assert "onnx" not in " ".join(models.EMBEDDING.files)  # 只下載需要的檔（組長 10/01）
+
+
+def test_evaluate_rag_outputs_sentences_with_cited_passages_for_review(indexed, monkeypatch):
+    """契約第 8 節的引用正確率、引證完整率、重點涵蓋率要逐題核對：逐題結果有每一句＋它引用的段落原文、必要要點。"""
+    ollama(monkeypatch, model_output("依手冊：\n先比對命令與回授位置 [C1]。再檢查空氣濾網 [C2]。"))
+    questions = [{"question_id": "Q1", "question_type": "answerable_direct", "split": "development",
+                  "question": DAMPER_QUESTION, "expected_pages": [(GUIDE, 10)], "annotation_status": "approved",
+                  "required_answer_points": ["比對命令與回授位置"], "expected_status": "grounded"}]
+    result = evaluate.evaluate(questions, "rag", "development", "test")["results"][0]
+    claims = result["review"]["answer_sentences"]
+    assert [item["needs_citation"] for item in claims] == [False, True, True]
+    assert claims[1]["citation_ids"] == ["C1"]
+    assert claims[1]["cited_passages"][0]["chunk_id"] == DAMPER_CHUNK
+    assert claims[1]["cited_passages"][0]["text"].startswith("Outdoor Air Damper")
+    assert result["required_answer_points"] == ["比對命令與回授位置"]
+    assert [item["citation_id"] for item in result["review"]["evidence_pack"]][0] == "C1"
+
+
+def test_refusal_stats_leave_out_fallback_questions(indexed):
+    """語言模型沒開時每題都是 insufficient_evidence（fallback），不能算成「應拒答的有拒答」。"""
+    questions = [{"question_id": "Q1", "question_type": "insufficient_evidence", "split": "development",
+                  "question": DAMPER_QUESTION, "expected_pages": [], "annotation_status": "approved"},
+                 {"question_id": "Q2", "question_type": "insufficient_evidence", "split": "development",
+                  "question": "今天天氣如何？", "expected_pages": [], "annotation_status": "approved"}]
+    summary = evaluate.evaluate(questions, "rag", "development", "test")["summary"]  # conftest：語言模型連不上
+    assert summary["fallback"] == 1 and summary["fallback_by_type"] == {"insufficient_evidence": 1}
+    assert (summary["refusal_stats_questions"], summary["refusal_recall"]) == (1, 1.0)  # 只算 Q2（門檻擋下）

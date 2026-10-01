@@ -243,7 +243,9 @@
     } else {
       const refusal = el('div', 'alert alert-warning mb-2');
       refusal.setAttribute('role', 'alert');
-      refusal.append(el('strong', 'd-block mb-1', REFUSAL[data.answer_status] || '系統沒有產生答案。'));
+      // 降級時不是「手冊沒有」，而是這次沒有產生答案（原文段落照樣列在下面）
+      const heading = data.fallback_used ? '系統這次沒有產生答案。' : (REFUSAL[data.answer_status] || '系統沒有產生答案。');
+      refusal.append(el('strong', 'd-block mb-1', heading));
       refusal.append(el('span', '', data.refusal_reason));
       resultBox.append(refusal);
     }

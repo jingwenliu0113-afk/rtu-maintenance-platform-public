@@ -20,6 +20,11 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
   fallback 幾題、引用檢查沒通過幾題（不存在的引用編號會被擋下，不會顯示）、各種 answer_status 的題數。
   延遲是整條流程（不含第一次載入模型）；契約的門檻是正式 Mac 上 p95 ≤ 20 秒（docs/04 第 8 節）。
 - 評估題沒有案件，所以不用 M3 的故障標籤（組長 2026-10-01）。
+- 拒答統計不含 fallback 的題目（語言模型沒開或輸出不合格時，回的也是 insufficient_evidence，但那不是系統判斷手冊沒有答案）；
+  fallback 的題數另外按題型列出（組長 2026-10-01）。
+- 契約第 8 節的引用正確率、引證完整率、重點涵蓋率，程式沒辦法自己判斷引文支不支持主張，所以逐題結果的 review 欄
+  輸出「答案的每一句＋它引用的段落原文」和標準答案的必要要點，由組長指定的 AI 逐題核對、計算
+  （跟第 3 步核對 50 題的方式一樣）。執行時的引用檢查（編號存在、每句有引用）照舊。
 結果寫到 data_factory/work/m4_evaluation_runs/（不上 GitHub），檔名有時間、方法、split；
 正式的結果（核對過的題目）在第 8 步寫報告時再放進 repo。
 """
@@ -60,6 +65,9 @@ def questions_from_plan(plan: Path, split: str) -> list[dict[str, Any]]:
         rows = [json.loads(line) for line in handle if line.strip()]
     return [{"question_id": row["question_id"], "question_type": row["question_type"], "split": row["split"],
              "question": row["question"], "expected_pages": _pages(row.get("expected_pages_or_sections") or []),
+             "expected_status": row.get("expected_status"),
+             "required_answer_points": row.get("required_answer_points") or [],
+             "expected_refusal_reason": row.get("expected_refusal_reason"),
              "annotation_status": row["annotation_status"]}
             for row in rows if row["split"] == split and row.get("question")]
 
@@ -82,6 +90,10 @@ def questions_from_sheet(sheet: Path) -> list[dict[str, Any]]:
         confirmed = (row.get("已確認") or "").strip().lower() in {"v", "✓", "是", "y", "yes", "已確認"}
         questions.append({"question_id": row["題號"].strip(), "question_type": row["題型"].split("（")[0].strip(),
                           "split": "development", "question": row["問題"].strip(), "expected_pages": _pages(citations),
+                          "expected_status": (row.get("預期狀態") or "").strip() or None,
+                          "required_answer_points": [line.strip() for line in (row.get("答案要點") or "").splitlines()
+                                                     if line.strip()],
+                          "expected_refusal_reason": (row.get("拒答原因") or "").strip() or None,
                           "annotation_status": "approved" if confirmed else "unreviewed_draft"})
     return questions
 
@@ -124,6 +136,10 @@ def _p95(values: list[float]) -> float | None:
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     answerable = [item for item in results if item["question_type"] in ANSWERABLE]
     refusable = [item for item in results if item["question_type"] not in ANSWERABLE]
+    # 拒答統計不含 fallback 的題目（那不是系統判斷手冊沒有答案）；Recall@5 看的是檢索，照樣全部算
+    judged = [item for item in results if not item.get("fallback_reason")]
+    judged_answerable = [item for item in judged if item["question_type"] in ANSWERABLE]
+    judged_refusable = [item for item in judged if item["question_type"] not in ANSWERABLE]
     latencies = sorted(item["latency_ms"] for item in results)
     coverage = [item["coverage"] for item in answerable]
     summary = {
@@ -132,9 +148,10 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
         "recall_at_5_ci95": _bootstrap(coverage),
         "any_hit_rate": _rate([item["any_hit"] for item in answerable]),
         "all_hit_rate": _rate([item["all_hit"] for item in answerable]),
-        "refusal_recall": _rate([item["refused"] for item in refusable]),
-        "refusal_precision": _rate([item["question_type"] not in ANSWERABLE for item in results if item["refused"]]),
-        "false_refusal_rate": _rate([item["refused"] for item in answerable]),
+        "refusal_recall": _rate([item["refused"] for item in judged_refusable]),
+        "refusal_precision": _rate([item["question_type"] not in ANSWERABLE for item in judged if item["refused"]]),
+        "false_refusal_rate": _rate([item["refused"] for item in judged_answerable]),
+        "refusal_stats_questions": len(judged),
         "latency_ms_p50": statistics.median(latencies) if latencies else None,
         "latency_ms_p95": _p95(latencies),
         "by_type": {},
@@ -151,6 +168,9 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
             answer_status=statuses, step_latency_ms=steps,
             llm_called=sum(bool(item["validation"].get("llm_called")) for item in results),
             fallback=sum(bool(item["fallback_reason"]) for item in results),
+            fallback_by_type={question_type: sum(1 for item in results if item["fallback_reason"]
+                                                 and item["question_type"] == question_type)
+                              for question_type in dict.fromkeys(item["question_type"] for item in results)},
             fallback_reasons=sorted({item["fallback_reason"] for item in results if item["fallback_reason"]}),
             validation_failed=sum(item["validation"].get("passed") is False for item in results),
             invalid_citation_blocked=sum(any(problem.startswith("引用了不存在的編號") for problem in
@@ -198,6 +218,7 @@ def run_rag(questions: list[dict[str, Any]], index_version: str) -> list[dict[st
                 raise EvaluationError(f"AI 版不能用：{error.message}") from None
         answer = rag.answer(question["question"], retrieved, index_version)
         latency = round((time.perf_counter() - started) * 1000, 1)
+        result_review = review(answer, retrieved)
         refused = answer["answer_status"] != "grounded"
         result = score_question(question, retrieved.hits, refused)
         data = answer["data"]
@@ -206,9 +227,30 @@ def run_rag(questions: list[dict[str, Any]], index_version: str) -> list[dict[st
             refusal_reason=answer["refusal_reason"], cited=[item["citation_id"] for item in answer["evidence"]],
             rerank_top_score=retrieved.top_score, fallback_reason=data["fallback_reason"],
             validation=data.get("validation") or {}, model_version=answer["model_version"],
-            timings_ms={**retrieved.timings, "llm_ms": (data.get("llm") or {}).get("processing_ms")})
+            timings_ms={**retrieved.timings, "llm_ms": (data.get("llm") or {}).get("processing_ms")},
+            review=result_review)
         results.append(result)
     return results
+
+
+def review(answer: dict[str, Any], retrieved: rag.Retrieved) -> dict[str, Any]:
+    """
+    給人（或組長指定的 AI）逐題核對引用正確率、引證完整率、重點涵蓋率用的資料：
+    答案的每一句＋它引用的段落原文（引用編號 C1… 就是交給模型的第幾段），以及這次交給模型的全部段落。
+    """
+    passages = {f"C{number}": {"citation_id": f"C{number}", "chunk_id": hit.chunk_id, "document_id": hit.document_id,
+                               "page": hit.page, "section": hit.section, "text": retrieved.texts[hit.chunk_id]}
+                for number, hit in enumerate(retrieved.hits, start=1)}
+    claims = []
+    for item in rag.sentences(answer["answer"] or ""):
+        claims.append({**item, "cited_passages": [passages[citation_id] for citation_id in item["citation_ids"]
+                                                  if citation_id in passages]})
+    return {"answer_sentences": claims, "refusal_reason": answer["refusal_reason"],
+            "evidence_pack": [{key: value for key, value in passage.items() if key != "text"}
+                              for passage in passages.values()],
+            "how_to_review": ("可回答題：逐句看 cited_passages 是否支持該句（引用正確率）、needs_citation 的句子是否都有引用"
+                              "（引證完整率）、required_answer_points 有幾成被答案涵蓋（重點涵蓋率）。"
+                              "應拒答題：看 answer_status 與 refusal_reason。fallback 的題目不算。")}
 
 
 def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: str) -> dict[str, Any]:
@@ -269,12 +311,15 @@ def main() -> int:
     print(f"  Recall@5：{summary['recall_at_5']}（95% 信賴區間 {summary['recall_at_5_ci95']}）")
     print(f"  至少命中一個：{summary['any_hit_rate']}　全部命中：{summary['all_hit_rate']}")
     print(f"  應拒答的有拒答（refusal recall）：{summary['refusal_recall']}　拒答裡該拒答的（precision）："
-          f"{summary['refusal_precision']}　可回答卻拒答：{summary['false_refusal_rate']}")
+          f"{summary['refusal_precision']}　可回答卻拒答：{summary['false_refusal_rate']}"
+          f"（拒答統計不含 fallback，算了 {summary['refusal_stats_questions']} 題）")
     print(f"  延遲 p50／p95：{summary['latency_ms_p50']}／{summary['latency_ms_p95']} ms（整條流程）")
     if args.method == "rag":
         print("  各步驟 p95（ms）：" + "　".join(f"{step[:-3]} {numbers['p95']}"
                                             for step, numbers in summary["step_latency_ms"].items()))
         print(f"  answer_status：{summary['answer_status']}　語言模型叫了 {summary['llm_called']} 題")
+        print(f"  fallback 依題型：{summary['fallback_by_type']}")
+        print("  引用正確率、引證完整率、重點涵蓋率：要看逐題結果的 review 欄逐題核對（程式不自動判斷）")
         print(f"  fallback：{summary['fallback']} 題 {summary['fallback_reasons']}　引用檢查沒通過："
               f"{summary['validation_failed']} 題（擋下不存在的引用編號 {summary['invalid_citation_blocked']} 題）")
     for question_type, numbers in summary["by_type"].items():

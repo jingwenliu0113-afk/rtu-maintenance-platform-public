@@ -12,7 +12,7 @@ M4 AI 版（RAG）：混合檢索＋重新排序＋本機語言模型整理答�
 4. 語言模型：只把前 5 段交給 app/common/llm.py（Gemma 4，選型時的 M4 提示詞與 JSON Schema），
    問題和手冊內容都標成不受信任的資料。模型沒有任何工具，只能讀。
 5. 引用檢查：每個引用編號都要是這次給的段落；可回答時每一句都要有引用。沒通過就不顯示答案（docs/04 第 9 節）。
-6. 降級：語言模型沒開或輸出不合格（重寫一次還是不行）→ 前 5 段原文加固定說明；
+6. 降級：語言模型沒開或輸出不合格（重寫一次還是不行）→ insufficient_evidence，answer 是 null，前 5 段原文照樣放在 evidence；
    embedding／reranker 不能用 → 由 router 退回規則版。都會標示 fallback 並寫進稽核紀錄。
 """
 
@@ -73,7 +73,8 @@ GROUNDED_WARNING = "AI 依核准手冊整理，每句都附引用，引用編號
 TEMPLATE_WARNING = "AI 模型沒有產生答案，改列出重新排序後最相關的原文段落，請直接閱讀原文判斷"
 CASE_HINT_WARNING = "參考了 M3 的故障判斷（尚未人工確認）幫忙找段落；它不是答案的依據"
 NOT_FOUND = "手冊裡找不到足夠相關的段落，系統不會自己編答案。請查閱原廠文件，或交由資深人員確認。"
-DEFAULT_REFUSAL = "AI 判斷手冊的內容不足以回答這個問題。請查閱原廠文件，或交由資深人員確認。"
+LLM_FALLBACK_REASON = "AI 模型這次沒有產生答案，請直接閱讀下面的原文段落"
+DEFAULT_REFUSAL ="AI 判斷手冊的內容不足以回答這個問題。請查閱原廠文件，或交由資深人員確認。"
 
 
 @dataclass
@@ -183,19 +184,26 @@ def cited_ids(text: str) -> list[str]:
     return list(dict.fromkeys(item.strip() for group in _CITATION.findall(text) for item in re.split(r"[,，、]", group)))
 
 
-def uncited_sentences(answer: str) -> list[str]:
-    """可回答的答案裡，沒有引用的句子（引證完整性：每個主張都要有來源）。只是開頭的引言（冒號結尾）不算。"""
-    # 「檢查風門。[C1]」把句號後面的引用搬回句子裡
+def sentences(answer: str) -> list[dict[str, Any]]:
+    """
+    把答案切成句子，每句附它引用的編號：[{"sentence", "citation_ids", "needs_citation"}]。
+    「檢查風門。[C1]」句號後面的引用算前一句的。只是開頭的引言（冒號結尾）或太短的片段，needs_citation=False。
+    """
     normalized = re.sub(rf"([{_SENTENCE_END}])((?:\s*\[[^\]]*\])+)", r"\2\1", answer)
-    missing = []
+    result = []
     for unit in re.split(rf"(?<=[{_SENTENCE_END}])|\n", normalized):
         sentence = unit.strip()
-        content = _CITATION.sub("", sentence).strip(" \t-•*·、.)）0123456789")
-        if len(content) < 6 or sentence.endswith(("：", ":")):
+        if not sentence:
             continue
-        if not _CITATION.search(sentence):
-            missing.append(sentence)
-    return missing
+        content = _CITATION.sub("", sentence).strip(" \t-•*·、.)）0123456789")
+        result.append({"sentence": sentence, "citation_ids": cited_ids(sentence),
+                       "needs_citation": len(content) >= 6 and not sentence.endswith(("：", ":"))})
+    return result
+
+
+def uncited_sentences(answer: str) -> list[str]:
+    """可回答的答案裡，沒有引用的句子（引證完整性：每個主張都要有來源）。"""
+    return [item["sentence"] for item in sentences(answer) if item["needs_citation"] and not item["citation_ids"]]
 
 
 def validate(output: dict[str, Any], pack: list[dict[str, Any]]) -> list[str]:
@@ -254,10 +262,9 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
                      validation={"passed": None, "problems": error.errors, "llm_called": True},
                      llm={"error_code": error.code, "message": error.message, "processing_ms": _ms(started)})
         data.update(fallback_used=True, fallback_reason=reason)
-        return {"query": query,
-                "answer": (f"AI 模型這次沒有產生答案（{error.message}）。以下是重新排序後跟問題最相關的 "
-                           f"{len(citations)} 段原文，請直接閱讀原文與頁碼判斷。"),
-                "answer_status": "grounded", "refusal_reason": None, "model_version": f"{RAG_VERSION}+template",
+        # 不是 grounded：沒有經過模型整理的答案，M5 和評估不能把它當成手冊支持的回答（組長 10/01；docs/04 第 4.2、9 節）
+        return {"query": query, "answer": None, "answer_status": "insufficient_evidence",
+                "refusal_reason": LLM_FALLBACK_REASON, "model_version": f"{RAG_VERSION}+template",
                 "index_version": index_version, "evidence": citations, "data": data}
 
     output = result.data

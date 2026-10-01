@@ -114,7 +114,7 @@ def create_knowledge_query(case_id: str, body: KnowledgeQueryRequest, idempotenc
                            actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     依案件問題查核准手冊，存成一筆回答。
-    method=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時列原文加固定說明，都標示 fallback。
+    method=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。
     method=baseline：規則版（全文檢索前 5 段原文）。
     """
     store.check_case_access(case_id, actor, store.QUERY_ROLES)
