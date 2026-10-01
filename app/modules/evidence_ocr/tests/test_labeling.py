@@ -1,0 +1,134 @@
+"""
+M2 標註共用邏輯（labeling.py）：透視轉換、點角檢查、存回標註、找照片、重複圖、GPS。
+
+    pytest app/modules/evidence_ocr/tests/test_labeling.py -q
+"""
+
+from pathlib import Path
+
+import pytest
+
+from data_factory.generators.generate_m2 import LAYOUTS
+
+from app.modules.evidence_ocr import labeling
+from app.modules.evidence_ocr.tests.m2_fixtures import (FRAME_A, PHOTO_CORNERS, PHOTO_SIZE, jpeg, make_release,
+                                                        negative_row, phone_row)
+
+
+def test_screen_frame_comes_from_generator_layouts():
+    x, y, w, h = LAYOUTS["A"]["frame"]
+    assert labeling.screen_frame(phone_row()) == [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] == FRAME_A
+    holdout = {**phone_row(), "screen_template_id": "B4"}
+    x, y, w, h = LAYOUTS["B"]["frame"]
+    assert labeling.screen_frame(holdout)[0] == [x, y], "B 版面看第一個字母"
+
+
+def test_homography_maps_the_four_corners_exactly():
+    tilted = [[130, 95], [1180, 60], [1210, 700], [100, 650]]
+    h = labeling.homography(FRAME_A, tilted)
+    for (x, y), (u, v) in zip(FRAME_A, tilted):
+        px, py = labeling.project(h, x, y)
+        assert px == pytest.approx(u, abs=1e-6) and py == pytest.approx(v, abs=1e-6)
+
+
+def test_project_box_takes_outer_box_and_clips_to_photo():
+    h = labeling.homography(FRAME_A, PHOTO_CORNERS)   # 放大兩倍
+    assert labeling.project_box(h, [55, 190, 232, 211], *PHOTO_SIZE) == [110, 380, 464, 422]
+    shifted = labeling.homography(FRAME_A, [[x + 900, y] for x, y in PHOTO_CORNERS])
+    assert labeling.project_box(shifted, [335, 190, 476, 211], *PHOTO_SIZE)[2] == PHOTO_SIZE[0], "超出照片的切掉"
+
+
+def test_homography_rejects_degenerate_points():
+    with pytest.raises(ValueError):
+        labeling.homography([[0, 0]] * 4, PHOTO_CORNERS)
+
+
+@pytest.mark.parametrize("corners, message", [
+    ([[44, 40], [1236, 40], [1236, 680]], "4 個角"),
+    ([[44, 40], [44, 680], [1236, 680], [1236, 40]], "順序"),         # 逆時針
+    ([[44, 40], [1236, 680], [1236, 40], [44, 680]], "順序"),         # 交叉
+    ([[44, 40], [1236, 40], [1236, 900], [44, 680]], "照片外面"),
+])
+def test_check_corners_rejects_bad_clicks(corners, message):
+    problems = labeling.check_corners(corners, *PHOTO_SIZE)
+    assert any(message in problem for problem in problems), problems
+
+
+def test_check_corners_accepts_clockwise_from_top_left():
+    assert labeling.check_corners(PHOTO_CORNERS, *PHOTO_SIZE) == []
+
+
+def test_apply_phone_label_converts_boxes_and_keeps_review_pending():
+    updated, problems = labeling.apply_photo_label(
+        phone_row(), "images/phone/m2_phone_001.jpg", PHOTO_CORNERS, *PHOTO_SIZE, "readable", ["skew"])
+    assert problems == []
+    truth = updated["ground_truth"]
+    assert truth["screen_region"] == PHOTO_CORNERS
+    assert truth["text_regions"][0] == {"text": "RTU CONTROL", "bbox": [104, 96, 494, 138]}
+    assert [r["bbox"] for r in truth["readings"]] == [[110, 380, 464, 422], [670, 380, 952, 422]]
+    assert truth["bbox_pending_human_label"] is False
+    assert truth["reference_text_regions"] == phone_row()["ground_truth"]["reference_text_regions"], "原本的留著"
+    assert updated["file_path"] == "images/phone/m2_phone_001.jpg" and updated["file_status"] == "ready"
+    assert updated["quality_status"] == "readable" and updated["quality_issues"] == ["skew"]
+    assert updated["manual_review"]["status"] == "pending", "不可以自動改成已確認"
+
+
+def test_apply_phone_label_refuses_unreadable_and_unknown_issue():
+    _, problems = labeling.apply_photo_label(phone_row(), "x.jpg", PHOTO_CORNERS, *PHOTO_SIZE, "needs_recapture")
+    assert any("重拍" in p for p in problems)
+    _, problems = labeling.apply_photo_label(phone_row(), "x.jpg", PHOTO_CORNERS, *PHOTO_SIZE, "readable", ["dirty"])
+    assert any("品質問題" in p for p in problems)
+
+
+def test_apply_negative_labels():
+    blank, problems = labeling.apply_photo_label(
+        negative_row(19, "blank", "validation"), "images/negative/m2_negative_019.jpg", PHOTO_CORNERS, *PHOTO_SIZE)
+    assert problems == []
+    assert blank["synthetic"] is False and blank["origin"] == labeling.REAL_NEGATIVE_ORIGIN
+    assert blank["ground_truth"]["screen_region"] == PHOTO_CORNERS
+    assert blank["quality_status"] == "needs_recapture" and blank["quality_issues"] == ["blank"]
+    assert blank["capture_batch"] == "development" and blank["manual_review"]["status"] == "pending"
+
+    unrelated, problems = labeling.apply_photo_label(
+        negative_row(25, "unrelated", "holdout"), "images/negative/m2_negative_025.jpg", None, *PHOTO_SIZE)
+    assert problems == [] and unrelated["ground_truth"]["screen_region"] is None
+    assert unrelated["capture_batch"] == "holdout"
+    _, problems = labeling.apply_photo_label(negative_row(25, "unrelated"), "x.jpg", PHOTO_CORNERS, *PHOTO_SIZE)
+    assert any("不用點角" in p for p in problems)
+    _, problems = labeling.apply_photo_label(negative_row(19, "blank"), "x.jpg", None, *PHOTO_SIZE)
+    assert any("4 個角" in p for p in problems), "空白螢幕還是要點出螢幕範圍"
+
+
+def test_find_photo_and_targets(tmp_path: Path):
+    labels = make_release(tmp_path)
+    rows = labeling.load_rows(labels)
+    by_id = {row["image_id"]: row for row in rows}
+    assert labeling.find_photo(tmp_path, by_id["M2-PHONE-001"]).name == "m2_phone_001.jpg"
+    assert labeling.find_photo(tmp_path, by_id["M2-PHONE-002"]) is None
+    assert labeling.find_photo(tmp_path, by_id["M2-NEG-019"]) is None, "原本的合成 PNG 不算實拍"
+    (tmp_path / "images/negative/m2_negative_019.JPG").write_bytes(jpeg())
+    assert labeling.find_photo(tmp_path, by_id["M2-NEG-019"]).name == "m2_negative_019.JPG"
+
+    repeated = labeling.duplicates(rows, tmp_path)
+    assert repeated == {"M2-NEG-019": "M2-NEG-004", "M2-NEG-010": "M2-NEG-005"}
+    targets = [row["image_id"] for row in rows if labeling.is_labeling_target(row, tmp_path, repeated)]
+    assert targets == ["M2-PHONE-001", "M2-PHONE-002", "M2-NEG-010", "M2-NEG-019"]
+
+
+def test_unsupported_photo_is_reported(tmp_path: Path):
+    labels = make_release(tmp_path)
+    row = labeling.load_rows(labels)[2]   # M2-PHONE-002
+    (tmp_path / "images/phone/m2_phone_002.HEIC").write_bytes(b"heic")
+    assert labeling.find_photo(tmp_path, row) is None
+    assert labeling.unsupported_photo(tmp_path, row).name == "m2_phone_002.HEIC"
+
+
+def test_exif_gps_detection(tmp_path: Path):
+    with_gps, without = tmp_path / "gps.jpg", tmp_path / "plain.jpg"
+    with_gps.write_bytes(jpeg((0x0112, 0x8825)))
+    without.write_bytes(jpeg((0x0112,)))
+    assert labeling.exif_has_gps(with_gps) is True
+    assert labeling.exif_has_gps(without) is False
+    png = tmp_path / "x.png"
+    png.write_bytes(b"\x89PNG\r\n")
+    assert labeling.exif_has_gps(png) is False

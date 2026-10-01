@@ -1,0 +1,286 @@
+"""
+M2 的 120 張核心影像：標註工具共用的部分（docs/02 第 6.3 節）。
+
+label_app.py（在照片上點螢幕的 4 個角）和 label_sheet.py（轉成 Excel 逐張核對）都用這裡。
+
+- 手機實拍（M2-PHONE-001～030）：照片放在 images/phone/m2_phone_001.jpg（編號跟拍攝目標一樣）。
+  點出面板螢幕的 4 個角後，用透視轉換把拍攝目標上每段字的位置（reference_text_regions）換算成照片裡的框。
+  拍攝目標上面板的位置照 data_factory/generators/generate_m2.py 的 LAYOUTS（frame）。
+- 負例換成實拍（M2-NEG-0xx）：照片放在 images/negative/m2_negative_010.jpg（原本的 PNG 是合成圖，
+  所以實拍一定要用 JPEG／WebP，才分得出來）。空白螢幕要點 4 個角，非設備畫面沒有螢幕。
+- 存檔只改位置和品質，**不會**把 manual_review 改成 approved；確認要在 Excel 核對表自己填。
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+from data_factory.common import read_jsonl, sha256_file, write_jsonl
+from data_factory.generators.generate_m2 import LAYOUTS
+
+ROOT = Path(__file__).resolve().parents[3]
+M2_DIR = ROOT / "data_factory" / "releases" / "draft-v001" / "m2"
+LABELS = M2_DIR / "labels.jsonl"
+
+# docs/02 第 4.1 節：JPEG、PNG、WebP。負例原本的合成圖是 PNG，實拍不能也用 PNG，否則分不出是哪一張
+PHONE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
+REAL_NEGATIVE_SUFFIXES = (".jpg", ".jpeg", ".webp")
+UNSUPPORTED_SUFFIXES = (".heic", ".heif", ".dng")
+MAX_PHOTO_BYTES = 10 * 1024 * 1024   # docs/02 第 4.1 節：單張上限 10 MB
+
+QUALITY_ISSUES = ("blur", "glare", "overexposed", "skew", "cropped", "too_small", "blank")
+QUALITY_STATUSES = ("readable", "needs_recapture", "unrelated")
+CORNER_NAMES = ("左上", "右上", "右下", "左下")
+REAL_NEGATIVE_ORIGIN = "手機實拍負例（自行拍攝，無第三方版權）"
+
+
+def load_rows(labels: Path = LABELS) -> list[dict[str, Any]]:
+    return read_jsonl(labels)
+
+
+def save_rows(labels: Path, rows: list[dict[str, Any]]) -> None:
+    write_jsonl(labels, rows)
+
+
+def copy_row(row: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(json.dumps(row, ensure_ascii=False))
+
+
+# ---------- 找照片 ----------
+
+def photo_stem(row: dict[str, Any]) -> str:
+    """照片的檔名（不含副檔名），例如 images/phone/m2_phone_001。已經標過、副檔名改成 .jpg 也一樣。"""
+    return Path(row["file_path"]).with_suffix("").as_posix()
+
+
+def find_photo(module_dir: Path, row: dict[str, Any]) -> Path | None:
+    """找這筆的實拍照片；沒拍（或只有原本的合成 PNG）回 None。"""
+    stem = Path(photo_stem(row))
+    folder = module_dir / stem.parent
+    if not folder.is_dir():
+        return None
+    suffixes = PHONE_SUFFIXES if row["kind"] == "phone_recapture" else REAL_NEGATIVE_SUFFIXES
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.stem == stem.name and path.suffix.lower() in suffixes:
+            return path
+    return None
+
+
+def unsupported_photo(module_dir: Path, row: dict[str, Any]) -> Path | None:
+    """放了瀏覽器和 OCR 都讀不了的格式（iPhone 的 HEIC 等）時，回傳那個檔案，好提醒改用 JPEG。"""
+    stem = Path(photo_stem(row))
+    folder = module_dir / stem.parent
+    if not folder.is_dir():
+        return None
+    return next((path for path in sorted(folder.iterdir())
+                 if path.stem == stem.name and path.suffix.lower() in UNSUPPORTED_SUFFIXES), None)
+
+
+def duplicates(rows: list[dict[str, Any]], module_dir: Path) -> dict[str, str]:
+    """跟前面某一張一模一樣的圖：{後面那張的 image_id: 第一次出現的 image_id}（docs/02 第 6.2 節）。"""
+    first_seen: dict[str, str] = {}
+    repeated: dict[str, str] = {}
+    for row in rows:
+        path = module_dir / row["file_path"]
+        if row.get("file_status") != "ready" or not path.is_file():
+            continue
+        digest = sha256_file(path)
+        if digest in first_seen:
+            repeated[row["image_id"]] = first_seen[digest]
+        else:
+            first_seen[digest] = row["image_id"]
+    return repeated
+
+
+def is_labeling_target(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> bool:
+    """要在照片上標的：30 張手機實拍，以及要換成實拍（重複的、已經放了實拍照片或已經標過）的負例。"""
+    if row["kind"] == "phone_recapture":
+        return True
+    if row["kind"] != "negative":
+        return False
+    return row["image_id"] in repeated or row.get("synthetic") is False or find_photo(module_dir, row) is not None
+
+
+def is_labeled(row: dict[str, Any]) -> bool:
+    if row["kind"] == "phone_recapture":
+        return row.get("file_status") == "ready" and row["ground_truth"].get("bbox_pending_human_label") is False
+    return row.get("synthetic") is False and row.get("file_status") == "ready"
+
+
+def needs_corners(row: dict[str, Any]) -> bool:
+    """非設備畫面沒有螢幕（screen_region=null），其他都要點 4 個角。"""
+    return not (row["kind"] == "negative" and row.get("negative_kind") == "unrelated")
+
+
+def display_target(module_dir: Path, row: dict[str, Any]) -> Path | None:
+    """拍攝時要全螢幕顯示的圖：手機實拍是拍攝目標；空白螢幕負例是原本那張合成 PNG。"""
+    if row["kind"] == "phone_recapture":
+        return module_dir / row["capture_target_path"]
+    if row.get("negative_kind") == "blank":
+        path = module_dir / f"{photo_stem(row)}.png"
+        return path if path.is_file() else None
+    return None
+
+
+# ---------- 透視轉換 ----------
+
+def screen_frame(row: dict[str, Any]) -> list[list[int]]:
+    """拍攝目標上面板的 4 個角（左上、右上、右下、左下）。版面看 screen_template_id 的第一個字母。"""
+    x, y, width, height = LAYOUTS[row["screen_template_id"][0]]["frame"]
+    return [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
+
+
+def _solve(matrix: list[list[float]], values: list[float]) -> list[float]:
+    """高斯消去法（部分選主元）。label_photo.html 的 JavaScript 用同一套算法，畫面上預覽的框才會跟存下來的一樣。"""
+    size = len(values)
+    rows = [list(line) + [value] for line, value in zip(matrix, values)]
+    for col in range(size):
+        pivot = max(range(col, size), key=lambda r: abs(rows[r][col]))
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        if abs(rows[col][col]) < 1e-12:
+            raise ValueError("這 4 個點圍不成四邊形，算不出透視轉換")
+        for r in range(size):
+            if r != col:
+                factor = rows[r][col] / rows[col][col]
+                for k in range(col, size + 1):
+                    rows[r][k] -= factor * rows[col][k]
+    return [rows[i][size] / rows[i][i] for i in range(size)]
+
+
+def homography(src: list[list[float]], dst: list[list[float]]) -> list[float]:
+    """把 src 的 4 個點對到 dst 的 4 個點的透視轉換（8 個係數，第 9 個固定是 1）。"""
+    matrix, values = [], []
+    for (x, y), (u, v) in zip(src, dst):
+        matrix.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        values.append(u)
+        matrix.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        values.append(v)
+    return _solve(matrix, values)
+
+
+def project(h: list[float], x: float, y: float) -> tuple[float, float]:
+    w = h[6] * x + h[7] * y + 1
+    return (h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w
+
+
+def project_box(h: list[float], box: list[int], width: int, height: int) -> list[int]:
+    """拍攝目標上的 bbox → 照片裡的 4 個角 → 取外框（跟合成圖一樣是 [x0, y0, x1, y1]），超出照片的部分切掉。"""
+    x0, y0, x1, y1 = box
+    points = [project(h, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return [max(0, round(min(xs))), max(0, round(min(ys))), min(width, round(max(xs))), min(height, round(max(ys)))]
+
+
+def check_corners(corners: Any, width: int, height: int) -> list[str]:
+    """4 個角要在照片裡、照「左上 → 右上 → 右下 → 左下」的順序（順時針）、圍成凸四邊形。"""
+    if not isinstance(corners, list) or len(corners) != 4 or not all(
+            isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p) for p in corners):
+        return ["要點滿螢幕的 4 個角"]
+    problems = []
+    for name, (x, y) in zip(CORNER_NAMES, corners):
+        if not (0 <= x <= width and 0 <= y <= height):
+            problems.append(f"{name}的點在照片外面")
+    # 圖片座標 y 往下，順時針時每個轉角的外積都是正的；有負的代表順序點錯或四邊形交叉
+    for i in range(4):
+        (ax, ay), (bx, by), (cx, cy) = corners[i], corners[(i + 1) % 4], corners[(i + 2) % 4]
+        if (bx - ax) * (cy - by) - (by - ay) * (cx - bx) <= 0:
+            problems.append("4 個角的順序不對：請照左上、右上、右下、左下的順序點（以面板上的字為準）")
+            break
+    return problems
+
+
+# ---------- 存回標註 ----------
+
+def reading_text(reading: dict[str, Any]) -> str:
+    """跟 generate_m2.py 畫在面板上的字一樣，例如「SAT 12.4 C」「OAD 35 %」。"""
+    value = reading["value"]
+    shown = f"{value:.1f}" if isinstance(value, float) else str(value)
+    return f"{reading['name']} {shown} {reading['unit']}"
+
+
+def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[list[float]] | None,
+                      width: int, height: int, quality_status: str | None = None,
+                      quality_issues: list[str] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """
+    把網頁上點的 4 個角存回這一筆。回傳 (更新後的資料, 問題)；有問題就不套用。
+
+    手機實拍：screen_region、text_regions、readings 的 bbox 換成照片裡的位置，bbox_pending_human_label 改 false。
+    負例實拍：screen_region（非設備畫面為 null）、來源改成實拍。
+    兩種都不動 manual_review：確認要在 Excel 核對表自己填。
+    """
+    problems: list[str] = []
+    if width <= 0 or height <= 0:
+        problems.append("讀不到照片的寬高，請重新整理頁面")
+    if needs_corners(row):
+        problems += check_corners(corners, width, height) if not problems else []
+    elif corners:
+        problems.append("非設備畫面沒有螢幕，不用點角")
+    issues = list(dict.fromkeys(quality_issues or []))
+    unknown = [issue for issue in issues if issue not in QUALITY_ISSUES]
+    if unknown:
+        problems.append(f"品質問題只能用 {'、'.join(QUALITY_ISSUES)}：{'、'.join(unknown)}")
+    if row["kind"] == "phone_recapture" and quality_status != "readable":
+        # 手機實拍這 30 張是「看得清楚、但有角度／距離／亮度／反光變化」的照片；拍壞了就重拍，不要改成負例
+        problems.append("手機實拍要是看得清楚的照片（readable）；拍到看不清楚，請重拍這一張")
+    if problems:
+        return row, problems
+
+    updated = copy_row(row)
+    truth = updated["ground_truth"]
+    updated["file_path"] = photo_relative
+    updated["file_status"] = "ready"
+    corners_int = [[round(x), round(y)] for x, y in corners] if corners else None
+    truth["screen_region"] = corners_int
+
+    if row["kind"] == "phone_recapture":
+        h = homography(screen_frame(row), corners)
+        regions = [{"text": region["text"], "bbox": project_box(h, region["bbox"], width, height)}
+                   for region in truth["reference_text_regions"]]
+        truth["text_regions"] = regions
+        boxes = {region["text"]: region["bbox"] for region in regions}
+        for reading in truth["readings"]:
+            box = boxes.get(reading_text(reading))
+            if box is None:
+                return row, [f"找不到讀值「{reading_text(reading)}」在拍攝目標上的位置"]
+            reading["bbox"] = box
+        truth["bbox_pending_human_label"] = False
+        updated["quality_status"] = "readable"
+        updated["quality_issues"] = issues
+    else:
+        # 負例的品質照負例種類（空白 → needs_recapture＋blank；非設備 → unrelated），之後可以在核對表改
+        updated["synthetic"] = False
+        updated["origin"] = REAL_NEGATIVE_ORIGIN
+        updated["augmentation"] = None
+        updated["capture_batch"] = "holdout" if row["split"] == "holdout" else "development"
+        if issues:
+            updated["quality_issues"] = list(dict.fromkeys(updated["quality_issues"] + issues))
+    return updated, []
+
+
+# ---------- 照片的 GPS 位置資料 ----------
+
+def exif_has_gps(path: Path) -> bool:
+    """JPEG 的 EXIF 裡有沒有 GPS 位置（docs/02 第 4.1 節：避免展示不必要的位置資料）。只看 IFD0 有沒有 GPSInfo 標籤。"""
+    data = path.read_bytes()
+    if data[:2] != b"\xff\xd8":
+        return False
+    offset = 2
+    while offset + 4 <= len(data) and data[offset] == 0xFF:
+        marker = data[offset + 1]
+        length = int.from_bytes(data[offset + 2:offset + 4], "big")
+        if marker == 0xE1 and data[offset + 4:offset + 10] == b"Exif\x00\x00":
+            tiff = data[offset + 10:offset + 2 + length]
+            order = "little" if tiff[:2] == b"II" else "big"
+            ifd = int.from_bytes(tiff[4:8], order)
+            if ifd + 2 > len(tiff):
+                return False
+            count = int.from_bytes(tiff[ifd:ifd + 2], order)
+            for i in range(count):
+                entry = ifd + 2 + i * 12
+                if int.from_bytes(tiff[entry:entry + 2], order) == 0x8825:
+                    return True
+            return False
+        if marker == 0xDA:   # 影像資料開始，後面沒有 EXIF 了
+            return False
+        offset += 2 + length
+    return False

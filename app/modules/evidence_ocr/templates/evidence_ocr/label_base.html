@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}M2 照片標註{% endblock %}</title>
+  {# 只在本機開的標註工具：不用共用版型（沒有登入、導覽），只借 repo 裡的 Bootstrap #}
+  <link rel="stylesheet" href="/static/vendor/bootstrap/bootstrap.min.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="navbar bg-dark" data-bs-theme="dark">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="/">M2 照片標註</a>
+      <span class="navbar-text small">只在這台電腦開（127.0.0.1），不會上傳</span>
+    </div>
+  </header>
+  <main class="container-fluid py-3">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

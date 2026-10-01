@@ -1,0 +1,49 @@
+{% extends "evidence_ocr/label_base.html" %}
+{% block content %}
+{% if missing %}
+<div class="alert alert-warning" role="alert">找不到「{{ missing }}」。</div>
+{% endif %}
+<div class="d-flex flex-wrap align-items-baseline gap-3 mb-3">
+  <h1 class="h4 mb-0">已標 {{ labeled }} / {{ items|length }}</h1>
+  {% if first_pending %}
+  <a class="btn btn-primary btn-sm" href="/photo/{{ first_pending.row.image_id }}">從第一張還沒標的開始</a>
+  {% endif %}
+  {% if first_target %}
+  <a class="btn btn-outline-secondary btn-sm" href="/show">全螢幕顯示拍攝目標</a>
+  {% endif %}
+</div>
+<p class="small text-body-secondary">
+  照片放在 <code>images/phone/m2_phone_001.jpg</code>、<code>images/negative/m2_negative_010.jpg</code>（編號照這張表）。
+  放好後重新整理這頁，狀態會從「還沒拍」變成「待標」。這裡存檔<strong>不會</strong>把標註改成已確認。
+</p>
+<table class="table table-sm align-middle">
+  <thead><tr><th>圖片編號</th><th>split</th><th>種類</th><th>拍攝目標</th><th>狀態</th><th>照片</th></tr></thead>
+  <tbody>
+    {% for item in items %}
+    {% set row = item.row %}
+    <tr>
+      <td>
+        {% if item.photo %}<a href="/photo/{{ row.image_id }}">{{ row.image_id }}</a>{% else %}{{ row.image_id }}{% endif %}
+      </td>
+      <td>{% if row.split == "holdout" %}<span class="badge text-bg-dark">holdout</span>{% else %}{{ row.split }}{% endif %}</td>
+      <td class="small">{{ item.kind_label }}{% if item.duplicate_of %}<br><span class="text-danger">跟 {{ item.duplicate_of }} 一模一樣，要換實拍</span>{% endif %}</td>
+      <td class="small">
+        {% if row.kind == "phone_recapture" or row.negative_kind == "blank" %}
+        <a href="/show?start={{ row.image_id }}">顯示</a>
+        {% else %}自己找非設備的場景{% endif %}
+      </td>
+      <td>
+        {% if item.state == "已標" %}<span class="badge text-bg-success">已標</span>
+        {% elif item.state == "待標" %}<span class="badge text-bg-warning">待標</span>
+        {% else %}<span class="badge text-bg-secondary">還沒拍</span>{% endif %}
+      </td>
+      <td class="small">
+        {% if item.photo %}{{ item.photo.name }}
+        {% elif item.unsupported %}<span class="text-danger">{{ item.unsupported.name }} 是 HEIC 等格式，請改用 JPEG</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
