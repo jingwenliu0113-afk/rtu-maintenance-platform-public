@@ -23,6 +23,13 @@ MOUNTED = {
         ("post", "/api/v1/integrations/line/webhook"),
         ("post", "/api/v1/integrations/line-simulator/events"),
     ],
+    "M2 照片辨識（docs/02 第 5.1 節）": [
+        ("post", "/api/v1/cases/{case_id}/evidence/images"),
+        ("post", "/api/v1/evidence/{evidence_id}/ocr"),
+        ("get", "/api/v1/evidence/{evidence_id}"),
+        ("patch", "/api/v1/evidence/{evidence_id}/review"),
+        ("get", "/api/v1/cases/{case_id}/evidence"),
+    ],
     "M3 故障分析（docs/03 第 4.2、4.3 節）": [
         ("post", "/api/v1/cases/{case_id}/fault-analyses"),
         ("get", "/api/v1/cases/{case_id}/fault-analyses/latest"),

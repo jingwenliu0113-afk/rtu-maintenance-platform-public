@@ -13,6 +13,7 @@ from app.common.auth import router as demo_login_router
 from app.common.cases import router as case_router
 from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
+from app.modules.evidence_ocr.router import router as evidence_ocr_router
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
 from app.modules.fault_analysis.router import router as fault_analysis_router
 from app.modules.intake.pages import pages as intake_pages
@@ -68,6 +69,7 @@ app.include_router(case_router)
 
 # 各模組的 API（router.py）掛在這裡。每多一個人完成，就多一行。
 app.include_router(intake_router)
+app.include_router(evidence_ocr_router)
 app.include_router(fault_analysis_router)
 app.include_router(knowledge_router)
 app.include_router(work_order_router)
