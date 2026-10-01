@@ -80,6 +80,7 @@ PROVENANCE_LABELS = {
     "reviewer_authored": "自己寫",
 }
 CONFIRMED = {"v", "✓", "是", "y", "yes", "已確認"}
+SAVE_AS_HINT = "請在 Excel 用「檔案 → 另存新檔」，存檔類型選「CSV UTF-8（逗號分隔）」再存一次"
 UNKNOWN_TIME = {"未知", "不知道", "unknown", ""}
 # 資料產生器（data_factory/generators/generate_m1.py）的標準追問句
 GENERATOR_QUESTIONS = {
@@ -289,6 +290,10 @@ def apply_sheet_row(case: dict, sheet: dict) -> tuple[dict, list[str]]:
     description = (sheet.get("設備描述") or "").strip() or None
 
     conversation = _conversation(sheet.get("對話", ""), problems)
+    # Big5 存不了的字（簡體「对」「听」等）會被 Excel 換成「?」，不能當成審查者改的對話寫進去
+    before = "".join(turn["text"] for turn in case["generation"].get("conversation") or [])
+    if "".join(turn["text"] for turn in conversation).count("?") > before.count("?"):
+        problems.append(f"對話多了「?」，可能是 Excel 存成 Big5 把字弄壞了，{SAVE_AS_HINT}")
     sent_at = _sent_at(sheet.get("報修時間", ""), problems)
     site_code = _site(sheet.get("地點", ""), problems)
     observed_at = _observed_at(sheet.get("開始時間", ""), problems)
@@ -362,6 +367,9 @@ def import_sheets(paths: list[Path], cases: Path) -> tuple[int, int, list[str]]:
     for path in paths:
         sheet_rows, _ = read_sheet(path)
         missing_columns = set(COLUMNS) - set(sheet_rows[0] if sheet_rows else COLUMNS)
+        if missing_columns and any("\t" in column for column in (sheet_rows[0] if sheet_rows else {})):
+            problems.append(f"{path.name} 被存成 Tab 分隔（Excel 的「文字檔」），{SAVE_AS_HINT}")
+            continue
         if missing_columns:
             problems.append(f"{path.name} 少了欄位：{'、'.join(sorted(missing_columns))}")
             continue

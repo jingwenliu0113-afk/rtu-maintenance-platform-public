@@ -180,6 +180,28 @@ def test_bad_rows_block_the_whole_import(cases, tmp_path, change, problem):
     assert cases.read_bytes() == before
 
 
+def test_tab_separated_save_says_how_to_fix(cases, tmp_path):
+    """Excel 存成「文字檔（Tab 字元分隔）」但副檔名還是 .csv：要講清楚是存檔格式的問題。"""
+    sheet, rows = export(cases, tmp_path)
+    with sheet.open("w", encoding="cp950", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+    updated, _, problems = import_sheets([sheet], cases)
+    assert updated == 0
+    assert any("Tab" in p and "CSV UTF-8" in p for p in problems), problems
+
+
+def test_question_marks_from_big5_save_are_blocked(cases, tmp_path):
+    """Big5 存不了的字（例如簡體「对」）會被 Excel 換成「?」，不能當成審查者改的對話寫進去。"""
+    sheet, rows = export(cases, tmp_path)
+    rows[0]["對話"] = rows[0]["對話"].replace("報修人：", "報修人：?", 1)
+    save(sheet, rows)
+    updated, _, problems = import_sheets([sheet], cases)
+    assert updated == 0
+    assert any("?" in p and "CSV UTF-8" in p for p in problems), problems
+
+
 def test_asset_never_mentioned_is_allowed_when_listed_as_missing(cases, tmp_path):
     """對話裡報修人從沒講是哪一台：設備編號、描述照實留空，缺漏欄位列設備編號就可以轉回。"""
     sheet, rows = export(cases, tmp_path)
