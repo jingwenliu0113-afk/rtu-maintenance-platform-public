@@ -22,8 +22,10 @@ from app.modules.fault_analysis.domain import (
 )
 
 QUALITY_RULES = {
-    "version": "quality-v3",
-    "min_rows": 30,                  # 過短時窗
+    "version": "quality-v4",
+    # 筆數、取樣間隔、時間跨度都跟訓練時窗一致（pipeline/adapter.py：每分鐘一筆、2 小時＝120 分鐘、至少 95% 的筆數）。
+    # quality-v4（10/1，組長審查 PR #22）是為了跟訓練時窗對齊而改，不是依那 14 個品質反例調整的。
+    "min_rows": 114,                 # 120 分鐘 × 95%；不到就拒答
     "max_missing_ratio": 0.10,       # 整個時窗的缺值比例上限
     "max_field_missing_ratio": 0.20, # 單一欄位缺值比例上限
     "temp_min_c": -40.0,             # 攝氏合理範圍，超出多半是華氏或單位錯誤
@@ -35,8 +37,8 @@ QUALITY_RULES = {
     "max_mixing_violation_ratio": 0.2,
     # 模型用「每分鐘一筆、2 小時」的時窗訓練；取樣太稀或時間跨度太長屬於分布外輸入。
     # train＋validation 的時窗取樣間隔都是 1 分鐘、跨度 119 分鐘。
-    "max_median_interval_min": 5.0,
-    "max_window_span_h": 6.0,
+    "max_median_interval_min": 1.5,  # 每分鐘一筆（容許些微抖動）；每 4 分鐘一筆會被擋下
+    "max_window_span_min": 120,      # 第一筆到最後一筆不超過 2 小時
 }
 
 
@@ -136,8 +138,8 @@ def check_quality(observations: list[dict[str, Any]]) -> QualityReport:
         if gaps[len(gaps) // 2] > rules["max_median_interval_min"]:
             issues.append(_issue("SAMPLING_INTERVAL_TOO_LONG",
                                  f"取樣間隔過大（中位數 {gaps[len(gaps) // 2]:.0f} 分鐘），模型只適用每分鐘資料"))
-        if (timestamps[-1] - timestamps[0]).total_seconds() / 3600 > rules["max_window_span_h"]:
-            issues.append(_issue("WINDOW_SPAN_TOO_LONG", f"時窗跨度超過 {rules['max_window_span_h']:g} 小時"))
+        if (timestamps[-1] - timestamps[0]).total_seconds() / 60 > rules["max_window_span_min"]:
+            issues.append(_issue("WINDOW_SPAN_TOO_LONG", f"時窗跨度超過 {rules['max_window_span_min']:g} 分鐘，模型只適用 2 小時的時窗"))
 
     if rows < rules["min_rows"]:
         issues.append(_issue("WINDOW_TOO_SHORT", f"時窗過短：{rows} 筆，至少需要 {rules['min_rows']} 筆"))

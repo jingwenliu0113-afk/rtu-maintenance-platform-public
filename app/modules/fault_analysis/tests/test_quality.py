@@ -7,12 +7,13 @@ from app.modules.fault_analysis.quality import QUALITY_RULES, check_quality
 TAIPEI = timezone(timedelta(hours=8))
 
 
-def make_window(rows: int = 60) -> list[dict]:
+def make_window(rows: int = 120, minutes_apart: int = 1) -> list[dict]:
+    """預設跟訓練時窗一樣：每分鐘一筆、2 小時。"""
     start = datetime(2026, 9, 21, 9, 0, tzinfo=TAIPEI)
     window = []
     for i in range(rows):
         window.append({
-            "timestamp": (start + timedelta(minutes=i)).isoformat(),
+            "timestamp": (start + timedelta(minutes=i * minutes_apart)).isoformat(),
             "outdoor_air_temp_c": 30.0 + 0.02 * i,
             "return_air_temp_c": 24.0 + 0.01 * (i % 5),
             "mixed_air_temp_c": 26.0 + 0.01 * i,
@@ -121,3 +122,26 @@ def test_closed_damper_is_not_mistaken_for_fraction():
     for row in window:
         row["oa_damper_command_pct"] = 0.0
     assert "PERCENT_SCALE_SUSPECT" not in codes(check_quality(window))
+
+
+def test_every_4_minutes_is_rejected():
+    """每 4 分鐘一筆、2 小時 30 筆：取樣比訓練時窗（每分鐘一筆）稀，筆數也不夠，要拒答。"""
+    report = check_quality(make_window(rows=30, minutes_apart=4))
+    assert report.status == "fail"
+    assert {"SAMPLING_INTERVAL_TOO_LONG", "WINDOW_TOO_SHORT"} <= codes(report)
+
+
+def test_window_one_minute_too_short_is_rejected():
+    report = check_quality(make_window(rows=QUALITY_RULES["min_rows"] - 1))
+    assert report.status == "fail"
+
+
+def test_rules_match_the_training_window():
+    """品質規則的筆數與時間跨度要跟訓練時窗的定義一致（pipeline/adapter.py：2 小時、至少 95% 的筆數）。"""
+    import math
+
+    import pytest
+
+    adapter = pytest.importorskip("app.modules.fault_analysis.pipeline.adapter")
+    assert QUALITY_RULES["min_rows"] == math.ceil(adapter.WINDOW_MINUTES * 0.95)
+    assert QUALITY_RULES["max_window_span_min"] == adapter.WINDOW_MINUTES

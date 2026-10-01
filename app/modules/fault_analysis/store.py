@@ -70,6 +70,26 @@ def case_exists(case_id: str) -> bool:
         return conn.execute("SELECT 1 FROM cases WHERE case_id = %s", (case_id,)).fetchone() is not None
 
 
+def evidence_belongs_to_case(case_id: str, evidence_ids: list[str]) -> bool:
+    """
+    source_evidence_ids 的每一個都要在共用的 evidence 表裡，而且屬於同一個案件（docs/06 第 5.2 節）。
+    格式不對、不存在、屬於別的案件都一樣回 False，不區分是哪一種（不洩漏別的案件有沒有這個 ID）。
+    """
+    wanted = {as_uuid(evidence_id) for evidence_id in evidence_ids}
+    if not wanted:
+        return True
+    if None in wanted:
+        return False
+    with db.connect() as conn:
+        found = conn.execute("SELECT count(*) FROM evidence WHERE case_id = %s AND evidence_id = ANY(%s)",
+                             (as_uuid(case_id), list(wanted))).fetchone()[0]
+    return found == len(wanted)
+
+
+def evidence_not_found() -> ApiError:
+    return ApiError(404, "EVIDENCE_NOT_FOUND", "找不到引用的證據", module=MODULE)
+
+
 # ---------- 防重複送出 ----------
 
 def run_once(actor: Actor, idempotency_key: str | None, request: dict[str, Any],

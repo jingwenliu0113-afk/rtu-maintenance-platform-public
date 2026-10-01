@@ -98,8 +98,13 @@ def create_fault_analysis(case_id: str, body: FaultAnalysisRequest, idempotency_
     """依感測資料判斷 RTU 故障類別；資料品質不合格或信心不足時回 unknown（status=needs_review）。"""
     if actor.role not in WRITE_ROLES:
         raise _forbid(actor, case_id, store.CREATE_ACTION, "只有主管可以執行故障分析")
-    if store.as_uuid(case_id) is None:
+    if not store.case_exists(case_id):
         raise store.case_not_found()
+    if not store.evidence_belongs_to_case(case_id, body.source_evidence_ids):
+        # 引用的證據不在這個案件：回 404，安全紀錄只記數量，不記 ID（不留下別的案件的資訊）
+        store.write_security_rejection(case_id, actor, store.CREATE_ACTION, "引用的證據不屬於這個案件",
+                                       evidence_count=len(body.source_evidence_ids))
+        raise store.evidence_not_found()
     request_id = str(uuid4())
 
     def operation(conn) -> dict[str, Any]:

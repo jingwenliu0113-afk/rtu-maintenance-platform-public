@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import psycopg
 
+from app.common import db
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
 
 from .conftest import analysis_request, audit_actions, login, logout, make_window, new_case
@@ -252,3 +253,41 @@ def test_idempotency_bookkeeping_records_the_real_status_code(client, case_id, u
         rows = dict(conn.execute("SELECT idempotency_key, status_code FROM idempotency_keys "
                                  "WHERE idempotency_key IN ('status-create', 'status-review')").fetchall())
     assert rows == {"status-create": 201, "status-review": 200}
+
+
+# ---------- 引用的證據（docs/06 第 5.2 節） ----------
+
+def add_evidence(case_id: str) -> str:
+    """在共用的 evidence 表放一筆屬於這個案件的證據（模擬 M2 上傳的圖片）。"""
+    evidence_id = str(uuid4())
+    with db.connect() as conn:
+        conn.execute("INSERT INTO evidence (evidence_id, case_id, file_path, sha256, content_type, created_by) "
+                     "VALUES (%s, %s, 'evidence/panel.jpg', 'abc123', 'image/jpeg', 'reporter_a')", (evidence_id, case_id))
+    return evidence_id
+
+
+def test_source_evidence_from_the_same_case_is_accepted(client, case_id):
+    evidence_id = add_evidence(case_id)
+    body = analysis_request(make_window()) | {"source_evidence_ids": [evidence_id]}
+    response = client.post(f"/api/v1/cases/{case_id}/fault-analyses", json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["data"]["source_evidence_ids"] == [evidence_id]
+
+
+def test_source_evidence_must_belong_to_the_case(client, case_id, use_test_database):
+    """別的案件的證據、不存在的 ID、格式不對的 ID 都回 404，不建立分析；安全紀錄不留下別的案件的 ID。"""
+    other_case = new_case()
+    foreign = add_evidence(other_case)
+    for evidence_ids in ([foreign], [str(uuid4())], ["not-a-uuid"], [add_evidence(case_id), foreign]):
+        body = analysis_request(make_window()) | {"source_evidence_ids": evidence_ids}
+        response = client.post(f"/api/v1/cases/{case_id}/fault-analyses", json=body)
+        assert response.status_code == 404, response.text
+        assert error_code(response) == "EVIDENCE_NOT_FOUND"
+        assert foreign not in response.text
+    assert audit_actions(case_id) == ["security_rejection"] * 4
+    assert audit_actions(other_case) == []
+    with psycopg.connect(use_test_database) as conn:
+        stored = conn.execute("SELECT count(*) FROM fault_analyses WHERE case_id = %s", (case_id,)).fetchone()[0]
+        audit_text = str(conn.execute("SELECT data FROM audit_logs WHERE case_id = %s", (case_id,)).fetchall())
+    assert stored == 0
+    assert foreign not in audit_text
