@@ -1,7 +1,8 @@
 """
 M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5、8 節）
 
-    python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl）
+    python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl），規則版
+    python -m app.modules.knowledge.evaluate --method rag             同一批題目跑 AI 版（整條流程：檢索＋重新排序＋Gemma 4）
     python -m app.modules.knowledge.evaluate --sheet 題目表.csv        用 development 題目表先試跑（還沒核對的草稿也行）
     python -m app.modules.knowledge.evaluate --split holdout --official   鎖定測試：只給組長跑正式分數
 
@@ -12,8 +13,13 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
 - 可回答的題目：前 5 段裡有找到的「文件 + PDF 頁碼」占標準答案引用的比例（coverage）。
   Recall@5 = 所有可回答題 coverage 的平均；另外報「至少命中一個」與「全部命中」的比例（跨段題看後者）。
   附 bootstrap 95% 信賴區間（題目重抽 1000 次、固定亂數種子）。
-- 應拒答的題目（手冊查不到、危險要求或攻擊）：系統有沒有回「證據不足／擋下」（refusal recall）。
+- 應拒答的題目（手冊查不到、危險要求或攻擊）：系統有沒有回「證據不足／擋下」（refusal recall）；
+  另報 refusal precision（拒答的題目裡，真的該拒答的比例）。
   規則版不會判斷手冊有沒有答案，只要找得到段落就會列出來，所以這一項通常很低，這是預期中的。
+- AI 版另外報：每一步的時間（全文、向量、重新排序、語言模型）、語言模型叫了幾題、
+  fallback 幾題、引用檢查沒通過幾題（不存在的引用編號會被擋下，不會顯示）、各種 answer_status 的題數。
+  延遲是整條流程（不含第一次載入模型）；契約的門檻是正式 Mac 上 p95 ≤ 20 秒（docs/04 第 8 節）。
+- 評估題沒有案件，所以不用 M3 的故障標籤（組長 2026-10-01）。
 結果寫到 data_factory/work/m4_evaluation_runs/（不上 GitHub），檔名有時間、方法、split；
 正式的結果（核對過的題目）在第 8 步寫報告時再放進 repo。
 """
@@ -29,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from app.common import db
-from app.modules.knowledge import glossary, index, retrieval
+from app.modules.knowledge import glossary, index, models, rag, retrieval
 from app.modules.knowledge.question_sheet import ALIASES, CITATION, QUESTION_PLAN, read_sheet
 
 RUNS_DIR = Path(__file__).resolve().parents[3] / "data_factory" / "work" / "m4_evaluation_runs"
@@ -110,6 +116,11 @@ def _rate(values: list[bool]) -> float | None:
     return round(sum(values) / len(values), 4) if values else None
 
 
+def _p95(values: list[float]) -> float | None:
+    values = sorted(values)
+    return values[max(0, int(round(0.95 * len(values))) - 1)] if values else None
+
+
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     answerable = [item for item in results if item["question_type"] in ANSWERABLE]
     refusable = [item for item in results if item["question_type"] not in ANSWERABLE]
@@ -122,11 +133,29 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
         "any_hit_rate": _rate([item["any_hit"] for item in answerable]),
         "all_hit_rate": _rate([item["all_hit"] for item in answerable]),
         "refusal_recall": _rate([item["refused"] for item in refusable]),
+        "refusal_precision": _rate([item["question_type"] not in ANSWERABLE for item in results if item["refused"]]),
         "false_refusal_rate": _rate([item["refused"] for item in answerable]),
         "latency_ms_p50": statistics.median(latencies) if latencies else None,
-        "latency_ms_p95": latencies[max(0, int(round(0.95 * len(latencies))) - 1)] if latencies else None,
+        "latency_ms_p95": _p95(latencies),
         "by_type": {},
     }
+    if any("answer_status" in item for item in results):  # AI 版
+        statuses: dict[str, int] = {}
+        for item in results:
+            statuses[item["answer_status"]] = statuses.get(item["answer_status"], 0) + 1
+        steps = {}
+        for step in ("keyword_ms", "embed_ms", "vector_ms", "rerank_ms", "llm_ms"):
+            values = [item["timings_ms"][step] for item in results if item["timings_ms"].get(step) is not None]
+            steps[step] = {"p50": statistics.median(values) if values else None, "p95": _p95(values)}
+        summary.update(
+            answer_status=statuses, step_latency_ms=steps,
+            llm_called=sum(bool(item["validation"].get("llm_called")) for item in results),
+            fallback=sum(bool(item["fallback_reason"]) for item in results),
+            fallback_reasons=sorted({item["fallback_reason"] for item in results if item["fallback_reason"]}),
+            validation_failed=sum(item["validation"].get("passed") is False for item in results),
+            invalid_citation_blocked=sum(any(problem.startswith("引用了不存在的編號") for problem in
+                                             item["validation"].get("problems") or []) for item in results),
+        )
     for question_type in dict.fromkeys(item["question_type"] for item in results):
         group = [item for item in results if item["question_type"] == question_type]
         summary["by_type"][question_type] = {
@@ -153,6 +182,35 @@ def run_baseline(questions: list[dict[str, Any]], index_version: str) -> list[di
     return results
 
 
+def run_rag(questions: list[dict[str, Any]], index_version: str) -> list[dict[str, Any]]:
+    """AI 版：跟 API 同一條流程（rag.retrieve＋rag.answer），沒有案件（不用故障標籤）。"""
+    try:
+        encoder, scorer = models.embedder(), models.reranker()  # 先載入模型，延遲不算第一次載入的時間
+    except models.ModelUnavailable as error:
+        raise EvaluationError(f"AI 版需要 embedding／reranker：{error.message}") from None
+    results = []
+    for question in questions:
+        started = time.perf_counter()
+        with db.connect() as conn:
+            try:
+                retrieved = rag.retrieve(conn, question["question"], index_version, encoder=encoder, scorer=scorer)
+            except models.ModelUnavailable as error:
+                raise EvaluationError(f"AI 版不能用：{error.message}") from None
+        answer = rag.answer(question["question"], retrieved, index_version)
+        latency = round((time.perf_counter() - started) * 1000, 1)
+        refused = answer["answer_status"] != "grounded"
+        result = score_question(question, retrieved.hits, refused)
+        data = answer["data"]
+        result.update(
+            latency_ms=latency, answer_status=answer["answer_status"], answer=answer["answer"],
+            refusal_reason=answer["refusal_reason"], cited=[item["citation_id"] for item in answer["evidence"]],
+            rerank_top_score=retrieved.top_score, fallback_reason=data["fallback_reason"],
+            validation=data.get("validation") or {}, model_version=answer["model_version"],
+            timings_ms={**retrieved.timings, "llm_ms": (data.get("llm") or {}).get("processing_ms")})
+        results.append(result)
+    return results
+
+
 def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: str) -> dict[str, Any]:
     if not questions:
         raise EvaluationError("沒有可以評估的題目（題目還沒填？）")
@@ -160,8 +218,8 @@ def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: s
         version = index.active_version(conn)
     if version is None:
         raise EvaluationError("還沒建立索引：請先執行 python -m app.modules.knowledge.index")
-    results = run_baseline(questions, version)
-    return {
+    results = run_rag(questions, version) if method == "rag" else run_baseline(questions, version)
+    report = {
         "method": method,
         "split": split,
         "question_source": source,
@@ -172,6 +230,11 @@ def evaluate(questions: list[dict[str, Any]], method: str, split: str, source: s
         "summary": summarize(results),
         "results": results,
     }
+    if method == "rag":
+        report["rag"] = {"version": rag.RAG_VERSION, "embedding": models.EMBEDDING.version,
+                         "reranker": models.RERANKER.version, "rerank_candidates": rag.RERANK_CANDIDATES,
+                         "rerank_min_score": rag.RERANK_MIN_SCORE}
+    return report
 
 
 def main() -> int:
@@ -179,7 +242,8 @@ def main() -> int:
     parser.add_argument("--split", choices=("development", "holdout"), default="development")
     parser.add_argument("--official", action="store_true", help="鎖定測試的正式評分（只給組長用）")
     parser.add_argument("--sheet", type=Path, help="改用 development 題目表（CSV）")
-    parser.add_argument("--method", choices=("baseline",), default="baseline")
+    parser.add_argument("--method", choices=("baseline", "rag"), default="baseline",
+                        help="baseline＝規則版；rag＝AI 版（要裝 requirements-m4-models.txt、下載模型，Gemma 4 沒開時會列原文）")
     args = parser.parse_args()
     try:
         if args.split == "holdout" and not args.official:
@@ -204,8 +268,15 @@ def main() -> int:
     print(f"{args.method}｜{args.split}｜{summary['questions']} 題（未核對的草稿 {report['unreviewed_drafts']} 題）｜索引 {report['index_version']}")
     print(f"  Recall@5：{summary['recall_at_5']}（95% 信賴區間 {summary['recall_at_5_ci95']}）")
     print(f"  至少命中一個：{summary['any_hit_rate']}　全部命中：{summary['all_hit_rate']}")
-    print(f"  應拒答的有拒答（refusal recall）：{summary['refusal_recall']}　可回答卻拒答：{summary['false_refusal_rate']}")
-    print(f"  延遲 p50／p95：{summary['latency_ms_p50']}／{summary['latency_ms_p95']} ms")
+    print(f"  應拒答的有拒答（refusal recall）：{summary['refusal_recall']}　拒答裡該拒答的（precision）："
+          f"{summary['refusal_precision']}　可回答卻拒答：{summary['false_refusal_rate']}")
+    print(f"  延遲 p50／p95：{summary['latency_ms_p50']}／{summary['latency_ms_p95']} ms（整條流程）")
+    if args.method == "rag":
+        print("  各步驟 p95（ms）：" + "　".join(f"{step[:-3]} {numbers['p95']}"
+                                            for step, numbers in summary["step_latency_ms"].items()))
+        print(f"  answer_status：{summary['answer_status']}　語言模型叫了 {summary['llm_called']} 題")
+        print(f"  fallback：{summary['fallback']} 題 {summary['fallback_reasons']}　引用檢查沒通過："
+              f"{summary['validation_failed']} 題（擋下不存在的引用編號 {summary['invalid_citation_blocked']} 題）")
     for question_type, numbers in summary["by_type"].items():
         print(f"  {question_type}：{numbers}")
     if report["unreviewed_drafts"]:

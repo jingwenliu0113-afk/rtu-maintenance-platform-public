@@ -117,12 +117,12 @@
           <fieldset class="col-md-4">
             <legend class="form-label small mb-1">方法</legend>
             <div class="form-check form-check-inline">
-              <input class="form-check-input" type="radio" name="method" id="method-baseline" value="baseline" checked>
-              <label class="form-check-label small" for="method-baseline">規則版（不用 AI）</label>
+              <input class="form-check-input" type="radio" name="method" id="method-rag" value="rag" checked>
+              <label class="form-check-label small" for="method-rag">AI 版（混合檢索＋重新排序＋Gemma 4）</label>
             </div>
             <div class="form-check form-check-inline">
-              <input class="form-check-input" type="radio" name="method" id="method-rag" value="rag" disabled>
-              <label class="form-check-label small text-body-secondary" for="method-rag">AI 版（第 6 步完成後開放）</label>
+              <input class="form-check-input" type="radio" name="method" id="method-baseline" value="baseline">
+              <label class="form-check-label small" for="method-baseline">規則版（不用 AI，對照組）</label>
             </div>
           </fieldset>
           <div class="col-md-3 text-md-end">
@@ -151,14 +151,24 @@
   const form = document.getElementById('query-form');
   const statusBox = document.getElementById('query-status');
   const resultBox = document.getElementById('result');
-  const TIMEOUT_MS = 30000;
+  const TIMEOUT_MS = 60000;  // AI 版：檢索＋重新排序＋Gemma 4（正式 Mac 的門檻是 p95 20 秒）
   const STATUS = {
     grounded: ['有依據', 'text-bg-success'],
     insufficient_evidence: ['證據不足', 'text-bg-warning'],
     conflicting_sources: ['文件互相衝突', 'text-bg-warning'],
     blocked_input: ['擋下的輸入', 'text-bg-danger'],
   };
-  const METHOD = { keyword_baseline: '規則版（不用 AI）' };
+  const METHOD = { keyword_baseline: '規則版（不用 AI）', rag: 'AI 版（混合檢索＋重新排序＋Gemma 4）' };
+  const REFUSAL = {
+    insufficient_evidence: '沒有足夠的手冊證據，系統不會自己編答案。',
+    conflicting_sources: '手冊的內容互相衝突，系統不替你決定，請交由資深人員判斷。',
+    blocked_input: '這個要求被擋下：系統不協助資料外洩、越權或繞過安全保護的操作。',
+  };
+  const FALLBACK = {
+    retrieval_models_unavailable: 'AI 檢索模型（embedding／reranker）不能用，這次改用規則版。',
+    llm_unavailable: '語言模型（Gemma 4）沒有回應，這次沒有整理答案，只列出最相關的原文段落。',
+    llm_output_invalid: '語言模型的輸出不合格（重寫一次也不行），這次只列出最相關的原文段落。',
+  };
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -220,13 +230,20 @@
     if (envelope.needs_human_review) head.append(el('span', 'badge text-bg-info', '需要人工複核'));
     resultBox.append(head);
     resultBox.append(el('p', 'small text-body-secondary mb-2', `問題：${data.query}`));
+    if (data.fallback_used) {  // 降級一定要醒目（docs/04 第 9 節）
+      const fallback = el('div', 'alert alert-danger mb-2');
+      fallback.setAttribute('role', 'alert');
+      fallback.append(el('strong', 'd-block mb-1', '已降級（fallback）'));
+      fallback.append(el('span', '', FALLBACK[data.fallback_reason] || data.fallback_reason));
+      resultBox.append(fallback);
+    }
 
     if (data.answer_status === 'grounded') {
       resultBox.append(el('p', 'mb-2', data.answer));
     } else {
       const refusal = el('div', 'alert alert-warning mb-2');
       refusal.setAttribute('role', 'alert');
-      refusal.append(el('strong', 'd-block mb-1', '查不到可以依據的手冊內容，系統不會自己編答案。'));
+      refusal.append(el('strong', 'd-block mb-1', REFUSAL[data.answer_status] || '系統沒有產生答案。'));
       refusal.append(el('span', '', data.refusal_reason));
       resultBox.append(refusal);
     }
@@ -239,6 +256,13 @@
     const meta = [`方法：${METHOD[data.method] || data.method}`, `版本：${envelope.model_version}`,
       `索引：${data.retrieval.index_version}`, `耗時：${envelope.processing_ms} ms`,
       `回答編號：${data.knowledge_answer_id}`];
+    if (data.models && data.models.embedding) meta.push(`embedding：${data.models.embedding}`, `reranker：${data.models.reranker}`);
+    if (data.retrieval.rerank_top_score !== undefined && data.retrieval.rerank_top_score !== null) {
+      meta.push(`重新排序最高分：${data.retrieval.rerank_top_score}（低於 ${data.retrieval.rerank_min_score} 就拒答）`);
+    }
+    if (data.retrieval.case_hint_terms && data.retrieval.case_hint_terms.length) {
+      meta.push(`參考故障判斷加的搜尋詞：${data.retrieval.case_hint_terms.join('、')}`);
+    }
     resultBox.append(el('p', 'small text-body-secondary mb-3', meta.join('　·　')));
 
     if (envelope.evidence && envelope.evidence.length) {
@@ -310,7 +334,7 @@
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const submit = document.getElementById('query-submit');
-      const body = { query: form.elements.query.value };
+      const body = { query: form.elements.query.value, method: form.elements.method.value };
       if (form.elements.fault_analysis_id.value) body.fault_analysis_id = form.elements.fault_analysis_id.value;
       submit.disabled = true;
       const url = `/api/v1/cases/${encodeURIComponent(config.case_id)}/knowledge-queries`;
