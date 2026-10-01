@@ -8,21 +8,34 @@ M2 的 router 由組長接進 app/main.py（docs/06 第 2.1 節），還沒接�
     pytest app/modules/evidence_ocr/tests -q
 """
 
+import asyncio
+import hashlib
+import io
+import json
 from pathlib import Path
 
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, UploadFile
 from fastapi.testclient import TestClient
 
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
-from app.common.errors import register_error_handlers
+from app.common.errors import ApiError, register_error_handlers
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
-from app.modules.evidence_ocr.router import MOCK_EVIDENCE_ID, router
+from app.modules.evidence_ocr.router import (
+    MAX_IMAGE_BYTES,
+    MOCK_EVIDENCE_ID,
+    MOCK_FILENAME,
+    MOCK_SHA256,
+    MOCK_SIZE_BYTES,
+    READ_CHUNK_BYTES,
+    _image_size,
+    router,
+)
 
 ROOT = Path(__file__).resolve().parents[4]
-GOLDEN_IMAGE = (
-    ROOT / "fixtures" / "golden_case_001" / "inputs" / "m2_panel_alarm_E07.png"
-)
+GOLDEN_DIR = ROOT / "fixtures" / "golden_case_001"
+GOLDEN_IMAGE = GOLDEN_DIR / "inputs" / "m2_panel_alarm_E23.png"
 
 CASE_ID = "11111111-1111-4111-8111-111111111111"
 OCR_FIELDS = {
@@ -38,6 +51,9 @@ OCR_FIELDS = {
     "field_confidence",
     "review_status",
 }
+# 會改資料的動作只限報修者與主管（docs/06 第 3 節第 76 行）
+ALLOWED_ACCOUNTS = ("reporter_a", "supervisor_a")
+OTHER_ACCOUNTS = ("technician_a", "auditor", "admin")
 
 
 def make_app() -> FastAPI:
@@ -73,15 +89,41 @@ def assert_error(response, status_code, code):
     return envelope
 
 
+def upload(browser, name="panel.png", content=b"x", content_type="image/png", case_id=CASE_ID):
+    return browser.post(
+        f"/api/v1/cases/{case_id}/evidence/images",
+        files={"file": (name, content, content_type)},
+    )
+
+
+def run_ocr(browser, evidence_id=MOCK_EVIDENCE_ID):
+    return browser.post(f"/api/v1/evidence/{evidence_id}/ocr")
+
+
+# ---------- 假資料跟 Golden Case 一致 ----------
+
+
+def test_mock_data_matches_golden_case_image():
+    """假資料的檔名、雜湊、大小照 Golden Case 的照片；警報碼、讀數照 golden_case.json 步驟 3。"""
+    case = json.loads((GOLDEN_DIR / "golden_case.json").read_text(encoding="utf-8"))
+    asset = next(a for a in case["assets"] if a["asset_id"] == "m2_panel_alarm")
+    assert asset["path"] == f"inputs/{MOCK_FILENAME}"
+    assert MOCK_SHA256 == asset["sha256"] == hashlib.sha256(GOLDEN_IMAGE.read_bytes()).hexdigest()
+    assert MOCK_SIZE_BYTES == GOLDEN_IMAGE.stat().st_size
+
+    expected = next(step for step in case["steps"] if step["module"] == "M2")["expected"]
+    data = run_ocr(login("reporter_a")).json()["data"]
+    assert data["alarm_code"] == expected["alarm_code"] == "E23"
+    assert {r["name"]: r["value"] for r in data["readings"]} == expected["readings"]
+
+
 # ---------- 上傳 ----------
 
 
-def test_upload_image_returns_201_with_file_info():
+@pytest.mark.parametrize("account_id", ALLOWED_ACCOUNTS)
+def test_upload_image_returns_201_with_file_info(account_id):
     content = GOLDEN_IMAGE.read_bytes()
-    response = client.post(
-        f"/api/v1/cases/{CASE_ID}/evidence/images",
-        files={"file": (GOLDEN_IMAGE.name, content, "image/png")},
-    )
+    response = upload(login(account_id), GOLDEN_IMAGE.name, content)
     assert response.status_code == 201, response.text
 
     envelope = SuccessEnvelope.model_validate(response.json())
@@ -93,43 +135,69 @@ def test_upload_image_returns_201_with_file_info():
         "image/png",
         len(content),
     )
+    assert data["uploaded_by"] == account_id
     assert data["review_status"] == "unreviewed"
     assert response.json()["evidence"][0] == {
         "type": "image",
         "id": MOCK_EVIDENCE_ID,
-        "sha256": data["sha256"],
+        "sha256": MOCK_SHA256,
         "locator": None,
         "score": None,
     }
 
 
+def test_upload_without_login_returns_401():
+    assert_error(upload(login()), 401, "UNAUTHORIZED")
+
+
+@pytest.mark.parametrize("account_id", OTHER_ACCOUNTS)
+def test_other_roles_cannot_upload(account_id):
+    assert_error(upload(login(account_id)), 403, "FORBIDDEN")
+
+
 def test_upload_rejects_non_image():
-    response = client.post(
-        f"/api/v1/cases/{CASE_ID}/evidence/images",
-        files={"file": ("notes.txt", b"hello", "text/plain")},
-    )
+    response = upload(login("reporter_a"), "notes.txt", b"hello", "text/plain")
     envelope = assert_error(response, 400, "UNSUPPORTED_IMAGE_TYPE")
     assert envelope.module == "evidence_ocr"
 
 
+def test_upload_exactly_10_mb_is_accepted():
+    response = upload(login("reporter_a"), content=b"\0" * MAX_IMAGE_BYTES)
+    assert response.status_code == 201, response.text
+    assert response.json()["data"]["size_bytes"] == MAX_IMAGE_BYTES
+
+
+def test_upload_over_10_mb_returns_400():
+    response = upload(login("reporter_a"), content=b"\0" * (MAX_IMAGE_BYTES + 1))
+    envelope = assert_error(response, 400, "IMAGE_TOO_LARGE")
+    assert envelope.error.details == {"max_bytes": MAX_IMAGE_BYTES}
+
+
+def test_size_check_stops_reading_once_over_10_mb():
+    """讀到超過 10 MB 就停：20 MB 的檔案，最多只讀到 10 MB 再多一段。"""
+    file = UploadFile(file=io.BytesIO(b"\0" * (2 * MAX_IMAGE_BYTES)), filename="big.png")
+    with pytest.raises(ApiError) as error:
+        asyncio.run(_image_size(file))
+    assert error.value.code == "IMAGE_TOO_LARGE"
+    assert file.file.tell() <= MAX_IMAGE_BYTES + READ_CHUNK_BYTES
+
+
 def test_upload_without_file_returns_400():
-    response = client.post(f"/api/v1/cases/{CASE_ID}/evidence/images")
+    response = login("reporter_a").post(f"/api/v1/cases/{CASE_ID}/evidence/images")
     assert_error(response, 400, "INVALID_REQUEST")
 
 
 def test_upload_with_invalid_case_id_returns_case_not_found():
-    response = client.post(
-        "/api/v1/cases/not-a-uuid/evidence/images",
-        files={"file": ("a.png", b"x", "image/png")},
-    )
+    response = upload(login("reporter_a"), case_id="not-a-uuid")
     assert assert_error(response, 404, "CASE_NOT_FOUND").case_id == "not-a-uuid"
 
 
-# ---------- OCR、查詢、列表 ----------
+# ---------- 辨識 ----------
 
 
-def test_ocr_returns_200_with_contract_fields():
-    response = client.post(f"/api/v1/evidence/{MOCK_EVIDENCE_ID}/ocr")
+@pytest.mark.parametrize("account_id", ALLOWED_ACCOUNTS)
+def test_ocr_returns_200_with_contract_fields(account_id):
+    response = run_ocr(login(account_id))
     assert response.status_code == 200, response.text
 
     envelope = SuccessEnvelope.model_validate(response.json())
@@ -138,9 +206,21 @@ def test_ocr_returns_200_with_contract_fields():
     data = envelope.data
     assert OCR_FIELDS <= data.keys()
     assert data["quality_status"] in {"readable", "needs_recapture", "unrelated"}
-    assert data["alarm_code"] == "E07"
+    assert data["alarm_code"] == "E23"
     for reading in data["readings"]:
         assert {"name", "value", "unit", "confidence", "bbox"} <= reading.keys()
+
+
+def test_ocr_without_login_returns_401():
+    assert_error(run_ocr(login()), 401, "UNAUTHORIZED")
+
+
+@pytest.mark.parametrize("account_id", OTHER_ACCOUNTS)
+def test_other_roles_cannot_run_ocr(account_id):
+    assert_error(run_ocr(login(account_id)), 403, "FORBIDDEN")
+
+
+# ---------- 查詢、列表 ----------
 
 
 def test_get_evidence_has_metadata_and_ocr_result():
@@ -151,6 +231,7 @@ def test_get_evidence_has_metadata_and_ocr_result():
         OCR_FIELDS | {"case_id", "filename", "content_type", "size_bytes"}
         <= data.keys()
     )
+    assert (data["filename"], data["size_bytes"]) == (MOCK_FILENAME, MOCK_SIZE_BYTES)
 
 
 def test_list_case_evidence():
@@ -165,7 +246,7 @@ def test_list_case_evidence():
 
 def test_unknown_evidence_id_returns_not_found():
     for response in (
-        client.post("/api/v1/evidence/unknown/ocr"),
+        run_ocr(login("reporter_a"), "unknown"),
         client.get("/api/v1/evidence/unknown"),
     ):
         assert_error(response, 404, "EVIDENCE_NOT_FOUND")
@@ -192,13 +273,13 @@ def review(browser, reviewer_id, decision="confirm", corrections=None):
 
 def test_supervisor_can_correct_and_model_result_is_kept():
     response = review(
-        login("supervisor_a"), "supervisor_a", "correct", {"alarm_code": "E08"}
+        login("supervisor_a"), "supervisor_a", "correct", {"alarm_code": "E24"}
     )
     assert response.status_code == 200, response.text
     data = SuccessEnvelope.model_validate(response.json()).data
     assert data["review_status"] == "corrected"
-    assert data["model_result"]["alarm_code"] == "E07"
-    assert data["reviewed_result"]["alarm_code"] == "E08"
+    assert data["model_result"]["alarm_code"] == "E23"
+    assert data["reviewed_result"]["alarm_code"] == "E24"
     assert data["reviewer_id"] == "supervisor_a"
 
 
@@ -216,9 +297,9 @@ def test_review_without_login_returns_401():
     assert_error(review(login(), "supervisor_a"), 401, "UNAUTHORIZED")
 
 
-def test_other_roles_cannot_review():
-    for account_id in ("technician_a", "auditor", "admin"):
-        assert_error(review(login(account_id), account_id), 403, "FORBIDDEN")
+@pytest.mark.parametrize("account_id", OTHER_ACCOUNTS)
+def test_other_roles_cannot_review(account_id):
+    assert_error(review(login(account_id), account_id), 403, "FORBIDDEN")
 
 
 def test_cannot_review_as_someone_else():
