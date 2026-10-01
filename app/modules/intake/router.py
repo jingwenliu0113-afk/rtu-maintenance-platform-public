@@ -7,10 +7,16 @@ M1 報修受理與資料補全 — API 路由
 - 資料先存在記憶體（store.py），伺服器重開就會消失；第 8 步改存共用資料庫、改用 case_state 改狀態
 - 地點、設備先用程式裡的名冊（roster.py），第 8 步改讀共用的 sites、assets
 
-LINE 兩個端點還是假資料：簽章只檢查有沒有帶，去重、真的建立案件、回覆 LINE 是第 5 步。
-真實 webhook 和本機模擬器一開始就走同一個 _handle_line_events（docs/06 第 7 節），之後兩邊一起換。
+LINE（第 5 步）：真實 webhook 和本機模擬器都呼叫 line.py 的同一套處理（docs/06 第 7 節）。
+- 真實 webhook 用 .env 的 LINE_CHANNEL_SECRET 驗簽章；沒設定就回 503，展示改用模擬器
+- 用 LINE 事件 ID 去重；「開始報修」建立案件，回案件代碼和內部連結；回覆只用白名單模板
+- 把回覆真的送回 LINE（reply API）在第 5 步後半做，要 channel access token
 """
 
+import base64
+import hashlib
+import hmac
+import os
 import time
 from datetime import datetime
 from typing import Any, Literal
@@ -22,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.intake import roster
+from app.modules.intake import line, roster
 from app.modules.intake.draft import RULE_VERSION, SCHEMA_VERSION
 from app.modules.intake.store import CaseRecord, store
 
@@ -30,13 +36,8 @@ router = APIRouter(prefix="/api/v1", tags=["M1 報修受理"])
 
 MODULE = "intake"
 MEMORY_WARNING = "資料目前只存在記憶體，伺服器重開就會消失（第 8 步改存共用資料庫）"
-MOCK_WARNING = "LINE 目前為假資料（mock），尚未驗證簽章、去重或真的建立案件"
-MOCK_MODEL_VERSION = "mock-v0"
-
-# LINE 假資料用的案件代碼；第 5 步改成真的建立案件
-MOCK_CASE_CODE = "K7Q2M9"
-# 內部報修頁（tasks/M1 第 4 步，已跟 M5 說好）：LINE 回覆和 M5 的狀態通知都連到這裡
-INTAKE_PAGE = "/demo/intake"
+LINE_VERSION = "line-rules-v1"
+LINE_NOT_SENT_WARNING = "回覆還沒有送回 LINE（reply API 在第 5 步後半做）"
 
 # docs/01 第 4.2 節
 ImpactLevel = Literal["none", "low", "medium", "high", "unknown"]
@@ -46,10 +47,6 @@ CREATE_ROLES = {"reporter"}
 EDIT_ROLES = {"reporter", "supervisor"}
 VIEW_ROLES = {"reporter", "supervisor", "auditor"}
 ROLE_NAMES = {"reporter": "報修者", "supervisor": "主管", "auditor": "稽核"}
-
-# LINE 只認得這兩個命令（docs/01 第 3 節第 7 點）；其他內容一律回說明，不收故障描述
-LINE_START = "開始報修"
-LINE_STATUS = "查詢"
 
 
 class IntakeMessageRequest(BaseModel):
@@ -163,11 +160,6 @@ def _ensure_editable(record: CaseRecord) -> None:
                        module=MODULE, details={"case_state": record.case_state})
 
 
-def _internal_link(case_code: str) -> str:
-    """LINE 上給的內部連結。第 8 步再在前面接上公司內部／VPN 的網址。"""
-    return f"{INTAKE_PAGE}?case_code={case_code}"
-
-
 def _warnings(record: CaseRecord) -> list[str]:
     draft = record.draft
     warnings = [MEMORY_WARNING]
@@ -208,43 +200,31 @@ def _validate_manual(changes: dict[str, Any], record: CaseRecord) -> None:
                        details={"field": "asset_id"})
 
 
-def _line_reply(event: LineEvent) -> list[dict[str, str]]:
-    """
-    依 LINE 訊息決定回覆。回覆只能用白名單模板（docs/01 第 5.5 節）：
-    開始報修、案件代碼、概略狀態、內部連結、一般說明。不回設備細節或故障描述。
-    """
-    text = (event.message.text or "").strip() if event.message and event.message.type == "text" else ""
-    if text == LINE_START:
-        reply = (f"已建立報修，案件代碼 {MOCK_CASE_CODE}。\n"
-                 f"請在公司內部網路打開下面的連結，填寫是哪一台設備、發生什麼狀況：\n"
-                 f"{_internal_link(MOCK_CASE_CODE)}")
-    elif text.startswith(LINE_STATUS):
-        reply = f"案件 {MOCK_CASE_CODE} 目前狀態：報修資料整理中。\n詳細內容請看：{_internal_link(MOCK_CASE_CODE)}"
-    else:
-        reply = (f"這個帳號只能「{LINE_START}」或「{LINE_STATUS} 案件代碼」。\n"
-                 "設備和故障的細節請到公司內部報修頁填寫，不要在 LINE 上傳送。")
-    return [{"type": "text", "text": reply}]
-
-
 def _handle_line_events(body: LineWebhookBody, channel: Literal["line", "line_simulator"]) -> SuccessEnvelope:
     """
-    真實 LINE 和本機模擬器共用的處理。
-
-    回應裡不放 LINE 使用者識別值（docs/01 第 5.5 節）。假資料版還不去重，duplicate 一律是 false。
+    真實 LINE 和本機模擬器共用：每個事件交給 line.handle（去重、建立案件、白名單回覆）。
+    回應裡不放 LINE 使用者識別值和任何報修內容（docs/01 第 5.5 節）。
     """
-    results = [
-        {"event_id": event.webhookEventId, "duplicate": False, "replies": _line_reply(event)}
-        for event in body.events
-    ]
+    results = [line.handle(line.normalize_event(event)) for event in body.events]
     return SuccessEnvelope(
         module=MODULE,
         status="success",
         data={"channel": channel, "received_events": len(body.events), "results": results},
         confidence=None,
         needs_human_review=False,
-        warnings=[MOCK_WARNING],
-        model_version=MOCK_MODEL_VERSION,
+        warnings=[MEMORY_WARNING] + ([LINE_NOT_SENT_WARNING] if channel == "line" else []),
+        model_version=LINE_VERSION,
     )
+
+
+def _verify_line_signature(body: bytes, signature: str | None) -> None:
+    """LINE 的簽章：用 channel secret 對原始內容算 HMAC-SHA256，再 base64（LINE Messaging API 文件）。"""
+    secret = os.environ.get("LINE_CHANNEL_SECRET")
+    if not secret:
+        raise ApiError(503, "LINE_NOT_CONFIGURED", "真實 LINE 還沒設定，請改用本機 LINE 模擬器", module=MODULE)
+    expected = base64.b64encode(hmac.new(secret.encode("utf-8"), body, hashlib.sha256).digest()).decode("ascii")
+    if not signature or not hmac.compare_digest(expected, signature):
+        raise ApiError(401, "LINE_SIGNATURE_INVALID", "LINE 簽章驗證失敗", module=MODULE)
 
 
 # 「建立」型的 POST 成功時回 201 Created（docs/01 第 5.1 節）
@@ -270,7 +250,7 @@ def create_case(actor: Actor = Depends(current_actor),
             "intake_status": record.draft.status(),
             "schema_version": SCHEMA_VERSION,
             "reporter_id": record.reporter_id,
-            "intake_page": _internal_link(record.case_code),
+            "intake_page": line.link_for(record.case_code),
         },
         confidence=None,
         needs_human_review=True,
@@ -363,14 +343,14 @@ def submit_intake(case_id: str, body: IntakeSubmitRequest, actor: Actor = Depend
 async def line_webhook(request: Request,
                        x_line_signature: str | None = Header(default=None, alias="X-Line-Signature")) -> SuccessEnvelope:
     """
-    真實 LINE Official Account 的 webhook。LINE 平台送來的請求沒有 Demo 登入，靠簽章確認來源。
-    假資料版只檢查有沒有帶簽章；用 channel secret 驗內容、用事件 ID 去重、真的回覆 LINE 是第 5 步。
-    內容要讀原始的 bytes（之後驗簽章要用），所以不讓 FastAPI 先解析。
+    真實 LINE Official Account 的 webhook。LINE 平台送來的請求沒有 Demo 登入，靠簽章確認來源：
+    .env 沒設定 LINE_CHANNEL_SECRET 回 503（改用模擬器）；簽章不對回 401，內容完全不處理。
+    驗簽章要用原始的 bytes，所以不讓 FastAPI 先解析。
     """
-    if not x_line_signature:
-        raise ApiError(401, "LINE_SIGNATURE_INVALID", "LINE 簽章驗證失敗", module=MODULE)
+    raw = await request.body()
+    _verify_line_signature(raw, x_line_signature)
     try:
-        body = LineWebhookBody.model_validate_json(await request.body())
+        body = LineWebhookBody.model_validate_json(raw)
     except ValidationError:
         raise ApiError(400, "LINE_EVENT_INVALID", "LINE 事件格式不正確", module=MODULE)
     return _handle_line_events(body, "line")
@@ -379,7 +359,7 @@ async def line_webhook(request: Request,
 @router.post("/integrations/line-simulator/events", response_model=SuccessEnvelope)
 def line_simulator_events(body: LineWebhookBody) -> SuccessEnvelope:
     """
-    本機 LINE 模擬器：送跟真實 LINE 一樣格式的事件，走同一個 _handle_line_events。
-    LINE 或外網不能用時，展示改用這裡（docs/01 第 10 節）。
+    本機 LINE 模擬器：送跟真實 LINE 一樣格式的事件（含 webhookEventId），走同一個 _handle_line_events。
+    LINE 或外網不能用時，展示改用這裡（docs/01 第 10 節）。不用簽章：只在本機展示用。
     """
     return _handle_line_events(body, "line_simulator")

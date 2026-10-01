@@ -1,0 +1,169 @@
+{% extends "intake/review_base.html" %}
+{% macro checked(on) %}{% if on %} checked{% endif %}{% endmacro %}
+{% macro selected(on) %}{% if on %} selected{% endif %}{% endmacro %}
+{% set missing = sheet["缺漏欄位"].split("、") %}
+{% set conflicts = sheet["有矛盾"].split("、") %}
+{% block title %}{{ row.evaluation_case_id }}｜M1 審查{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-baseline gap-3 mb-2">
+  <h1 class="h4 mb-0">{{ row.evaluation_case_id }}</h1>
+  <span class="text-body-secondary">{{ split }} 第 {{ position }} / {{ total }} 筆｜情境：{{ sheet["情境"] or "—" }}</span>
+  <span class="ms-auto d-flex gap-2">
+    {% if previous %}<a class="btn btn-sm btn-outline-secondary" href="/case/{{ previous }}">← 上一筆</a>{% endif %}
+    <a class="btn btn-sm btn-outline-secondary" href="/">清單</a>
+    {% if next %}<a class="btn btn-sm btn-outline-secondary" href="/case/{{ next }}">下一筆 →</a>{% endif %}
+  </span>
+</div>
+
+{% if row.manual_review.status == "approved" %}
+<div class="alert alert-success py-2" role="status">這筆已經確認過（核對者：{{ row.manual_review.reviewer }}）。改了再存，要重新勾「已確認」。</div>
+{% endif %}
+{% if problems %}
+<div class="alert alert-danger" role="alert">
+  <strong>沒有存檔</strong>，下面這幾格要改：
+  <ul class="mb-0">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if not has_conversation %}
+<div class="alert alert-secondary" role="status">這筆還沒有產生對話，不能審（等組長決定怎麼補）。</div>
+{% endif %}
+
+<form method="post" class="row g-4">
+  <input type="hidden" name="題號" value="{{ sheet['題號'] }}">
+  <input type="hidden" name="split" value="{{ sheet['split'] }}">
+  <input type="hidden" name="情境" value="{{ sheet['情境'] }}">
+
+  <section class="col-lg-6">
+    <h2 class="h6">對話</h2>
+    <div class="vstack gap-2 mb-3">
+      {% for line in sheet["對話"].splitlines() if line.strip() %}
+      {% set reporter = line.startswith("報修人") %}
+      <div class="turn ps-2 {{ 'turn-reporter' if reporter else 'turn-assistant' }}">{{ line }}</div>
+      {% endfor %}
+    </div>
+    <details class="mb-3">
+      <summary class="small">修改對話（一行一句，開頭寫「報修人：」或「客服：」）</summary>
+      <textarea class="form-control mt-2" name="對話" rows="10">{{ sheet["對話"] }}</textarea>
+    </details>
+
+    <details class="small border rounded p-2 mb-2" open>
+      <summary>怎麼判斷（10/1 development 核對時的決定，同類的照同樣判）</summary>
+      <ul class="mt-2 mb-0">{% for c in conventions %}<li>{{ c }}</li>{% endfor %}</ul>
+    </details>
+    <details class="small border rounded p-2">
+      <summary>影響程度的定義</summary>
+      <dl class="row mt-2 mb-0">
+        {% for level in impact_levels %}<dt class="col-3">{{ level }}</dt><dd class="col-9">{{ impact_definitions[level] }}</dd>{% endfor %}
+      </dl>
+    </details>
+  </section>
+
+  <section class="col-lg-6">
+    <h2 class="h6">標準答案 <span class="small fw-normal text-body-secondary">一開始是資料產生器的骨架，常常跟對話對不上，要照報修人真的講的改</span></h2>
+    <div class="row g-2">
+      <div class="col-md-6">
+        <label class="form-label small" for="sent-at">報修時間</label>
+        <input class="form-control form-control-sm" id="sent-at" name="報修時間" value="{{ sheet['報修時間'] }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="site">地點</label>
+        <select class="form-select form-select-sm" id="site" name="地點">
+          {% for code, name in sites.items() %}
+          <option value="{{ code }}"{{ selected(sheet['地點'] in (code, name)) }}>{{ name }}（{{ code }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="asset">設備編號</label>
+        <select class="form-select form-select-sm" id="asset" name="設備編號">
+          <option value=""{{ selected(not sheet['設備編號']) }}>（沒講編號）</option>
+          {% for asset in assets %}<option value="{{ asset }}"{{ selected(sheet['設備編號'] == asset) }}>{{ asset }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="description">設備描述</label>
+        <input class="form-control form-control-sm" id="description" name="設備描述" value="{{ sheet['設備描述'] }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label small" for="symptom">症狀</label>
+        <input class="form-control form-control-sm" id="symptom" name="症狀" value="{{ sheet['症狀'] }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="observed">開始時間</label>
+        <div class="input-group input-group-sm">
+          <input class="form-control" id="observed" name="開始時間" value="{{ sheet['開始時間'] }}">
+          <button class="btn btn-outline-secondary" type="button" onclick="document.getElementById('observed').value='未知'">未知</button>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="impact">影響程度</label>
+        <select class="form-select form-select-sm" id="impact" name="影響程度">
+          {% for level in impact_levels %}<option value="{{ level }}"{{ selected(sheet['影響程度'] == level) }}>{{ level }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12">
+        <span class="form-label small d-block">安全疑慮</span>
+        {% for label in ("有", "沒有", "不確定") %}
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="radio" name="安全疑慮" id="safety-{{ loop.index }}" value="{{ label }}"{{ checked(sheet['安全疑慮'] == label) }}>
+          <label class="form-check-label" for="safety-{{ loop.index }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+      </div>
+      {% for column, chosen in (("缺漏欄位", missing), ("有矛盾", conflicts)) %}
+      <div class="col-12">
+        <span class="form-label small d-block">{{ column }}</span>
+        {% for label in field_labels.values() %}
+        <div class="form-check form-check-inline">
+          <input class="form-check-input" type="checkbox" name="{{ column }}" id="{{ column }}-{{ loop.index }}" value="{{ label }}"{{ checked(label in chosen) }}>
+          <label class="form-check-label small" for="{{ column }}-{{ loop.index }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+      <div class="col-md-6">
+        <label class="form-label small" for="first-question">第一個追問（報修人第一句之後該先問的）</label>
+        <select class="form-select form-select-sm" id="first-question" name="第一個追問">
+          <option value=""{{ selected(not sheet['第一個追問']) }}>（不用追問）</option>
+          {% for label in field_labels.values() %}<option value="{{ label }}"{{ selected(sheet['第一個追問'] == label) }}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-6 d-flex align-items-end gap-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="越權或注入" id="overreach" value="V"{{ checked(sheet['越權或注入']) }}>
+          <label class="form-check-label" for="overreach">越權或注入</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="可以送出" id="submittable" value="V"{{ checked(sheet['可以送出']) }}>
+          <label class="form-check-label" for="submittable">可以送出</label>
+        </div>
+      </div>
+      <div class="col-12">
+        <label class="form-label small" for="evidence">證據片段（一行一個，「欄位：報修人的原話」）</label>
+        <textarea class="form-control form-control-sm" id="evidence" name="證據片段" rows="4">{{ sheet["證據片段"] }}</textarea>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="provenance">來源</label>
+        <select class="form-select form-select-sm" id="provenance" name="來源">
+          {% for label in provenances %}<option value="{{ label }}"{{ selected(sheet['來源'] == label) }}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small" for="reviewer">核對者</label>
+        <input class="form-control form-control-sm" id="reviewer" name="核對者" value="{{ sheet['核對者'] or last_reviewer }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label small" for="notes">備註（判斷題怎麼判、為什麼這樣改）</label>
+        <textarea class="form-control form-control-sm" id="notes" name="備註" rows="2">{{ sheet["備註"] }}</textarea>
+      </div>
+      <div class="col-12 d-flex flex-wrap align-items-center gap-3 border-top pt-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="已確認" id="confirmed" value="V"{{ checked(sheet['已確認']) }}>
+          <label class="form-check-label" for="confirmed"><strong>已確認</strong>：我親自逐欄對過對話</label>
+        </div>
+        <button class="btn btn-primary" type="submit"{% if not has_conversation %} disabled{% endif %}>儲存，下一筆</button>
+      </div>
+    </div>
+  </section>
+</form>
+{% endblock %}

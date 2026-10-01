@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}M1 LINE 模擬器｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
+  <h1 class="h4 mb-0">M1 本機 LINE 模擬器</h1>
+  <span class="small text-body-secondary">送跟真實 LINE 一樣格式的事件，走跟真實 webhook 同一套處理。LINE 或外網不能用時，展示改用這裡。</span>
+  <a class="small ms-auto" href="/demo/intake">內部報修頁</a>
+</div>
+<div class="alert alert-secondary small" role="note">
+  LINE 上只能「開始報修」「查詢 案件代碼」，回覆只有案件代碼、概略狀態和內部連結。設備、故障描述、照片都不在 LINE 上傳，請到內部報修頁填。
+  這是本機模擬器，<strong>不是真的 LINE</strong>。
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <section class="border rounded p-3" id="phone">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <label class="small" for="sim-user">我是</label>
+        <select class="form-select form-select-sm w-auto" id="sim-user">
+          {% for user_id, name in users.items() %}<option value="{{ user_id }}">{{ name }}</option>{% endfor %}
+        </select>
+        <div class="form-check form-switch ms-auto">
+          <input class="form-check-input" type="checkbox" role="switch" id="sim-offline">
+          <label class="form-check-label small" for="sim-offline">模擬 LINE 斷線</label>
+        </div>
+      </div>
+      <div id="offline-banner" class="alert alert-danger small d-none" role="alert">
+        LINE 目前連不上，訊息沒有送出。展示改用<a href="/demo/intake">公司內部報修頁</a>直接報修，案件流程不受影響。
+      </div>
+      <div class="d-flex flex-column gap-2 border rounded p-2 mb-2 bg-body-tertiary" id="chat" style="min-height: 18rem">
+        <div class="small text-body-secondary text-center">（模擬的 LINE 對話）</div>
+      </div>
+      <form id="sim-form" class="d-flex gap-2 mb-2">
+        <label class="visually-hidden" for="sim-text">訊息</label>
+        <input class="form-control" id="sim-text" maxlength="500" placeholder="輸入訊息" autocomplete="off">
+        <button class="btn btn-success text-nowrap" type="submit">傳送</button>
+      </form>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="quick-start">開始報修</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="quick-status" disabled>查詢剛建立的案件</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="quick-image">傳一張照片</button>
+        <button type="button" class="btn btn-sm btn-outline-warning" id="quick-resend" disabled>重送上一個事件</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" id="quick-bad">送格式錯誤的事件</button>
+      </div>
+    </section>
+  </div>
+  <div class="col-lg-7">
+    <section class="border rounded p-3" id="event-log">
+      <h2 class="h6">事件紀錄</h2>
+      <p class="small text-body-secondary">事件 ID 等同 LINE 的 webhookEventId；同一個 ID 重送，系統回第一次的結果，不會再開一個案件。</p>
+      <div class="table-responsive">
+        <table class="table table-sm small align-middle mb-0">
+          <thead><tr><th>時間</th><th>事件 ID</th><th>內容</th><th>結果</th><th>重複</th></tr></thead>
+          <tbody id="log-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script type="application/json" id="sim-config">{{ page_config|tojson }}</script>
+<script>
+/*
+ * LINE 模擬器的一點點 JavaScript：組出跟真實 LINE 一樣格式的 webhook 事件，送到模擬器 API，把回覆畫出來。
+ * 內容一律用 textContent 放進去，不當成 HTML；內部連結只認 /demo/intake?case_code=代碼 這一種格式。
+ */
+(() => {
+  'use strict';
+  const config = JSON.parse(document.getElementById('sim-config').textContent);
+  const chat = document.getElementById('chat');
+  const logRows = document.getElementById('log-rows');
+  const userSelect = document.getElementById('sim-user');
+  const offline = document.getElementById('sim-offline');
+  const offlineBanner = document.getElementById('offline-banner');
+  const statusButton = document.getElementById('quick-status');
+  const resendButton = document.getElementById('quick-resend');
+  const LINK = /\/demo\/intake\?case_code=([2-9A-HJKMNP-Z]{6})/;
+  let lastBody = null;
+  let lastCode = null;
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '').slice(0, 26).toUpperCase();
+    return `${Date.now()}${Math.random().toString(16).slice(2)}`.slice(0, 26).toUpperCase();
+  }
+
+  function bubble(side, text) {
+    const box = el('div', side === 'me' ? 'align-self-end bg-success-subtle rounded px-3 py-2 pre-wrap'
+      : 'align-self-start bg-body rounded px-3 py-2 border pre-wrap', text);
+    const match = side === 'bot' ? LINK.exec(text) : null;
+    if (match) {
+      lastCode = match[1];
+      statusButton.disabled = false;
+      const link = el('a', 'd-block mt-1', '打開內部報修頁');
+      link.href = `/demo/intake?case_code=${match[1]}`;
+      box.append(link);
+    }
+    chat.append(box);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function logRow(eventId, label, result, duplicate) {
+    const row = el('tr');
+    row.append(el('td', 'text-nowrap', new Date().toLocaleTimeString()), el('td', 'font-monospace', eventId),
+      el('td', '', label), el('td', '', result), el('td', '', duplicate ? '是（沒有再建立案件）' : ''));
+    logRows.prepend(row);
+  }
+
+  function eventBody(message) {
+    const id = newId();
+    return {
+      destination: 'Usimulator',
+      events: [{
+        type: 'message', webhookEventId: id, timestamp: Date.now(), mode: 'active',
+        source: { type: 'user', userId: userSelect.value }, replyToken: `sim-${id}`,
+        message: { id, ...message },
+      }],
+    };
+  }
+
+  async function send(body, label, { showMine = true } = {}) {
+    const eventId = body.events && body.events[0] && body.events[0].webhookEventId || '（沒有）';
+    if (showMine) bubble('me', label);
+    if (offline.checked) {
+      offlineBanner.classList.remove('d-none');
+      logRow(eventId, label, '沒送出（LINE 斷線）', false);
+      return;
+    }
+    try {
+      const response = await fetch('/api/v1/integrations/line-simulator/events', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body), credentials: 'same-origin',
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        const error = json && json.error;
+        logRow(eventId, label, `被擋下：${error ? `${error.message}（${error.code}）` : response.status}`, false);
+        return;
+      }
+      lastBody = body;
+      resendButton.disabled = false;
+      for (const result of json.data.results) {
+        for (const reply of result.replies) bubble('bot', reply.text);
+        logRow(result.event_id, label, result.action, result.duplicate);
+      }
+    } catch {
+      logRow(eventId, label, '連不上伺服器', false);
+    }
+  }
+
+  offline.addEventListener('change', () => offlineBanner.classList.toggle('d-none', !offline.checked));
+  userSelect.addEventListener('change', () => { lastCode = null; statusButton.disabled = true; });
+
+  document.getElementById('sim-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = document.getElementById('sim-text');
+    if (!input.value.trim()) return;
+    send(eventBody({ type: 'text', text: input.value.trim() }), input.value.trim());
+    input.value = '';
+  });
+  document.getElementById('quick-start').addEventListener('click', () => {
+    send(eventBody({ type: 'text', text: config.start }), config.start);
+  });
+  statusButton.addEventListener('click', () => {
+    if (lastCode) send(eventBody({ type: 'text', text: `${config.status} ${lastCode}` }), `${config.status} ${lastCode}`);
+  });
+  document.getElementById('quick-image').addEventListener('click', () => {
+    send(eventBody({ type: 'image', contentProvider: { type: 'line' } }), '（照片）');
+  });
+  resendButton.addEventListener('click', () => {
+    if (lastBody) send(lastBody, '（重送上一個事件）');
+  });
+  document.getElementById('quick-bad').addEventListener('click', () => {
+    send({ destination: 'Usimulator', events: [{ type: 'message' }] }, '（格式錯誤的事件）', { showMine: false });
+  });
+})();
+</script>
+{% endblock %}

@@ -39,8 +39,20 @@ _PART_OF_DAY: list[tuple[re.Pattern, int]] = [
     (re.compile(r"傍晚"), 17),
     (re.compile(r"晚上"), 19),
 ]
-_JUST_NOW = re.compile(r"剛剛|剛才|剛開始")
+_JUST_NOW = re.compile(r"剛剛|剛才|剛開始|剛(?:發現|聽到)")
 _CLOCK = re.compile(rf"(?P<h>{NUM})(?:點|時)(?P<half>半)?")
+# 沒講哪一天、只講幾點（「大概是八點吧」「九點的時候」）：只認「點」不認「時」（「一時之間」），
+# 前面是「有、差、快、早」的「一點」是程度（「有一點悶」），「一點點」也不是
+_BARE_CLOCK = re.compile(rf"(?<![有差快慢多少早晚好])(?P<h>{NUM})點(?!點)(?P<half>半)?")
+_HHMM = re.compile(r"(?<![0-9:])(?P<h>[0-9]{1,2}):(?P<m>[0-5][0-9])(?![0-9])")
+# 講到年份的日期：「2026-9-18」「2026/09/18」「2026年9月18日」
+_YMD_DATE = re.compile(r"(?P<y>20[0-9]{2})[-/年](?P<m>[0-9]{1,2})[-/月](?P<d>[0-9]{1,2})(?:日|號)?")
+# 「早晚過冷、中午又降不下來」：時段講的是每天的狀況，不是開始時間
+_HABITUAL_AFTER = re.compile(r".{0,3}?(?:又|會|都|總是|老是|就會)")
+_HABITUAL_BEFORE = re.compile(r"(?:到了|一到|每到|每天|每次)$")
+# 「現在是下午四點」講的是現在幾點；後面接「看到、發現」才是在說什麼時候發現的
+_NOW_BEFORE = re.compile(r"現在(?:是|就是|大概|大約|差不多)?$")
+_OBSERVED_AFTER = re.compile(r".{0,6}?(?:看到|發現|聽到|注意到|開始)")
 _DAYS_AGO = re.compile(rf"(?P<n>{NUM})天(?:前|了)")
 _WEEKS_AGO = re.compile(rf"(?P<n>{NUM})個?(?:禮拜|星期|週|周)(?:前|了)")
 _LAST_WEEK = re.compile(r"上個?(?:禮拜|星期|週|周)(?P<d>[一二三四五六日天])")
@@ -94,6 +106,39 @@ def _clock_hour(text: str, start: int, end: int) -> tuple[int, int, int] | None:
     return hour, 30 if match.group("half") else 0, match.end()
 
 
+def _habitual(text: str, m: re.Match) -> bool:
+    """「中午又降不下來」「到了中午」「早上跟晚上會過冷」：講的是每天的狀況。後面接「開始」就是開始時間。"""
+    if text.startswith("開始", m.end()):
+        return False
+    return bool(_HABITUAL_AFTER.match(text, m.end()) or _HABITUAL_BEFORE.search(text[max(0, m.start() - 3):m.start()]))
+
+
+def _is_current_time(text: str, start: int, end: int) -> bool:
+    """「現在是下午四點」是現在幾點，不是開始時間；「現在就是……看到的」是在說什麼時候發現的。"""
+    return bool(_NOW_BEFORE.search(text[max(0, start - 6):start])) and not _OBSERVED_AFTER.match(text, end)
+
+
+def _bare_clock(text: str, now: datetime) -> tuple[datetime, Precision, int, int] | None:
+    """
+    沒講哪一天的「幾點」，當作今天。「九點」沒說上午下午：取已經過去、離現在最近的那個
+    （傍晚六點講「九點」是早上九點，講「五點」是下午五點）。「10:00」照寫的算。
+    """
+    for m in _HHMM.finditer(text):
+        hour, minute = int(m.group("h")), int(m.group("m"))
+        if hour <= 23:
+            return datetime.combine(now.date(), time(hour, minute), tzinfo=now.tzinfo), "hour", m.start(), m.end()
+    for m in _BARE_CLOCK.finditer(text):
+        hour = cn_to_int(m.group("h"))
+        if hour is None or hour > 23:
+            continue
+        minute = 30 if m.group("half") else 0
+        candidates = [h for h in ({hour, hour + 12} if hour < 12 else {hour})
+                      if datetime.combine(now.date(), time(h, minute), tzinfo=now.tzinfo) <= now]
+        hour = max(candidates) if candidates else hour
+        return datetime.combine(now.date(), time(hour, minute), tzinfo=now.tzinfo), "hour", m.start(), m.end()
+    return None
+
+
 def parse_observed_at(norm: Normalized, now: datetime) -> ObservedAt | None:
     """
     從一則訊息找出開始時間。now 是訊息的 sent_at（要帶時區）。
@@ -134,18 +179,26 @@ def parse_observed_at(norm: Normalized, now: datetime) -> ObservedAt | None:
             month, day = cn_to_int(m.group("m")), cn_to_int(m.group("d"))
             if month and day and (d := _month_day(month, day, today)) is not None:
                 add(d, None, m.start(), m.end())
+    for m in _YMD_DATE.finditer(text):
+        try:
+            d = date(int(m.group("y")), int(m.group("m")), int(m.group("d")))
+        except ValueError:
+            continue
+        if d <= today:
+            add(d, None, m.start(), m.end())
 
     if not found:
-        # 沒講哪一天：只有時段（「早上開始不冷」）或「剛剛」
-        for pattern, hour in _PART_OF_DAY:
-            if m := pattern.search(text):
-                add(today, hour, m.start(), m.end())
-                break
-        else:
-            if m := _JUST_NOW.search(text):
-                found.append((now.replace(second=0, microsecond=0), "approx", m.start(), m.end()))
+        # 沒講哪一天：時段（「早上開始不冷」）、幾點（「大概是八點吧」），都沒有才看「剛剛」
+        part = next(((m, hour) for pattern, hour in _PART_OF_DAY for m in pattern.finditer(text)
+                     if not _habitual(text, m)), None)
+        if part is not None:
+            add(today, part[1], part[0].start(), part[0].end())
+        elif clock := _bare_clock(text, now):
+            found.append(clock)
+        elif m := _JUST_NOW.search(text):
+            found.append((now.replace(second=0, microsecond=0), "approx", m.start(), m.end()))
 
-    found = [item for item in found if item[0] <= now]
+    found = [item for item in found if item[0] <= now and not _is_current_time(text, item[2], item[3])]
     if not found:
         return None
     value, precision, start, end = min(found, key=lambda item: item[0])

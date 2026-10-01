@@ -1,5 +1,5 @@
 """
-M1 七個端點（docs/01 第 5.1 節）的 API 測試。報修的 5 個走正式規則版，LINE 的 2 個還是假資料。
+M1 報修的 5 個端點（docs/01 第 5.1 節）的 API 測試，走正式規則版。LINE 的 2 個端點在 test_line.py。
 
 M1 的 router 由組長接進 app/main.py（docs/06 第 2.1 節），還沒接上之前，
 這裡自己組一個小 app：掛上共用錯誤格式、Demo 登入和 M1 的 router。
@@ -18,7 +18,7 @@ from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
-from app.modules.intake.router import MOCK_CASE_CODE, router
+from app.modules.intake.router import router
 
 
 def make_app() -> FastAPI:
@@ -69,22 +69,6 @@ def send(browser: TestClient, case_id: str, text: str, message_id: str = "msg-00
     return browser.post(f"/api/v1/cases/{case_id}/intake/messages", json=message(text, message_id))
 
 
-def line_event(text: str, event_id: str = "01JTESTEVENT0000000000001") -> dict:
-    """一個 LINE 文字訊息事件（LINE Messaging API 的 webhook 格式）。"""
-    return {
-        "destination": "Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "events": [{
-            "type": "message",
-            "webhookEventId": event_id,
-            "timestamp": 1758417000000,
-            "mode": "active",
-            "source": {"type": "user", "userId": "U4af4980629aaaaaaaaaaaaaaaaaaaaaaa"},
-            "replyToken": "nHuyWiB7yP5Zw52FIkcQobQuGDXCTA",
-            "message": {"id": "468789577898262530", "type": "text", "text": text},
-        }],
-    }
-
-
 def assert_draft(envelope: SuccessEnvelope, case_id: str) -> dict:
     assert envelope.case_id == case_id
     assert envelope.module == "intake"
@@ -133,7 +117,8 @@ def test_case_code_is_short_opaque_and_unique():
     codes = {browser.post("/api/v1/cases").json()["data"]["case_code"] for _ in range(50)}
     assert len(codes) == 50
     for code in codes:
-        assert len(code) == 6 and code.isalnum() and code.isupper()
+        # 只用大寫英文和數字（全是數字也可以，所以不用 isupper：「234567」.isupper() 是 False）
+        assert len(code) == 6 and set(code) <= set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
         assert not set(code) & set("01OIL"), "不用容易看錯的字"
 
 
@@ -420,67 +405,4 @@ def test_supervisor_cannot_submit_for_reporter():
     assert response.status_code == 403
 
 
-# --------------------------------------------------------------------------
-# LINE：真實 webhook 和本機模擬器（還是假資料，第 5 步做真的）
-# --------------------------------------------------------------------------
-
-def test_simulator_start_returns_case_code_and_internal_link_only():
-    response = login().post("/api/v1/integrations/line-simulator/events", json=line_event("開始報修"))
-    assert response.status_code == 200, response.text
-
-    envelope = SuccessEnvelope.model_validate(response.json())
-    assert envelope.module == "intake"
-    result = envelope.data["results"][0]
-    assert result["event_id"] == "01JTESTEVENT0000000000001"
-    reply = result["replies"][0]["text"]
-    assert MOCK_CASE_CODE in reply
-    assert f"/demo/intake?case_code={MOCK_CASE_CODE}" in reply
-    # LINE 上不能出現設備、地點細節，也不能把 LINE 使用者識別值帶回來（docs/01 第 5.5 節）
-    for forbidden in ("RTU-", "TY-PLANT", "送風不冷", "U4af4980629"):
-        assert forbidden not in response.text
-
-
-def test_simulator_status_query():
-    reply = login().post("/api/v1/integrations/line-simulator/events",
-                         json=line_event(f"查詢 {MOCK_CASE_CODE}")).json()["data"]["results"][0]["replies"][0]["text"]
-    assert MOCK_CASE_CODE in reply and "狀態" in reply
-
-
-def test_simulator_does_not_accept_fault_description():
-    """在 LINE 上描述故障，只回說明，請他到內部頁面填（docs/01 第 3 節第 8 點）。"""
-    text = "三樓 RTU-03 送風不冷"
-    response = login().post("/api/v1/integrations/line-simulator/events", json=line_event(text))
-    reply = response.json()["data"]["results"][0]["replies"][0]["text"]
-    assert "內部報修頁" in reply
-    assert text not in response.text
-
-
-def test_simulator_and_webhook_give_the_same_replies():
-    """兩邊走同一套處理（docs/06 第 7 節），同一個事件回一樣的內容。"""
-    body = line_event("開始報修")
-    simulated = login().post("/api/v1/integrations/line-simulator/events", json=body).json()["data"]
-    real = login().post("/api/v1/integrations/line/webhook", json=body,
-                        headers={"X-Line-Signature": "mock-signature"}).json()["data"]
-    assert simulated["results"] == real["results"]
-    assert (simulated["channel"], real["channel"]) == ("line_simulator", "line")
-
-
-def test_webhook_without_signature_is_rejected():
-    response = login().post("/api/v1/integrations/line/webhook", json=line_event("開始報修"))
-    assert response.status_code == 401
-    assert ErrorEnvelope.model_validate(response.json()).error.code == "LINE_SIGNATURE_INVALID"
-
-
-def test_webhook_with_bad_body_returns_400():
-    response = login().post("/api/v1/integrations/line/webhook", content=b"not json",
-                            headers={"X-Line-Signature": "mock-signature", "Content-Type": "application/json"})
-    assert response.status_code == 400
-    assert ErrorEnvelope.model_validate(response.json()).error.code == "LINE_EVENT_INVALID"
-
-
-def test_webhook_verify_request_with_no_events():
-    """LINE 後台按「Verify」會送一個沒有事件的請求，要回 200。"""
-    response = login().post("/api/v1/integrations/line/webhook", json={"destination": "U1", "events": []},
-                            headers={"X-Line-Signature": "mock-signature"})
-    assert response.status_code == 200
-    assert response.json()["data"]["received_events"] == 0
+# LINE 的測試在 test_line.py
