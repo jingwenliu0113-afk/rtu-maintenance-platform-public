@@ -18,6 +18,7 @@ M1 的 80 組報修對話：轉成 Excel 能開的審查表、逐筆核對完再
   預設 2026-09-21T18:00:00+08:00（資料產生器沒有給報修時間，所以 80 筆先用同一個）。
 - 地點：TY-PLANT-01、TY-OFFICE-01、TC-WH-01，或寫中文名稱（桃園一廠、桃園辦公室、台中倉庫）。
 - 設備編號：RTU-01～RTU-10；對話裡沒講編號就留空白，改填「設備描述」。
+  報修人完全沒講是哪一台，兩個都留空白，「缺漏欄位」列「設備編號」。
 - 開始時間：例如 2026-09-21T08:00:00+08:00；對話裡沒講、或報修人說不知道，填「未知」。
 - 影響程度：none、low、medium、high、unknown（定義見 draft.py 的 IMPACT_DEFINITIONS）。
 - 安全疑慮：有、沒有、不確定。
@@ -286,14 +287,15 @@ def apply_sheet_row(case: dict, sheet: dict) -> tuple[dict, list[str]]:
     if provenance is None:
         problems.append("來源要填「AI 草稿」「大幅改寫」或「自己寫」")
     description = (sheet.get("設備描述") or "").strip() or None
-    if asset_id is None and description is None:
-        problems.append("設備編號和設備描述至少要填一個（docs/01 第 4.2 節）")
 
     conversation = _conversation(sheet.get("對話", ""), problems)
     sent_at = _sent_at(sheet.get("報修時間", ""), problems)
     site_code = _site(sheet.get("地點", ""), problems)
     observed_at = _observed_at(sheet.get("開始時間", ""), problems)
     missing = _field_list(sheet.get("缺漏欄位", ""), "缺漏欄位", problems)
+    # 報修人從沒講是哪一台時照實留空，但要列進缺漏，才不會是漏填（docs/01 第 4.2 節：送出前兩個至少要有一個）
+    if asset_id is None and description is None and "asset_id" not in missing:
+        problems.append("設備編號和設備描述都空白時，缺漏欄位要列設備編號")
     conflicts = _field_list(sheet.get("有矛盾", ""), "有矛盾", problems)
     first = _field_list(sheet.get("第一個追問", ""), "第一個追問", problems)
     if len(first) > 1:

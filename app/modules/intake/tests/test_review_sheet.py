@@ -166,7 +166,7 @@ def test_excel_big5_csv_is_readable(cases, tmp_path):
     ({"缺漏欄位": "電話"}, "不是欄位名稱"),
     ({"已確認": "V"}, "要填核對者"),
     ({"對話": "一廠 RTU-01 不冷"}, "報修人："),
-    ({"設備編號": "", "設備描述": ""}, "至少要填一個"),
+    ({"設備編號": "", "設備描述": "", "缺漏欄位": ""}, "缺漏欄位要列設備編號"),
 ])
 def test_bad_rows_block_the_whole_import(cases, tmp_path, change, problem):
     """有任何一列看不懂就整批不寫入，不會只寫一半。"""
@@ -178,6 +178,18 @@ def test_bad_rows_block_the_whole_import(cases, tmp_path, change, problem):
     assert updated == 0
     assert any(problem in p for p in problems), problems
     assert cases.read_bytes() == before
+
+
+def test_asset_never_mentioned_is_allowed_when_listed_as_missing(cases, tmp_path):
+    """對話裡報修人從沒講是哪一台：設備編號、描述照實留空，缺漏欄位列設備編號就可以轉回。"""
+    sheet, rows = export(cases, tmp_path)
+    rows[0].update({"設備編號": "", "設備描述": "", "缺漏欄位": "設備編號、開始時間"})
+    save(sheet, rows)
+    _, _, problems = import_sheets([sheet], cases)
+    assert problems == []
+    case = read_jsonl(cases)[0]
+    assert (case["ground_truth"]["fields"]["asset_id"], case["ground_truth"]["fields"]["asset_description"]) == (None, None)
+    assert "asset_id" in case["ground_truth"]["missing_fields"]
 
 
 def test_site_can_be_written_in_chinese(cases, tmp_path):
