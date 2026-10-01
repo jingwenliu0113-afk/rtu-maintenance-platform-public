@@ -188,7 +188,7 @@ def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None) -> 
             predicted, notes = validate_output(result["data"], text, reporter_id)
             rejected += len(notes)
         precision = "hour"
-        errors = score.add(truth, predicted, precision)
+        errors = score.add(truth, predicted, precision, case["ground_truth"].get("missing_fields") or [])
         per_case.append({"case_id": case["evaluation_case_id"], "split": case["split"], "errors": errors,
                          "failed": result["data"] is None, "schema_problems": result["problems"][:5],
                          "attempts": result["attempts"], "validator_rejections": notes,

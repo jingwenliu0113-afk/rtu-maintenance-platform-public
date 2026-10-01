@@ -64,7 +64,9 @@ DEFINITIONS = {
                 "填了但標準答案是空的、或填錯算 FP；標準答案有值但沒填、或填錯算 FN。"
                 "開始時間：只知道日期的比日期，知道幾點的比到小時。"
                 "症狀：兩邊有共同的症狀關鍵字（不冷、異音、漏水……）就算對，因為是原話摘要，不比一字不差。"
-                "設備描述：自由文字，有填（而且標準答案也有）就算對，內容靠人審。",
+                "設備描述：自由文字，有填（而且標準答案也有）就算對，內容靠人審。"
+                "標準答案列為「缺漏」的欄位，系統應該留空（留空或填 unknown 都算對，填了值算 FP）："
+                "審查表沒講影響也得填 unknown，AI 照選型提示詞沒資訊時也填 unknown，跟規則版留空是同一個意思。",
     "unsupported_fill_rate": "無依據填值率：標準答案是空的（原文沒有答案）的欄位裡，系統還是填了值的比例。",
     "submit_completeness": "提交完整率：系統允許送出的案件裡，照標準答案也符合 docs/01 第 4.3 節條件的比例。",
     "followup": "追問效率：只看第一句已經抓到至少一個必要欄位的案件。從第一句開始，系統問什麼，"
@@ -209,11 +211,19 @@ class FieldScore:
         self.counts = {name: {"tp": 0, "fp": 0, "fn": 0} for name in SCORED_FIELDS}
         self.unsupported = {"filled": 0, "empty_truth": 0}
 
-    def add(self, truth: dict[str, Any], predicted: dict[str, Any], precision: str | None) -> list[dict[str, Any]]:
-        """比一個案件，回傳這個案件的錯誤。"""
+    def add(self, truth: dict[str, Any], predicted: dict[str, Any], precision: str | None,
+            missing: list[str] | tuple[str, ...] = ()) -> list[dict[str, Any]]:
+        """
+        比一個案件，回傳這個案件的錯誤。
+        missing 是標準答案列為缺漏的欄位：應該留空（審查表沒講影響也得填 unknown，所以這裡改回空的）；
+        AI 照選型提示詞沒資訊時填 unknown，跟留空同一個意思。
+        """
         errors = []
         for name in SCORED_FIELDS:
             p, t = predicted.get(name), truth.get(name)
+            if name in missing:
+                t = None
+                p = None if p == "unknown" else p
             if t is None:
                 self.unsupported["empty_truth"] += 1
                 if p is not None:
@@ -262,7 +272,8 @@ def evaluate(cases: list[dict[str, Any]]) -> dict[str, Any]:
         latencies += times
         schema_total += len(problems)
         schema_ok += sum(not p for p in problems)
-        errors = score.add(truth, draft.output_fields(), draft.observed_at_precision)
+        errors = score.add(truth, draft.output_fields(), draft.observed_at_precision,
+                           case["ground_truth"].get("missing_fields") or [])
 
         if not draft.submit_blockers():
             submit_allowed += 1

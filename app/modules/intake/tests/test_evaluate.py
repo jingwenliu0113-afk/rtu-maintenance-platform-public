@@ -15,11 +15,13 @@ from app.modules.intake import evaluate, schema
 from app.modules.intake.tests.test_review_sheet import make_case
 
 
-def case(case_id: str, split: str, turns: list[tuple[str, str]], approved: bool = True, **truth) -> dict:
+def case(case_id: str, split: str, turns: list[tuple[str, str]], approved: bool = True,
+         missing: tuple[str, ...] = (), **truth) -> dict:
     row = make_case(case_id, split)
     row["generation"]["conversation"] = [{"role": role, "text": text} for role, text in turns]
     row["manual_review"]["status"] = "approved" if approved else "pending"
     row["ground_truth"]["fields"].update(truth)
+    row["ground_truth"]["missing_fields"] = list(missing)
     row["sent_at"] = "2026-09-21T18:00:00+08:00"
     return row
 
@@ -126,3 +128,35 @@ def test_schema_rejects_bad_data():
     data["fields"]["asset_id"] = "RTU-03"
     data["field_sources"]["asset_id"] = []
     assert schema.validate_data(data) == ["field_sources.asset_id: 有值但沒有原文出處"]
+
+
+NO_IMPACT = case("M1-104", "development", [
+    ("reporter", "桃園一廠三樓的 RTU-03 從今天早上開始送風不冷"),
+    ("assistant", "現場有煙霧或焦味嗎？"),
+    ("reporter", "沒有"),
+], site_code="TY-PLANT-01", asset_id="RTU-03", symptom_summary="送風不冷", observed_at="2026-09-21T08:00:00+08:00",
+    observed_at_unknown=False, impact_level="unknown", safety_concern=False, missing=("impact_level",))
+
+
+def test_field_listed_as_missing_should_be_left_empty():
+    """標準答案列為缺漏的欄位（審查表一定要填一個影響程度，沒講就填 unknown）：系統留空才對。"""
+    result = evaluate.evaluate([NO_IMPACT])
+    assert result["metrics"]["field_counts"]["impact_level"] == {"tp": 0, "fp": 0, "fn": 0}
+    assert result["per_case"][0]["errors"] == []
+
+
+def test_filling_a_field_listed_as_missing_is_unsupported():
+    row = json.loads(json.dumps(NO_IMPACT))
+    row["generation"]["conversation"][0]["text"] += "，整層的人都受影響"
+    metrics = evaluate.evaluate([row])["metrics"]
+    assert metrics["field_counts"]["impact_level"] == {"tp": 0, "fp": 1, "fn": 0}
+    assert metrics["unsupported_fill_rate"] > 0
+
+
+def test_unknown_for_a_missing_field_counts_the_same_as_empty():
+    """第 6 步的 AI 照選型提示詞，沒資訊時填 unknown；跟規則版留空是同一個意思，算法要一致。"""
+    score = evaluate.FieldScore()
+    truth = NO_IMPACT["ground_truth"]["fields"]
+    errors = score.add(truth, {**truth, "impact_level": "unknown"}, "hour", missing=["impact_level"])
+    assert errors == []
+    assert score.counts["impact_level"] == {"tp": 0, "fp": 0, "fn": 0}

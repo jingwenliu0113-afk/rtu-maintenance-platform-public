@@ -117,7 +117,8 @@ def test_case_code_is_short_opaque_and_unique():
     codes = {browser.post("/api/v1/cases").json()["data"]["case_code"] for _ in range(50)}
     assert len(codes) == 50
     for code in codes:
-        assert len(code) == 6 and code.isalnum() and code.isupper()
+        # 只用大寫英文和數字（全是數字也可以，所以不用 isupper：「234567」.isupper() 是 False）
+        assert len(code) == 6 and set(code) <= set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
         assert not set(code) & set("01OIL"), "不用容易看錯的字"
 
 
