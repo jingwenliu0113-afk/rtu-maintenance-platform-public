@@ -1,0 +1,30 @@
+{% extends "intake/review_base.html" %}
+{% block content %}
+{% if missing %}
+<div class="alert alert-warning" role="alert">這個 split 裡沒有「{{ missing }}」。</div>
+{% endif %}
+<div class="d-flex flex-wrap align-items-baseline gap-3 mb-3">
+  <h1 class="h4 mb-0">{{ split }}：已確認 {{ approved }} / {{ rows|length }}</h1>
+  {% set first_pending = rows|selectattr("manual_review.status", "ne", "approved")|first %}
+  {% if first_pending %}
+  <a class="btn btn-primary btn-sm" href="/case/{{ first_pending.evaluation_case_id }}">從第一筆還沒確認的開始</a>
+  {% endif %}
+</div>
+<table class="table table-sm align-middle">
+  <thead><tr><th>題號</th><th>情境</th><th>狀態</th><th>核對者</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/case/{{ row.evaluation_case_id }}">{{ row.evaluation_case_id }}</a></td>
+      <td class="small">{{ row.tags|tag_labels }}</td>
+      <td>
+        {% if not row.generation.conversation %}<span class="badge text-bg-secondary">還沒有對話</span>
+        {% elif row.manual_review.status == "approved" %}<span class="badge text-bg-success">已確認</span>
+        {% else %}<span class="badge text-bg-warning">待核對</span>{% endif %}
+      </td>
+      <td class="small">{{ row.manual_review.reviewer or "" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
