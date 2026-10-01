@@ -1,0 +1,378 @@
+{% extends "base.html" %}
+{% block title %}M1 報修受理｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
+  <h1 class="h4 mb-0">M1 報修受理</h1>
+  <span class="small text-body-secondary">用口語描述設備狀況，系統整理成報修草稿，只追問還缺的；每個欄位都看得到是從哪句話抓的，可以直接修改。系統不做故障診斷。</span>
+</div>
+
+{% if not record %}
+{# ---------- 沒有指定案件：開始新的報修、最近的案件 ---------- #}
+{% if case_code %}
+<div class="alert alert-warning" role="alert">找不到案件代碼「{{ case_code }}」，或你沒有權限看這個案件。請確認代碼，或切換成建立這個案件的帳號。</div>
+{% endif %}
+<div class="row g-3">
+  {% if can_create %}
+  <div class="col-lg-4">
+    <section class="border rounded p-3" id="new-case">
+      <h2 class="h6">開始新的報修</h2>
+      <p class="small text-body-secondary">按下去會建立一個案件，拿到案件代碼，接著在對話框描述狀況。</p>
+      <button type="button" class="btn btn-primary" id="new-case-button">開始報修</button>
+    </section>
+  </div>
+  {% endif %}
+  <div class="col-lg-8">
+    <section class="border rounded p-3" id="recent-cases">
+      <h2 class="h6">{% if can_create %}我的報修{% else %}最近的報修{% endif %}</h2>
+      {% if recent %}
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>案件代碼</th><th>案件狀態</th><th>報修進度</th><th>症狀</th>{% if not can_create %}<th>報修者</th>{% endif %}<th>建立時間</th></tr></thead>
+          <tbody>
+          {% for item in recent %}
+          <tr>
+            <td><a href="/demo/intake?case_code={{ item.case_code }}">{{ item.case_code }}</a></td>
+            <td>{{ item.case_state|state_label }}</td>
+            <td>{{ status_labels[item.intake_status] }}</td>
+            <td class="small">{{ (item.symptom or "")[:30] }}</td>
+            {% if not can_create %}<td>{{ item.reporter_id|account_name }}</td>{% endif %}
+            <td class="small text-nowrap">{{ item.created_at|taipei_time }}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="small text-body-secondary mb-0">還沒有報修案件。</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+{% else %}
+{# ---------- 一個案件 ---------- #}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="case-header">
+  <span class="fs-5">案件代碼 <strong>{{ record.case_code }}</strong></span>
+  <span class="badge text-bg-secondary">案件狀態：{{ record.case_state|state_label }}</span>
+  <span class="badge text-bg-info">報修進度：{{ status_labels[data.intake_status] }}</span>
+  <a class="small ms-auto" href="/demo/intake">回到報修列表</a>
+</div>
+
+{% if claimed_now %}
+<div class="alert alert-success" role="status" id="claimed">這個案件是從 LINE 開始的，已經綁定到你的帳號。請在下面描述設備的狀況。</div>
+{% endif %}
+{% if data.safety_alert %}
+<div class="alert alert-{{ data.safety_alert.level }} fw-semibold" role="alert" id="safety-alert">
+  {% if data.safety_alert.level == "danger" %}⚠ 安全疑慮：{% else %}安全疑慮未確認：{% endif %}{{ data.safety_alert.message }}
+</div>
+{% endif %}
+{% if data.security_flags %}
+<div class="alert alert-danger small" role="alert" id="security-flags">
+  訊息裡有要求改變規則、偽造欄位或取得內部資料的內容，系統沒有照做，這幾句也不會被當成報修資料，已記錄為安全事件：
+  <ul class="mb-0">{% for item in data.security_flags %}<li>「{{ item.quote }}」</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if data.rejected_values %}
+<div class="alert alert-warning small" role="alert" id="rejected-values">
+  {% for item in data.rejected_values %}<div>「{{ item.quote }}」不在設備名冊裡，系統沒有填入，也不會猜最接近的設備。請在右邊從清單選，或改填設備描述交給人工辨識。</div>{% endfor %}
+</div>
+{% endif %}
+{% for notice in data.notices %}<div class="alert alert-warning small" role="alert">{{ notice }}</div>{% endfor %}
+{% if data.intake_status == "needs_information" %}
+<div class="alert alert-warning" role="alert" id="needs-information">
+  有幾個欄位問了兩次還是沒有答案：{% for name in data.exhausted_fields %}{{ field_labels[name] }}{% if not loop.last %}、{% endif %}{% endfor %}。
+  請直接在右邊的表單填寫，不知道的可以交給主管確認。
+</div>
+{% endif %}
+
+<div class="row g-3">
+  {# ---------- 左邊：對話 ---------- #}
+  <div class="col-lg-6">
+    <section class="border rounded p-3" id="conversation">
+      <h2 class="h6">對話</h2>
+      <div class="d-flex flex-column gap-2 mb-3" id="messages">
+        {% if not data.transcript %}
+        <div class="align-self-start bg-body-tertiary rounded px-3 py-2">請描述設備的狀況，例如「桃園一廠三樓的 RTU-03 從今天早上開始送風不冷」。</div>
+        {% endif %}
+        {% for turn in data.transcript %}
+        <div class="align-self-end bg-primary-subtle rounded px-3 py-2 pre-wrap" data-message-id="{{ turn.message_id }}">{{ turn.text }}</div>
+        {% if turn.question and not (loop.last and not data.next_question) %}
+        <div class="align-self-start bg-body-tertiary rounded px-3 py-2"{% if loop.last %} id="next-question"{% endif %}>{{ turn.question }}</div>
+        {% elif loop.last and data.intake_status == "ready_to_submit" %}
+        <div class="align-self-start bg-success-subtle rounded px-3 py-2">資料都齊了。請看一下右邊的報修草稿，沒問題就勾選確認、送出分析。</div>
+        {% endif %}
+        {% endfor %}
+      </div>
+      {% if can_message %}
+      <form id="message-form" class="d-flex flex-column gap-2">
+        <label class="visually-hidden" for="message-text">報修內容</label>
+        <textarea class="form-control" id="message-text" rows="2" maxlength="2000" required placeholder="輸入報修內容或回答上面的問題"></textarea>
+        <div><button type="submit" class="btn btn-primary">送出</button></div>
+      </form>
+      {% elif record.case_state != "INTAKE_DRAFT" %}
+      <p class="small text-body-secondary mb-0">這個案件已經送出分析，不能再修改報修內容。</p>
+      {% endif %}
+    </section>
+  </div>
+
+  {# ---------- 右邊：報修草稿 ---------- #}
+  <div class="col-lg-6">
+    <section class="border rounded p-3 mb-3" id="draft">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <h2 class="h6 mb-0">報修草稿</h2>
+        <span class="small text-body-secondary">規則版（不用 AI）整理；信心是規則的固定值，不是機率</span>
+      </div>
+      <div class="d-flex flex-column gap-2">
+        {% for card in cards %}
+        <article class="card{% if card.asking %} border-primary{% endif %}" data-field="{{ card.name }}">
+          <div class="card-body py-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <strong>{{ card.label }}</strong>
+              <span class="badge {{ card.badge }}">{{ card.status }}</span>
+              {% if card.confidence is not none %}<span class="badge text-bg-light border">信心 {{ "%.2f"|format(card.confidence) }}</span>{% endif %}
+              {% if card.asking %}<span class="badge text-bg-primary">正在問</span>{% endif %}
+            </div>
+            {% if card.display %}<div class="mt-1">{{ card.display }}</div>{% endif %}
+            {% for source in card.sources %}
+            <div class="small text-body-secondary">來源原句：「{{ source.quote }}」</div>
+            {% endfor %}
+            {% if card.override %}
+            <div class="small text-primary">{{ card.override.actor_id|account_name }} 修改（原本：{{ card.override.previous_value if card.override.previous_value is not none else "空白" }}）</div>
+            {% endif %}
+            {% if card.conflict %}
+            <div class="small mt-1">前後說法不一樣，系統不幫你選：
+              {% for item in card.conflict %}
+              <div class="d-flex align-items-center gap-2 mt-1">
+                <span>「{{ item.quote }}」</span>
+                {% if can_edit %}<button type="button" class="btn btn-sm btn-outline-danger choose-conflict" data-field="{{ card.name }}" data-value="{{ item.value }}">是這個</button>{% endif %}
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% if can_edit %}
+    <section class="border rounded p-3 mb-3" id="manual-edit">
+      <details{% if data.intake_status == "needs_information" or data.rejected_values %} open{% endif %}>
+        <summary class="h6">直接修改欄位</summary>
+        <form id="edit-form" class="row g-2 mt-1">
+          <div class="col-sm-6">
+            <label class="form-label small" for="edit-site">地點</label>
+            <select class="form-select form-select-sm" id="edit-site" name="site_code">
+              <option value="">（不知道）</option>
+              {% for code, name in sites.items() %}<option value="{{ code }}"{% if data.fields.site_code == code %} selected{% endif %}>{{ name }}（{{ code }}）</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label small" for="edit-asset">設備編號（只能選名冊裡的）</label>
+            <select class="form-select form-select-sm" id="edit-asset" name="asset_id">
+              <option value="">（不知道）</option>
+              {% for asset in assets %}<option value="{{ asset }}"{% if data.fields.asset_id == asset %} selected{% endif %}>{{ asset }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small" for="edit-description">設備描述（不知道編號時填，例如「三樓靠東側的屋頂空調」）</label>
+            <input class="form-control form-control-sm" id="edit-description" name="asset_description" maxlength="200" value="{{ data.fields.asset_description or '' }}">
+          </div>
+          <div class="col-12">
+            <label class="form-label small" for="edit-symptom">症狀（照實寫看到的現象，不用猜原因）</label>
+            <textarea class="form-control form-control-sm" id="edit-symptom" name="symptom_summary" rows="2" maxlength="300">{{ data.fields.symptom_summary or '' }}</textarea>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label small" for="edit-observed">開始時間</label>
+            <input class="form-control form-control-sm" type="datetime-local" id="edit-observed" name="observed_at" value="{{ (data.fields.observed_at or '')[:16] }}">
+            <div class="form-check small mt-1">
+              <input class="form-check-input" type="checkbox" id="edit-observed-unknown" name="observed_at_unknown"{% if data.fields.observed_at is none and "observed_at" not in data.missing_fields %} checked{% endif %}>
+              <label class="form-check-label" for="edit-observed-unknown">不知道什麼時候開始的</label>
+            </div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label small" for="edit-impact">影響程度</label>
+            <select class="form-select form-select-sm" id="edit-impact" name="impact_level">
+              <option value="">（還沒選）</option>
+              {% for level, definition in impact_definitions.items() %}<option value="{{ level }}"{% if data.fields.impact_level == level %} selected{% endif %}>{{ impact_labels[level] }}：{{ definition }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label small" for="edit-safety">安全疑慮（煙霧、火花、焦味等）</label>
+            <select class="form-select form-select-sm" id="edit-safety" name="safety_concern">
+              <option value=""{% if data.fields.safety_concern is none %} selected{% endif %}>還不確定</option>
+              <option value="false"{% if data.fields.safety_concern is false %} selected{% endif %}>沒有</option>
+              <option value="true"{% if data.fields.safety_concern is true %} selected{% endif %}>有</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small" for="edit-note">修改原因（選填，會留在紀錄裡）</label>
+            <input class="form-control form-control-sm" id="edit-note" name="note" maxlength="500">
+          </div>
+          <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-primary">儲存修改</button></div>
+        </form>
+      </details>
+    </section>
+    {% endif %}
+
+    {% if can_submit %}
+    <section class="border rounded p-3" id="submit">
+      <h2 class="h6">送出分析</h2>
+      {% if data.submit_blockers %}
+      <p class="small mb-1">還不能送出：</p>
+      <ul class="small mb-2">{% for reason in data.submit_blockers %}<li>{{ reason }}</li>{% endfor %}</ul>
+      {% endif %}
+      <form id="submit-form">
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="submit-confirm" required{% if data.submit_blockers %} disabled{% endif %}>
+          <label class="form-check-label" for="submit-confirm">我看過上面的報修草稿，內容正確</label>
+        </div>
+        <button type="submit" class="btn btn-success"{% if data.submit_blockers %} disabled{% endif %}>送出分析</button>
+      </form>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if page_config or can_create %}
+{# 頁面設定；用 JSON 放，不拼進 JavaScript 程式碼裡 #}
+<script type="application/json" id="intake-config">{{ (page_config or {})|tojson }}</script>
+<script>
+/*
+ * 報修頁的一點點 JavaScript：建立案件、送出訊息、儲存修改、選擇矛盾的值、送出分析。
+ * 每個動作都是呼叫 API，成功就重新整理頁面（畫面一律由伺服器畫）；能不能做一律由伺服器檢查。
+ */
+(() => {
+  'use strict';
+  const config = JSON.parse(document.getElementById('intake-config').textContent);
+  const FLASH_KEY = 'rtu-demo-flash';   // 跟共用的 demo.js 同一個：重新整理後顯示訊息
+  const who = document.body.dataset.actorName || '';
+
+  function newKey() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  // 帶時區的本地時間，例如 2026-09-21T09:10:00+08:00（「今天早上」要用報修人那邊的時間換算）
+  function localIso(date) {
+    const pad = (n) => String(Math.floor(Math.abs(n))).padStart(2, '0');
+    const offset = -date.getTimezoneOffset();
+    const sign = offset >= 0 ? '+' : '-';
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:`
+      + `${pad(date.getMinutes())}:${pad(date.getSeconds())}${sign}${pad(offset / 60)}:${pad(offset % 60)}`;
+  }
+
+  function flash(ok, text) {
+    const box = document.getElementById('flash');
+    const alert = document.createElement('div');
+    alert.className = `alert ${ok ? 'alert-success' : 'alert-danger'}`;
+    alert.setAttribute('role', 'alert');
+    alert.textContent = text;
+    box.replaceChildren(alert);
+  }
+
+  async function call(method, url, body, label, next) {
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Idempotency-Key': newKey() },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'same-origin',
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        const error = json && json.error;
+        flash(false, `✖ ${who}：${label}沒有成功——${error ? `${error.message}（${error.code}）` : `伺服器回應 ${response.status}`}`);
+        return null;
+      }
+      try { sessionStorage.setItem(FLASH_KEY, JSON.stringify({ ok: true, text: `✔ ${who}：${label}成功` })); } catch { /* 存不了就算了 */ }
+      if (next) window.location.assign(next(json));
+      else window.location.reload();
+      return json;
+    } catch {
+      flash(false, `✖ ${who}：${label}沒有成功——連不上伺服器，請稍後再試`);
+      return null;
+    }
+  }
+
+  const newCase = document.getElementById('new-case-button');
+  if (newCase) {
+    newCase.addEventListener('click', () => {
+      newCase.disabled = true;
+      call('POST', '/api/v1/cases', undefined, '建立報修',
+        (json) => `/demo/intake?case_code=${encodeURIComponent(json.data.case_code)}`).then((ok) => { if (!ok) newCase.disabled = false; });
+    });
+  }
+
+  const messageForm = document.getElementById('message-form');
+  if (messageForm) {
+    const text = document.getElementById('message-text');
+    text.focus();
+    // Enter 送出，Shift+Enter 換行
+    text.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        messageForm.requestSubmit();
+      }
+    });
+    messageForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!text.value.trim()) return;
+      messageForm.querySelector('button').disabled = true;
+      call('POST', `/api/v1/cases/${config.case_id}/intake/messages`, {
+        schema_version: '1.0', message_id: newKey(), reporter_id: config.reporter_id,
+        text: text.value, sent_at: localIso(new Date()), channel: 'internal_web',
+      }, '送出訊息').then((ok) => { if (!ok) messageForm.querySelector('button').disabled = false; });
+    });
+  }
+
+  function patch(fields, note, label) {
+    if (Object.keys(fields).length === 0) { flash(false, '沒有改到任何欄位'); return; }
+    call('PATCH', `/api/v1/cases/${config.case_id}/intake`, note ? { fields, note } : { fields }, label);
+  }
+
+  const editForm = document.getElementById('edit-form');
+  if (editForm) {
+    editForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const current = config.fields;
+      const value = (name) => editForm.elements[name].value.trim();
+      const changed = {};
+      const text = (name) => { const v = value(name) || null; if (v !== (current[name] || null)) changed[name] = v; };
+      ['site_code', 'asset_id', 'asset_description', 'symptom_summary', 'impact_level'].forEach(text);
+      const safety = { '': null, true: true, false: false }[value('safety_concern')];
+      if (safety !== current.safety_concern) changed.safety_concern = safety;
+      const unknownBox = editForm.elements.observed_at_unknown;
+      const observed = value('observed_at');
+      if (unknownBox.checked && !unknownBox.defaultChecked) {
+        changed.observed_at_unknown = true;              // 勾了「不知道什麼時候開始」
+      } else if (!unknownBox.checked && observed && observed !== (current.observed_at || '').slice(0, 16)) {
+        changed.observed_at = localIso(new Date(observed));
+      } else if (!unknownBox.checked && unknownBox.defaultChecked && !observed) {
+        changed.observed_at_unknown = false;             // 取消「不知道」，但還沒填時間：回到缺少
+      }
+      if ('impact_level' in changed && changed.impact_level === null) delete changed.impact_level;
+      patch(changed, value('note'), '儲存修改');
+    });
+  }
+
+  for (const button of document.querySelectorAll('.choose-conflict')) {
+    button.addEventListener('click', () => {
+      patch({ [button.dataset.field]: button.dataset.value }, null, '選擇正確的值');
+    });
+  }
+
+  const submitForm = document.getElementById('submit-form');
+  if (submitForm) {
+    submitForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitForm.querySelector('button').disabled = true;
+      call('POST', `/api/v1/cases/${config.case_id}/intake/submit`, { confirmed: true }, '送出分析')
+        .then((ok) => { if (!ok) submitForm.querySelector('button').disabled = false; });
+    });
+  }
+})();
+</script>
+{% endif %}
+{% endblock %}

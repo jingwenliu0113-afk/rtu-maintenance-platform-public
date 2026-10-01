@@ -1,0 +1,641 @@
+{
+  "$defs": {
+    "Conflict": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "site_code",
+            "asset_id",
+            "asset_description",
+            "symptom_summary",
+            "observed_at",
+            "impact_level",
+            "safety_concern"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/ConflictValue"
+          },
+          "minItems": 2,
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "field",
+        "values"
+      ],
+      "title": "Conflict",
+      "type": "object"
+    },
+    "ConflictValue": {
+      "additionalProperties": false,
+      "properties": {
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "quote": {
+          "title": "Quote",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value"
+        }
+      },
+      "required": [
+        "value",
+        "message_id",
+        "quote"
+      ],
+      "title": "ConflictValue",
+      "type": "object"
+    },
+    "Flagged": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "quote": {
+          "title": "Quote",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "message_id",
+        "quote"
+      ],
+      "title": "Flagged",
+      "type": "object"
+    },
+    "IntakeFields": {
+      "additionalProperties": false,
+      "description": "docs/01 第 4.2 節的必要業務欄位。",
+      "properties": {
+        "asset_description": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "asset_id 不明時，供人工辨識的設備描述",
+          "title": "Asset Description"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "pattern": "^RTU-(0[1-9]|10)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "設備編號，只能是名冊裡的 RTU-01～RTU-10",
+          "title": "Asset Id"
+        },
+        "evidence_ids": {
+          "description": "M2 建立的證據識別碼",
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "impact_level": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "low",
+                "medium",
+                "high",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Impact Level"
+        },
+        "observed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "開始時間；無法確認時是 null",
+          "title": "Observed At"
+        },
+        "observed_at_unknown": {
+          "description": "observed_at 是 null 時為 true",
+          "title": "Observed At Unknown",
+          "type": "boolean"
+        },
+        "reporter_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "來自登入身分，不由規則或模型推測；從 LINE 開始、還沒綁定時是 null",
+          "title": "Reporter Id"
+        },
+        "safety_concern": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "安全疑慮；還沒確認是 null",
+          "title": "Safety Concern"
+        },
+        "site_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "TY-PLANT-01",
+                "TY-OFFICE-01",
+                "TC-WH-01"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "場域代碼，只能是名冊裡的；還不知道是 null",
+          "title": "Site Code"
+        },
+        "symptom_summary": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "報修人觀察到的現象（原話），不含診斷",
+          "title": "Symptom Summary"
+        }
+      },
+      "required": [
+        "site_code",
+        "asset_id",
+        "asset_description",
+        "symptom_summary",
+        "observed_at",
+        "observed_at_unknown",
+        "impact_level",
+        "safety_concern",
+        "evidence_ids",
+        "reporter_id"
+      ],
+      "title": "IntakeFields",
+      "type": "object"
+    },
+    "ManualOverride": {
+      "additionalProperties": false,
+      "properties": {
+        "actor_id": {
+          "title": "Actor Id",
+          "type": "string"
+        },
+        "previous_value": {
+          "title": "Previous Value"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value"
+        }
+      },
+      "required": [
+        "value",
+        "previous_value",
+        "actor_id",
+        "role"
+      ],
+      "title": "ManualOverride",
+      "type": "object"
+    },
+    "SafetyAlert": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "danger",
+            "warning"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "message"
+      ],
+      "title": "SafetyAlert",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "quote": {
+          "description": "原訊息裡的原文",
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "quote"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "TranscriptTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "message_id": {
+          "title": "Message Id",
+          "type": "string"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Question"
+        },
+        "question_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Question Field"
+        },
+        "sent_at": {
+          "format": "date-time",
+          "title": "Sent At",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "text",
+        "sent_at",
+        "question",
+        "question_field"
+      ],
+      "title": "TranscriptTurn",
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/jingwenliu0113-afk/rtu-maintenance-platform/app/modules/intake/schema/intake_draft.schema.json",
+  "additionalProperties": false,
+  "description": "M1 報修端點回應的 data（docs/01 第 5.3 節的範例，加上頁面要用的欄位）。",
+  "properties": {
+    "case_code": {
+      "pattern": "^[2-9A-HJKMNP-Z]{6}$",
+      "title": "Case Code",
+      "type": "string"
+    },
+    "case_state": {
+      "enum": [
+        "INTAKE_DRAFT",
+        "NEEDS_INFORMATION",
+        "PENDING_ANALYSIS",
+        "PENDING_SUPERVISOR_APPROVAL",
+        "APPROVED",
+        "REJECTED",
+        "ASSIGNED",
+        "IN_PROGRESS",
+        "PENDING_VERIFICATION",
+        "CLOSED"
+      ],
+      "title": "Case State",
+      "type": "string"
+    },
+    "conflicts": {
+      "items": {
+        "$ref": "#/$defs/Conflict"
+      },
+      "title": "Conflicts",
+      "type": "array"
+    },
+    "exhausted_fields": {
+      "items": {
+        "enum": [
+          "site_code",
+          "asset_id",
+          "asset_description",
+          "symptom_summary",
+          "observed_at",
+          "impact_level",
+          "safety_concern"
+        ],
+        "type": "string"
+      },
+      "title": "Exhausted Fields",
+      "type": "array"
+    },
+    "field_confidence": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "propertyNames": {
+        "enum": [
+          "site_code",
+          "asset_id",
+          "asset_description",
+          "symptom_summary",
+          "observed_at",
+          "impact_level",
+          "safety_concern"
+        ]
+      },
+      "title": "Field Confidence",
+      "type": "object"
+    },
+    "field_sources": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/Source"
+        },
+        "type": "array"
+      },
+      "propertyNames": {
+        "enum": [
+          "site_code",
+          "asset_id",
+          "asset_description",
+          "symptom_summary",
+          "observed_at",
+          "impact_level",
+          "safety_concern"
+        ]
+      },
+      "title": "Field Sources",
+      "type": "object"
+    },
+    "fields": {
+      "$ref": "#/$defs/IntakeFields"
+    },
+    "intake_id": {
+      "title": "Intake Id",
+      "type": "string"
+    },
+    "intake_status": {
+      "enum": [
+        "collecting",
+        "ready_to_submit",
+        "needs_information",
+        "submitted"
+      ],
+      "title": "Intake Status",
+      "type": "string"
+    },
+    "manual_overrides": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ManualOverride"
+      },
+      "title": "Manual Overrides",
+      "type": "object"
+    },
+    "missing_fields": {
+      "items": {
+        "enum": [
+          "site_code",
+          "asset_id",
+          "asset_description",
+          "symptom_summary",
+          "observed_at",
+          "impact_level",
+          "safety_concern"
+        ],
+        "type": "string"
+      },
+      "title": "Missing Fields",
+      "type": "array"
+    },
+    "next_question": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Question"
+    },
+    "next_question_field": {
+      "anyOf": [
+        {
+          "enum": [
+            "site_code",
+            "asset_id",
+            "asset_description",
+            "symptom_summary",
+            "observed_at",
+            "impact_level",
+            "safety_concern"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Question Field"
+    },
+    "notices": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notices",
+      "type": "array"
+    },
+    "observed_at_precision": {
+      "anyOf": [
+        {
+          "enum": [
+            "hour",
+            "day",
+            "approx",
+            "manual"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Observed At Precision"
+    },
+    "rejected_values": {
+      "items": {
+        "$ref": "#/$defs/Flagged"
+      },
+      "title": "Rejected Values",
+      "type": "array"
+    },
+    "safety_alert": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SafetyAlert"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "security_flags": {
+      "items": {
+        "$ref": "#/$defs/Flagged"
+      },
+      "title": "Security Flags",
+      "type": "array"
+    },
+    "submit_blockers": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Submit Blockers",
+      "type": "array"
+    },
+    "transcript": {
+      "items": {
+        "$ref": "#/$defs/TranscriptTurn"
+      },
+      "title": "Transcript",
+      "type": "array"
+    }
+  },
+  "required": [
+    "intake_id",
+    "intake_status",
+    "case_code",
+    "case_state",
+    "schema_version",
+    "fields",
+    "missing_fields",
+    "conflicts",
+    "next_question",
+    "next_question_field",
+    "field_confidence",
+    "field_sources",
+    "manual_overrides",
+    "observed_at_precision",
+    "safety_alert",
+    "rejected_values",
+    "security_flags",
+    "exhausted_fields",
+    "submit_blockers",
+    "notices",
+    "transcript"
+  ],
+  "title": "M1 報修草稿（intake draft）schema_version 1.0",
+  "type": "object"
+}
