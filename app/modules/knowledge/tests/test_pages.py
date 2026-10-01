@@ -4,13 +4,15 @@ M4 第 5 步｜頁面測試（契約 docs/04 第 7 節）
 - /demo/knowledge：只有主管、技師能用；看得到文件與索引版本、範例問題、上游資料標「尚未人工確認」、之前的查詢；
   一般使用者頁面沒有上傳或重新索引的按鈕；技師只選得到指派給自己的案件
 - 原文段落頁：完整原文、PDF 頁碼、章節，連到 PDF 的那一頁（不是文件首頁）
-- PDF：只開核准的文件；這台電腦沒有 PDF 時說明原因
+- 原文段落頁帶 index_version 時只開那個版本的段落（引用固定在回答建立時的索引版本）
+- PDF：只開核准的文件，而且檔案的 SHA-256 要跟清冊一樣；這台電腦沒有 PDF、或檔案換過時說明原因
 
 用合成的迷你手冊，不是真的手冊。需要資料庫在跑（docker compose up -d）；用的是 _test 資料庫。
     pytest app/modules/knowledge -q
 """
 
 import csv
+import hashlib
 from uuid import uuid4
 
 import pytest
@@ -37,6 +39,8 @@ m4_app.include_router(router)
 m4_app.include_router(knowledge_pages)
 
 CHUNK = f"{GUIDE}-p010-c01"
+PDF_BYTES = b"%PDF-1.4 synthetic"
+PDF_SHA256 = hashlib.sha256(PDF_BYTES).hexdigest()
 
 
 @pytest.fixture(autouse=True)
@@ -128,8 +132,8 @@ def test_chunk_page_shows_text_page_and_section():
 
 def test_chunk_page_links_to_the_pdf_page(tmp_path, corpus):
     (tmp_path / "pdfs").mkdir()
-    (tmp_path / "pdfs" / "guide.pdf").write_bytes(b"%PDF-1.4 synthetic")
-    set_local_filename(corpus, GUIDE, "guide.pdf")
+    (tmp_path / "pdfs" / "guide.pdf").write_bytes(PDF_BYTES)
+    set_local_filename(corpus, GUIDE, "guide.pdf", PDF_SHA256)
     html = login("auditor").get(f"/demo/knowledge/chunks/{GUIDE}/{CHUNK}").text
     assert f"/demo/knowledge/documents/{GUIDE}/pdf#page=10" in html
 
@@ -138,13 +142,25 @@ def test_unknown_chunk_page_is_404():
     assert login("supervisor_a").get(f"/demo/knowledge/chunks/{GUIDE}/{GUIDE}-p999-c01").status_code == 404
 
 
-def set_local_filename(release_dir, document_id, filename):
-    """把合成清冊裡某份文件的 PDF 檔名改成 filename，其他文件指到不存在的檔案。"""
+def test_chunk_page_opens_the_index_version_in_the_link():
+    browser = login("supervisor_a")
+    with db.connect() as conn:
+        version = index.active_version(conn)
+    pinned = browser.get(f"/demo/knowledge/chunks/{GUIDE}/{CHUNK}?index_version={version}")
+    assert pinned.status_code == 200 and version in pinned.text
+    other = browser.get(f"/demo/knowledge/chunks/{GUIDE}/{CHUNK}?index_version=rtu-kb-v1-00000000")
+    assert other.status_code == 404  # 那個版本沒有這段，不會改開別的版本
+
+
+def set_local_filename(release_dir, document_id, filename, sha256=None):
+    """把合成清冊裡某份文件的 PDF 檔名改成 filename（有給 sha256 就一起改），其他文件指到不存在的檔案。"""
     path = release_dir / "document_manifest.csv"
     with path.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     for row in rows:
         row["local_filename"] = filename if row["document_id"] == document_id else "missing.pdf"
+        if sha256 and row["document_id"] == document_id:
+            row["sha256"] = sha256
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
@@ -153,8 +169,8 @@ def set_local_filename(release_dir, document_id, filename):
 
 def test_pdf_opens_inline_for_approved_document(tmp_path, corpus):
     (tmp_path / "pdfs").mkdir()
-    (tmp_path / "pdfs" / "guide.pdf").write_bytes(b"%PDF-1.4 synthetic")
-    set_local_filename(corpus, GUIDE, "guide.pdf")
+    (tmp_path / "pdfs" / "guide.pdf").write_bytes(PDF_BYTES)
+    set_local_filename(corpus, GUIDE, "guide.pdf", PDF_SHA256)
     response = login("technician_a").get(f"/demo/knowledge/documents/{GUIDE}/pdf")
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
@@ -167,6 +183,18 @@ def test_pdf_missing_or_unapproved_explains_why(corpus):
     missing = browser.get(f"/demo/knowledge/documents/{GUIDE}/pdf")
     assert missing.status_code == 404 and "這台電腦上沒有這份手冊的 PDF" in missing.text
     assert browser.get("/demo/knowledge/documents/NOT-IN-MANIFEST/pdf").status_code == 404
+
+
+def test_pdf_with_different_sha256_is_not_offered(tmp_path, corpus):
+    """檔案在，但 SHA-256 跟清冊不一樣（換過檔案，頁碼可能對不上引用）：不提供 PDF 連結、也不給開。"""
+    (tmp_path / "pdfs").mkdir()
+    (tmp_path / "pdfs" / "guide.pdf").write_bytes(PDF_BYTES)
+    set_local_filename(corpus, GUIDE, "guide.pdf")  # 清冊還是合成的 a…a，對不上
+    browser = login("supervisor_a")
+    assert browser.get(f"/demo/knowledge/documents/{GUIDE}/pdf").status_code == 404
+    chunk_html = browser.get(f"/demo/knowledge/chunks/{GUIDE}/{CHUNK}").text
+    assert "/pdf#page=" not in chunk_html and "檔案跟清冊記的不一樣" in chunk_html
+    assert GUIDE not in browser.get("/demo/knowledge").text.split('id="knowledge-config"')[1].split("</script>")[0]
 
 
 def test_pdf_needs_login():

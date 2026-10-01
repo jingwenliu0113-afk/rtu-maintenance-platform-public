@@ -1,0 +1,229 @@
+{
+  "archive_bytes": 305603469,
+  "archive_path": "data_factory\\work\\m3\\LBNL_FDD_Data_Sets_RTU.zip",
+  "archive_sha256": "9de1dc2e0d997d6e9f130ded3eb3c196fdf4b36005e60f9978351f44e452e5fa",
+  "extracted_case_files": 52,
+  "matched_counts": {
+    "incorrect_economizer_setpoint": 16,
+    "normal": 4,
+    "oa_damper_stuck": 16,
+    "supply_air_temperature_sensor_bias": 16
+  },
+  "matched_members": [
+    {
+      "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+      "label": "normal"
+    },
+    {
+      "archive_member": "ORNL_RTU/ERTU_Spring_2021.csv",
+      "label": "normal"
+    },
+    {
+      "archive_member": "ORNL_RTU/ERTU_Summer_2021.csv",
+      "label": "normal"
+    },
+    {
+      "archive_member": "ORNL_RTU/ERTU_Winter_2022.csv",
+      "label": "normal"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Fall_2020.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Spring_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Summer_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Winter_2022.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-4_Fall_2020.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-4_Spring_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-4_Summer_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_-4_Winter_2022.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Fall_2020.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Spring_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Summer_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Winter_2022.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_4_Fall_2020.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_4_Spring_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_4_Summer_2021.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/Inc_Eco_SP_4_Winter_2022.csv",
+      "label": "incorrect_economizer_setpoint"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_005_Fall_2020.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_005_Spring_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_005_Summer_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_005_Winter_2022.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_010_Fall_2020.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_010_Spring_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_010_Summer_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_010_Winter_2022.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_050_Fall_2020.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_050_Spring_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_050_Summer_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_050_Winter_2022.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_100_Fall_2020.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_100_Spring_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_100_Summer_2021.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/OA_damper_stuck_100_Winter_2022.csv",
+      "label": "oa_damper_stuck"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-2_Fall_2020.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-2_Spring_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-2_Summer_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-2_Winter_2022.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-4_Fall_2020.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-4_Spring_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-4_Summer_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_-4_Winter_2022.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_2_Fall_2020.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_2_Spring_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_2_Summer_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_2_Winter_2022.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_4_Fall_2020.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_4_Spring_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_4_Summer_2021.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    },
+    {
+      "archive_member": "ORNL_RTU/SA_temp_bias_4_Winter_2022.csv",
+      "label": "supply_air_temperature_sensor_bias"
+    }
+  ],
+  "missing_required_labels": [],
+  "split_counts": {
+    "test": 13,
+    "train": 29,
+    "validation": 10
+  },
+  "valid": true
+}

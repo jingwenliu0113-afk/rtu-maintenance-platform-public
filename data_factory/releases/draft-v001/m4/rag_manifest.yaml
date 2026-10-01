@@ -1,7 +1,7 @@
-chunk_set_sha256: d7fbea43268f0f333a13f7d5acfd95dd3c39bad5ef26c68604ae830c93e61224
+chunk_set_sha256: 4da87f59d2fb4c5bbd54268b1316b4a18101eb5fe2ad97bb9f5a02e62816ea05
 extractor:
   tool: poppler pdftotext
-  version: 25.07.0
+  version: 26.09.0
   modes: ReliaTel、LBNL 用 -raw 加 -bbox-layout 的字高判斷標題；Precedent 照格子裁切用 -layout
 chunking:
   chunker: chunker-v2
@@ -23,7 +23,7 @@ documents:
 - document_id: TRANE-RELIATEL-SERVICE-RT-SVD03N-EN
   sha256: 92ca5ec5d76db3b5a1e6dca171437422c1cc89e22d868ec145f4e3b56e46f037
   pages: 196
-  chunks: 626
+  chunks: 627
 embedding: null
 reranker: null
-index_version: rtu-kb-v1-d7fbea43
+index_version: rtu-kb-v1-4da87f59

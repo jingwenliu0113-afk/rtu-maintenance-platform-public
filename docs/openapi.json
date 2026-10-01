@@ -2006,7 +2006,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/chunks/{chunk_id}": {
       "get": {
-        "description": "開啟引用的原文段落（PDF 頁碼、章節、原文）。手冊內容不屬於任何案件，所以 case_id 是 null。",
+        "description": "開啟引用的原文段落（PDF 頁碼、章節、原文）。手冊內容不屬於任何案件，所以 case_id 是 null。\n有帶 index_version 時只開那個版本的段落，那個版本沒有這段就回 404。",
         "operationId": "read_document_chunk_api_v1_knowledge_documents__document_id__chunks__chunk_id__get",
         "parameters": [
           {
@@ -2025,6 +2025,24 @@
             "schema": {
               "title": "Chunk Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "回答建立時的索引版本（引用的 source_url 都有帶）；沒帶就用使用中的版本",
+            "in": "query",
+            "name": "index_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "回答建立時的索引版本（引用的 source_url 都有帶）；沒帶就用使用中的版本",
+              "title": "Index Version"
             }
           }
         ],
