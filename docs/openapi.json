@@ -385,6 +385,198 @@
         "title": "FaultAnalysisReviewRequest",
         "type": "object"
       },
+      "IntakeFieldsPatch": {
+        "additionalProperties": false,
+        "description": "人工修正的欄位（docs/01 第 4.2 節）。只送要改的欄位；沒送的不動。\n\nreporter_id 不能改（來自登入身分），evidence_ids 由 M2 建立，所以都不在這裡。\n多送了契約沒有的欄位會回 400，不會悄悄忽略。",
+        "properties": {
+          "asset_description": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Description"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "impact_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impact Level"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "observed_at_unknown": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At Unknown"
+          },
+          "safety_concern": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Concern"
+          },
+          "site_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Code"
+          },
+          "symptom_summary": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symptom Summary"
+          }
+        },
+        "title": "IntakeFieldsPatch",
+        "type": "object"
+      },
+      "IntakeMessageRequest": {
+        "description": "內部報修頁送來的一則訊息（docs/01 第 5.2 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreporter_id 只供比對；真正身分取自登入的 session（docs/06 第 3 節），跟登入的人不一樣就擋下。\nchannel 只有 internal_web：LINE 不收故障描述（docs/01 第 3 節第 8 點），不會從 LINE 送到這裡。\nsent_at 要帶時區：「昨天」「今天早上」靠它換算。",
+        "properties": {
+          "channel": {
+            "const": "internal_web",
+            "title": "Channel",
+            "type": "string"
+          },
+          "message_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "reporter_id": {
+            "title": "Reporter Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "message_id",
+          "reporter_id",
+          "text",
+          "sent_at",
+          "channel"
+        ],
+        "title": "IntakeMessageRequest",
+        "type": "object"
+      },
+      "IntakePatchRequest": {
+        "description": "PATCH 的請求：要改的欄位，加上一句修改原因（寫進稽核紀錄用）。",
+        "properties": {
+          "fields": {
+            "$ref": "#/components/schemas/IntakeFieldsPatch"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "IntakePatchRequest",
+        "type": "object"
+      },
+      "IntakeSubmitRequest": {
+        "description": "送出分析前，報修者必須在內部頁面確認過草稿（docs/01 第 4.3 節最後一項）。",
+        "properties": {
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirmed"
+        ],
+        "title": "IntakeSubmitRequest",
+        "type": "object"
+      },
       "KnowledgeQueryRequest": {
         "description": "請求格式照 docs/04 第 4.2 節。缺了 query 或 query 空白，會自動回 400 ErrorEnvelope。",
         "properties": {
@@ -432,6 +624,141 @@
           "query"
         ],
         "title": "KnowledgeQueryRequest",
+        "type": "object"
+      },
+      "LineEvent": {
+        "additionalProperties": true,
+        "description": "LINE Messaging API 的一個 webhook 事件，只取用得到的欄位；其他欄位原樣保留不處理。",
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineMessage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replyToken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replytoken"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "webhookEventId": {
+            "minLength": 1,
+            "title": "Webhookeventid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "webhookEventId",
+          "timestamp"
+        ],
+        "title": "LineEvent",
+        "type": "object"
+      },
+      "LineMessage": {
+        "additionalProperties": true,
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "LineMessage",
+        "type": "object"
+      },
+      "LineSource": {
+        "additionalProperties": true,
+        "properties": {
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userid"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "LineSource",
+        "type": "object"
+      },
+      "LineWebhookBody": {
+        "description": "LINE webhook 的內容。真實 LINE 和本機模擬器都送這個格式，\n模擬器才能跟真的走同一套處理（docs/06 第 7 節：不得維護兩套業務邏輯）。",
+        "properties": {
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/LineEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "LineWebhookBody",
         "type": "object"
       },
       "LoginRequest": {
@@ -694,6 +1021,26 @@
   "paths": {
     "/api/v1/cases": {
       "post": {
+        "description": "建立案件：產生 case_id、intake_id 與不透明的 case_code（docs/01 第 4.1 節）。\n只有登入的報修者可以建立（沒登入 401、其他角色 403）；reporter_id 取自登入身分。\n同一個人用同一個 Idempotency-Key 重送，回傳第一次建立的案件，不會開出兩個。",
+        "operationId": "create_case_api_v1_cases_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "content": {
@@ -703,7 +1050,17 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
           },
           "default": {
             "content": {
@@ -716,12 +1073,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "建立案件：產生 case_id、intake_id 與不透明的 case_code",
+        "summary": "Create Case",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       }
     },
     "/api/v1/cases/{case_id}": {
@@ -1062,12 +1417,15 @@
     },
     "/api/v1/cases/{case_id}/intake": {
       "get": {
+        "description": "取得目前的報修草稿、來源原文、缺漏與警示。報修者（自己的案件）、主管、稽核可以看。",
+        "operationId": "get_intake_api_v1_cases__case_id__intake_get",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
             }
           }
@@ -1081,7 +1439,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1104,24 +1462,35 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "取得目前的報修草稿、來源證據、缺漏與警示",
+        "summary": "Get Intake",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       },
       "patch": {
+        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n稽核紀錄在第 8 步接資料庫時一起寫。",
+        "operationId": "patch_intake_api_v1_cases__case_id__intake_patch",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakePatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1131,7 +1500,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1154,26 +1523,37 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "儲存人工修正，留下修改稽核紀錄",
+        "summary": "Patch Intake",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       }
     },
     "/api/v1/cases/{case_id}/intake/messages": {
       "post": {
+        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次。",
+        "operationId": "post_intake_message_api_v1_cases__case_id__intake_messages_post",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1183,7 +1563,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1206,26 +1586,53 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "接收新訊息，抽取欄位並回傳下一個必要追問",
+        "summary": "Post Intake Message",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       }
     },
     "/api/v1/cases/{case_id}/intake/submit": {
       "post": {
+        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。\n這一步狀態先改在記憶體裡；第 8 步改用 app/common/case_state.py。",
+        "operationId": "submit_intake_api_v1_cases__case_id__intake_submit_post",
         "parameters": [
           {
             "in": "path",
             "name": "case_id",
             "required": true,
             "schema": {
+              "title": "Case Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeSubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1235,7 +1642,7 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
           },
           "400": {
             "content": {
@@ -1258,12 +1665,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "驗證必要欄位，向共用狀態機提出進入分析",
+        "summary": "Submit Intake",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       }
     },
     "/api/v1/cases/{case_id}/knowledge-queries": {
@@ -1889,6 +2294,18 @@
     },
     "/api/v1/integrations/line-simulator/events": {
       "post": {
+        "description": "本機 LINE 模擬器：送跟真實 LINE 一樣格式的事件（含 webhookEventId），走同一個 _handle_line_events。\nLINE 或外網不能用時，展示改用這裡（docs/01 第 10 節）。不用簽章：只在本機展示用。",
+        "operationId": "line_simulator_events_api_v1_integrations_line_simulator_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineWebhookBody"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1898,7 +2315,17 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
           },
           "default": {
             "content": {
@@ -1911,16 +2338,34 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "本機 LINE 模擬事件：跟真實 webhook 走同一套處理",
+        "summary": "Line Simulator Events",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       }
     },
     "/api/v1/integrations/line/webhook": {
       "post": {
+        "description": "真實 LINE Official Account 的 webhook。LINE 平台送來的請求沒有 Demo 登入，靠簽章確認來源：\n.env 沒設定 LINE_CHANNEL_SECRET 回 503（改用模擬器）；簽章不對回 401，內容完全不處理。\n驗簽章要用原始的 bytes，所以不讓 FastAPI 先解析。",
+        "operationId": "line_webhook_api_v1_integrations_line_webhook_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Line-Signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Line-Signature"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1930,7 +2375,17 @@
                 }
               }
             },
-            "description": "成功"
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
           },
           "default": {
             "content": {
@@ -1943,12 +2398,10 @@
             "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
           }
         },
-        "summary": "真實 LINE webhook：驗證簽章、事件去重，只處理非敏感命令",
+        "summary": "Line Webhook",
         "tags": [
-          "M1"
-        ],
-        "x-contract": "docs/01 第 5.1 節",
-        "x-status": "planned"
+          "M1 報修受理"
+        ]
       }
     },
     "/api/v1/knowledge-answers/{knowledge_answer_id}": {

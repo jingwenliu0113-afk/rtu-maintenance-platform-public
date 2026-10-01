@@ -14,6 +14,15 @@ from app.main import app
 
 # 模組 → 契約規定的網址（方法, 路徑）
 MOUNTED = {
+    "M1 報修受理（docs/01 第 5.1 節）": [
+        ("post", "/api/v1/cases"),
+        ("post", "/api/v1/cases/{case_id}/intake/messages"),
+        ("get", "/api/v1/cases/{case_id}/intake"),
+        ("patch", "/api/v1/cases/{case_id}/intake"),
+        ("post", "/api/v1/cases/{case_id}/intake/submit"),
+        ("post", "/api/v1/integrations/line/webhook"),
+        ("post", "/api/v1/integrations/line-simulator/events"),
+    ],
     "M3 故障分析（docs/03 第 4.2、4.3 節）": [
         ("post", "/api/v1/cases/{case_id}/fault-analyses"),
         ("get", "/api/v1/cases/{case_id}/fault-analyses/latest"),

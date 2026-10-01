@@ -41,6 +41,7 @@ STATIC_DIR = WEB_DIR / "static"
 
 # 上方導覽：每接上一個模組的頁面，就多一行（跟 main.py 一樣由組長維護）
 NAV_LINKS = [
+    {"label": "M1 報修受理", "url": "/demo/intake"},
     {"label": "M3 故障分析", "url": "/demo/fault-analysis"},
     {"label": "M4 查手冊", "url": "/demo/knowledge"},
     {"label": "M5 主管工單", "url": "/demo/supervisor/work-orders"},
