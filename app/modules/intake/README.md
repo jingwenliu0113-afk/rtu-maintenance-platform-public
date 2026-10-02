@@ -32,11 +32,20 @@ LINE_CHANNEL_ACCESS_TOKEN=剛剛的 Channel access token
 ### 3. 設定 webhook
 
 1. LINE 要能從網路上連到這個網址：`https://你的網址/api/v1/integrations/line/webhook`（一定要 https）。
-   我們的伺服器只開在自己電腦（127.0.0.1），LINE 連不到，**要讓外面連進來之前先問組長**：
-   - 測試時可以用 tunnel 工具（例如 Cloudflare Tunnel、ngrok）臨時開一個 https 網址，**測完馬上關掉**
-   - tunnel 開著的時候，整個網站（包含不用密碼就能切換帳號的 Demo 登入）外面都連得到，不能長時間開
+   我們的伺服器只開在自己電腦（127.0.0.1），LINE 連不到，要用 tunnel 工具（例如 Cloudflare 的 cloudflared）臨時開一個 https 網址。
+   **tunnel 不要直接指到主程式**（不然整個網站，包含不用密碼就能切換帳號的 Demo 登入，外面都連得到），
+   要指到「**只放行 webhook 的閘道**」`line_gateway.py`：它只把 LINE 的 webhook 原封不動轉給主程式，其他網址一律 404。
+   開三個終端機，依序執行（Windows PowerShell；Mac 把 `.venv\Scripts\python` 換成 `.venv/bin/python`）：
+
+   ```
+   .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   .venv\Scripts\python -m app.modules.intake.line_gateway
+   cloudflared tunnel --url http://127.0.0.1:8090
+   ```
+
+   第三行會印出一個 `https://……trycloudflare.com` 的網址（每次開都不一樣）。**測完就按 Ctrl+C 把 tunnel 關掉**。
 2. LINE Developers Console →「Messaging API」分頁 → Webhook settings：
-   - Webhook URL 填上面的網址，按「Verify」，出現 Success 就代表簽章和網址都對
+   - Webhook URL 填「tunnel 的網址 + `/api/v1/integrations/line/webhook`」，按「Verify」，出現 Success 就代表簽章和網址都對
    - 打開「Use webhook」
 3. LINE Official Account Manager →「設定 → 回應設定」：
    - **Webhook 打開**
