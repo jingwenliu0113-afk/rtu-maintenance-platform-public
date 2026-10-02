@@ -87,7 +87,8 @@ def status_label(case_state: str) -> str:
     return STATUS_LABELS.get(case_state, "處理中")
 
 
-def _reply(action: Action, record: CaseRecord | None = None) -> list[dict[str, str]]:
+def build_replies(action: Action, record: CaseRecord | None = None) -> list[dict[str, str]]:
+    """白名單模板做出來的回覆（webhook 回覆和 line_api.notify_reporter 主動送都用這個）。"""
     if action == "ignored":
         return []
     values = {}
@@ -128,7 +129,7 @@ def handle(item: LineInput) -> dict[str, Any]:
         if previous is not None:
             return {**previous, "duplicate": True}
         action, record = _decide(item)
-        result = {"event_id": item.event_id, "duplicate": False, "action": action, "replies": _reply(action, record),
-                  "user": user_tag(item.line_user_id)}
+        result = {"event_id": item.event_id, "duplicate": False, "action": action,
+                  "replies": build_replies(action, record), "user": user_tag(item.line_user_id)}
         store.line_events[item.event_id] = result
         return result
