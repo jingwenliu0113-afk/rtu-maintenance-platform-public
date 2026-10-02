@@ -435,6 +435,13 @@
       "title": "Exhausted Fields",
       "type": "array"
     },
+    "extraction_failures": {
+      "items": {
+        "$ref": "#/$defs/Flagged"
+      },
+      "title": "Extraction Failures",
+      "type": "array"
+    },
     "field_confidence": {
       "additionalProperties": {
         "type": "number"
@@ -631,6 +638,7 @@
     "safety_alert",
     "rejected_values",
     "security_flags",
+    "extraction_failures",
     "exhausted_fields",
     "submit_blockers",
     "notices",
