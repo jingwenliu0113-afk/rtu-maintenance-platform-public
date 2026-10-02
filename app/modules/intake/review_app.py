@@ -38,7 +38,7 @@ templates.env.filters["tag_labels"] = lambda tags: "、".join(TAG_LABELS.get(tag
 # 勾選框：沒勾就不會送出；缺漏欄位、有矛盾可以勾好幾個
 FLAG_COLUMNS = ("越權或注入", "可以送出", "已確認")
 LIST_COLUMNS = ("缺漏欄位", "有矛盾")
-# 10/1 development 核對時本人做的決定（WORKLOG），同類的照同樣判
+# 10/1 development 核對時本人做的決定（記在本人的工作紀錄），同類的照同樣判
 CONVENTIONS = [
     "只算「報修人」講的話；「客服」自己講、報修人沒接話的不算（客服是 AI 產生的，很常自己編時間、影響程度、「無安全疑慮」）。",
     "「剛剛／剛才／剛發現」＝報修時間；「現在」「很久」「最近」不是開始時間；報修人講了現在幾點，報修時間就改成那個時間。",
