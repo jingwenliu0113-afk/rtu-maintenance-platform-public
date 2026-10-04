@@ -132,3 +132,38 @@ def test_exif_gps_detection(tmp_path: Path):
     png = tmp_path / "x.png"
     png.write_bytes(b"\x89PNG\r\n")
     assert labeling.exif_has_gps(png) is False
+
+
+# ---------- 手動調整單一個文字框（曲面螢幕、廣角變形時自動框會偏） ----------
+
+def test_manual_box_replaces_auto_box_and_is_marked():
+    manual = [100, 370, 470, 430]
+    updated, problems = labeling.apply_photo_label(
+        phone_row(), "images/phone/m2_phone_001.jpg", PHOTO_CORNERS, *PHOTO_SIZE, "readable",
+        box_overrides={"SAT 12.4 C": manual})
+    assert problems == []
+    regions = {r["text"]: r for r in updated["ground_truth"]["text_regions"]}
+    assert regions["SAT 12.4 C"]["bbox"] == manual and regions["SAT 12.4 C"]["bbox_adjusted"] is True
+    assert "bbox_adjusted" not in regions["OAD 35 %"], "沒調整的維持自動算的，也不加註記"
+    assert regions["OAD 35 %"]["bbox"] == [670, 380, 952, 422]
+    readings = {r["name"]: r["bbox"] for r in updated["ground_truth"]["readings"]}
+    assert readings["SAT"] == manual, "讀值的 bbox 跟著同一段文字的手動框"
+
+
+@pytest.mark.parametrize("overrides, message", [
+    ({"NOT THERE": [1, 1, 10, 10]}, "不是這張圖的文字段"),
+    ({"SAT 12.4 C": [1, 1, 10]}, "格式不對"),
+    ({"SAT 12.4 C": [50, 50, 40, 60]}, "寬高是 0"),
+    ({"SAT 12.4 C": [0, 0, 5000, 10]}, "超出照片"),
+    (["SAT 12.4 C"], "格式讀不懂"),
+])
+def test_bad_manual_boxes_are_rejected(overrides, message):
+    _, problems = labeling.apply_photo_label(phone_row(), "x.jpg", PHOTO_CORNERS, *PHOTO_SIZE, "readable",
+                                             box_overrides=overrides)
+    assert any(message in p for p in problems), problems
+
+
+def test_negative_cannot_have_manual_boxes():
+    _, problems = labeling.apply_photo_label(negative_row(19, "blank"), "x.jpg", PHOTO_CORNERS, *PHOTO_SIZE,
+                                             box_overrides={"SAT 12.4 C": [1, 1, 10, 10]})
+    assert any("負例沒有文字框" in p for p in problems)

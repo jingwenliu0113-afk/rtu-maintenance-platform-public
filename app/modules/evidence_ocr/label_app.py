@@ -92,12 +92,16 @@ def create_app(labels: Path = LABELS) -> FastAPI:
                             "詳細資料 →「移除內容和個人資訊」，或把手機相機的位置標記關掉重拍。")
         if photo is not None and photo.stat().st_size > MAX_PHOTO_BYTES:
             warnings.append("照片超過 10 MB（docs/02 第 4.1 節的上限），請把手機相機的解析度調低重拍。")
+        # 之前手動調整過的文字框：重新打開這張時要顯示出來，不然再存一次就被自動算的框蓋掉
+        saved_overrides = {region["text"]: region["bbox"] for region in truth.get("text_regions") or []
+                           if region.get("bbox_adjusted")}
         payload = {
             "image_url": f"/image/{row['image_id']}",
             "needs_corners": needs_corners(row),
             "corners": (form or {}).get("corners") or truth.get("screen_region"),
             "frame": screen_frame(row) if phone else None,
             "regions": truth.get("reference_text_regions", []) if phone else [],
+            "overrides": (form or {}).get("box_overrides", saved_overrides),
             "corner_names": list(CORNER_NAMES),
         }
         return render(request, "evidence_ocr/label_photo.html", {
@@ -131,22 +135,32 @@ def create_app(labels: Path = LABELS) -> FastAPI:
         try:
             corners = json.loads(form.get("corners") or "null")
             width, height = int(form.get("width") or 0), int(form.get("height") or 0)
+            # 手動拖過的文字框，格式 {"SAT 12.4 C": [x0, y0, x1, y1]}；沒有調整就是 {}
+            box_overrides = json.loads(form.get("box_overrides") or "{}")
         except ValueError:
-            corners, width, height = None, 0, 0
+            corners, width, height, box_overrides = None, 0, 0, {}
             problems.append("點的位置讀不懂，請重新整理頁面再點一次")
         issues = form.getlist("quality_issues")
         updated, row_problems = apply_photo_label(
             item["row"], item["photo"].relative_to(labels.parent).as_posix(), corners, width, height,
-            form.get("quality_status"), issues)
+            form.get("quality_status"), issues, box_overrides)
         problems += row_problems
         if problems:
-            return photo_page(request, item, problems, {"corners": corners, "quality_issues": issues}, 422)
+            return photo_page(request, item, problems,
+                              {"corners": corners, "quality_issues": issues, "box_overrides": box_overrides}, 422)
         rows = [updated if row["image_id"] == image_id else row for row in load_rows(labels)]
         save_rows(labels, rows)
-        # 下一張有照片、還沒標的（從這張之後找，找不到再從頭找）；都標完了回清單
-        pending = [i["row"]["image_id"] for i in items() if i["state"] == "待標"]
-        ids = [i["row"]["image_id"] for i in items()]
-        after = [i for i in pending if ids.index(i) > ids.index(image_id)] or pending
+        # 下一張要去哪：
+        #   1. 這張之後還有「待標」的 → 去那張（第一次標註時一張接一張）
+        #   2. 都標完了 → 去清單上的下一張有照片的（回頭檢查、調整框時一張接一張）
+        #   3. 已經是最後一張 → 回清單
+        all_items = items()
+        ids = [i["row"]["image_id"] for i in all_items]
+        here = ids.index(image_id)
+        pending = [i["row"]["image_id"] for i in all_items if i["state"] == "待標"]
+        after = [i for i in pending if ids.index(i) > here] or pending
+        if not after:
+            after = [i["row"]["image_id"] for i in all_items[here + 1:] if i["photo"] is not None]
         return RedirectResponse(f"/photo/{after[0]}" if after else "/", status_code=303)
 
     @app.get("/image/{image_id}")

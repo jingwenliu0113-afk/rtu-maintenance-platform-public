@@ -211,15 +211,43 @@ def reading_text(reading: dict[str, Any]) -> str:
     return f"{reading['name']} {shown} {reading['unit']}"
 
 
+def check_box_overrides(overrides: Any, texts: list[str], width: int, height: int) -> list[str]:
+    """
+    檢查網頁送來的「手動調整文字框」。格式：{"SAT 12.4 C": [x0, y0, x1, y1], ...}
+
+    - 名稱（字典的 key）一定要是這張圖原本就有的文字段，不能憑空多一個框
+    - 框要在照片裡面，而且左上角要在右下角的左上方（寬高都大於 0）
+    """
+    if not isinstance(overrides, dict):
+        return ["手動調整的文字框格式讀不懂，請重新整理頁面"]
+    problems = []
+    for text, box in overrides.items():
+        if text not in texts:
+            problems.append(f"「{text}」不是這張圖的文字段，不能手動加框")
+            continue
+        if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
+            problems.append(f"「{text}」的框格式不對")
+            continue
+        x0, y0, x1, y1 = box
+        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            problems.append(f"「{text}」的框超出照片，或寬高是 0")
+    return problems
+
+
 def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[list[float]] | None,
                       width: int, height: int, quality_status: str | None = None,
-                      quality_issues: list[str] | None = None) -> tuple[dict[str, Any], list[str]]:
+                      quality_issues: list[str] | None = None,
+                      box_overrides: dict[str, list[float]] | None = None) -> tuple[dict[str, Any], list[str]]:
     """
     把網頁上點的 4 個角存回這一筆。回傳 (更新後的資料, 問題)；有問題就不套用。
 
     手機實拍：screen_region、text_regions、readings 的 bbox 換成照片裡的位置，bbox_pending_human_label 改 false。
     負例實拍：screen_region（非設備畫面為 null）、來源改成實拍。
     兩種都不動 manual_review：確認要在 Excel 核對表自己填。
+
+    box_overrides：使用者在網頁上手動拖過的文字框（只有手機實拍有）。
+    透視轉換假設螢幕是平的，對著曲面螢幕拍、或鏡頭有廣角變形時，自動算出的框會偏，所以允許逐個調整。
+    調整過的那一段會多一個 "bbox_adjusted": true，看得出哪些框是人調的、哪些是自動算的。
     """
     problems: list[str] = []
     if width <= 0 or height <= 0:
@@ -235,6 +263,12 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     if row["kind"] == "phone_recapture" and quality_status != "readable":
         # 手機實拍這 30 張是「看得清楚、但有角度／距離／亮度／反光變化」的照片；拍壞了就重拍，不要改成負例
         problems.append("手機實拍要是看得清楚的照片（readable）；拍到看不清楚，請重拍這一張")
+    overrides = box_overrides or {}
+    if row["kind"] == "phone_recapture":
+        texts = [region["text"] for region in row["ground_truth"]["reference_text_regions"]]
+        problems += check_box_overrides(overrides, texts, width, height)
+    elif overrides:
+        problems.append("負例沒有文字框，不能手動調整")
     if problems:
         return row, problems
 
@@ -246,10 +280,17 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     truth["screen_region"] = corners_int
 
     if row["kind"] == "phone_recapture":
+        # 1. 先用透視轉換，把拍攝目標上每段字的位置換算成照片裡的框
         h = homography(screen_frame(row), corners)
         regions = [{"text": region["text"], "bbox": project_box(h, region["bbox"], width, height)}
                    for region in truth["reference_text_regions"]]
+        # 2. 有手動調整過的，用手動的框取代自動算的，並註記是人調的
+        for region in regions:
+            if region["text"] in overrides:
+                region["bbox"] = [round(value) for value in overrides[region["text"]]]
+                region["bbox_adjusted"] = True
         truth["text_regions"] = regions
+        # 3. 讀值的 bbox 跟同一段文字的框一致（例如讀值 SAT 用「SAT 12.4 C」那一段的框）
         boxes = {region["text"]: region["bbox"] for region in regions}
         for reading in truth["readings"]:
             box = boxes.get(reading_text(reading))

@@ -6,7 +6,11 @@
   #stage img { display: block; width: 100%; height: auto; }
   #overlay { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
   #overlay .handle { cursor: grab; }
+  #overlay .box { cursor: move; }
+  #overlay .box-handle { cursor: nwse-resize; }
   .stage-scroll { overflow: auto; max-height: 80vh; border: 1px solid var(--bs-border-color); background: #222; }
+  #box-list .list-group-item { padding: .25rem .5rem; }
+  #box-list .list-group-item.active { background: #e0f7fa; color: #000; border-color: #00bcd4; }
 </style>
 {% endblock %}
 {% block content %}
@@ -45,8 +49,14 @@
       </div>
     </div>
     <p class="small text-body-secondary mt-2 mb-0">
-      綠色：你點的螢幕範圍。{% if phone %}黃色：拍攝目標上每段字換算到照片裡的位置；紅色虛線：存下來的 bbox（黃色的外框）。
-      黃框沒有蓋住字，就拖動綠色的角。{% endif %}
+      <span style="color:#00a85a">綠色</span>：你點的螢幕範圍（拖動角可以調整）。
+      {% if phone %}
+      <span style="color:#c99a00">黃色</span>：用透視轉換算出每段字的位置（參考用）。
+      <span style="color:#d6335c">紅色虛線</span>：自動算出、會存下來的文字框。
+      <span style="color:#0097a7">藍綠色實線</span>：你手動調整過的文字框。<br>
+      框沒蓋好字：<strong>點那個框選取它</strong>，拖框的中間可以移動、拖右下角的小方塊可以改大小、拖左上角的小方塊改另一邊；
+      也可以用鍵盤方向鍵微調（按住 Shift 一次移 10 px）。
+      {% endif %}
     </p>
   </div>
 
@@ -55,6 +65,7 @@
       <input type="hidden" name="corners" id="corners">
       <input type="hidden" name="width" id="width">
       <input type="hidden" name="height" id="height">
+      <input type="hidden" name="box_overrides" id="box-overrides" value="{}">
       {% if phone %}
       <input type="hidden" name="quality_status" value="readable">
       <h2 class="h6">品質問題（照片看得清楚，但有這些狀況就勾）</h2>
@@ -73,6 +84,15 @@
       <p class="small text-body-secondary mt-2">存檔只更新位置和品質，不會改成已確認。</p>
     </form>
 
+    {% if phone %}
+    {# 每段文字的框：自動或手動；點名稱選取框，「還原」改回自動算的框 #}
+    <div class="d-flex align-items-baseline justify-content-between mt-3">
+      <h2 class="h6 mb-1">文字框</h2>
+      <button type="button" class="btn btn-link btn-sm p-0" id="restore-all">全部還原成自動</button>
+    </div>
+    <ul class="list-group small" id="box-list"></ul>
+    {% endif %}
+
     <h2 class="h6 mt-3">這張的標準答案</h2>
     <dl class="small mb-0">
       <dt>警報碼</dt><dd>{{ truth.alarm_code or "（沒有）" }}</dd>
@@ -86,22 +106,36 @@
 </div>
 
 <script>
-// 透視轉換跟 labeling.py 是同一套算法：這裡只是預覽，存檔時伺服器會用你點的 4 個角重算
+// =============================================================================
+// 照片標註頁的互動：點螢幕 4 個角、自動換算文字框、手動調整單一個文字框
+//
+// 座標一律用「原始照片的像素」：SVG 的 viewBox 設成照片的寬高，
+// 所以不管畫面放大縮小，存下來的數字都一樣。
+// 這裡畫的框只是預覽；存檔時伺服器（labeling.py）會用同一套算法重算自動框，再套用手動調整的框。
+// =============================================================================
+
 const DATA = {{ payload|tojson }};
 const svg = document.getElementById("overlay");
 const img = document.getElementById("photo");
 const NS = "http://www.w3.org/2000/svg";
-let corners = (DATA.corners || []).map(p => [p[0], p[1]]);
-let dragging = -1;
-let W = 0, H = 0;
 
+// ---------- 狀態 ----------
+let corners = (DATA.corners || []).map(p => [p[0], p[1]]);   // 螢幕的 4 個角（左上、右上、右下、左下）
+let overrides = {...(DATA.overrides || {})};                  // 手動調整過的文字框：{文字: [x0, y0, x1, y1]}
+let selected = null;                                          // 目前選取的文字框（用文字當名字），沒選是 null
+let drag = null;                                              // 正在拖什麼（見 onPointerDown）
+let W = 0, H = 0;                                             // 照片的原始寬高
+
+// ---------- 透視轉換（跟 labeling.py 同一套算法） ----------
+
+// 高斯消去法：解 A·x = b
 function solve(A, b) {
   const n = b.length, M = A.map((row, i) => [...row, b[i]]);
   for (let c = 0; c < n; c++) {
-    let p = c;
+    let p = c;                                                  // 找這一欄絕對值最大的列當主元，數值比較穩
     for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
     [M[c], M[p]] = [M[p], M[c]];
-    if (Math.abs(M[c][c]) < 1e-12) return null;
+    if (Math.abs(M[c][c]) < 1e-12) return null;                 // 4 個點圍不成四邊形
     for (let r = 0; r < n; r++) {
       if (r === c) continue;
       const f = M[r][c] / M[c][c];
@@ -110,6 +144,8 @@ function solve(A, b) {
   }
   return M.map((row, i) => row[n] / row[i]);
 }
+
+// 由 4 組對應點算出透視轉換的 8 個係數（第 9 個固定是 1）
 function homography(src, dst) {
   const A = [], b = [];
   for (let i = 0; i < 4; i++) {
@@ -119,90 +155,256 @@ function homography(src, dst) {
   }
   return solve(A, b);
 }
+
+// 把拍攝目標上的一點 (x, y) 換算到照片裡
 function project(h, x, y) {
   const w = h[6] * x + h[7] * y + 1;
   return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
 }
-function el(name, attrs, text) {
+
+// 自動算出每段字在照片裡的位置：
+//   quad：拍攝目標上的長方形框換算過來的四邊形（斜的，黃色）
+//   bbox：quad 的外框，水平的長方形 [x0, y0, x1, y1]（紅色虛線，會存下來的格式）
+function autoRegions() {
+  if (corners.length !== 4 || !DATA.frame) return [];
+  const h = homography(DATA.frame, corners);
+  if (!h) return [];
+  return DATA.regions.map(region => {
+    const [x0, y0, x1, y1] = region.bbox;
+    const quad = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => project(h, x, y));
+    const xs = quad.map(p => p[0]), ys = quad.map(p => p[1]);
+    const bbox = [clamp(Math.round(Math.min(...xs)), 0, W), clamp(Math.round(Math.min(...ys)), 0, H),
+                  clamp(Math.round(Math.max(...xs)), 0, W), clamp(Math.round(Math.max(...ys)), 0, H)];
+    return {text: region.text, quad, bbox};
+  });
+}
+
+// 一段字最後要存的框：手動調整過就用手動的，否則用自動算的
+function finalBox(region) {
+  return overrides[region.text] || region.bbox;
+}
+
+// ---------- 小工具 ----------
+
+function clamp(value, low, high) {
+  return Math.min(high, Math.max(low, value));
+}
+
+// 在 SVG 上加一個圖形，attrs 是屬性、data 是要記在 dataset 上的資料（給點擊時辨認用）
+function el(name, attrs, text, data) {
   const node = document.createElementNS(NS, name);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  for (const [k, v] of Object.entries(data || {})) node.dataset[k] = v;
   if (text) node.textContent = text;
   svg.appendChild(node);
   return node;
 }
+
+// 滑鼠在畫面上的位置 → 原始照片的像素座標（放大縮小都換算得對）
 function toImage(event) {
   const pt = svg.createSVGPoint();
   pt.x = event.clientX; pt.y = event.clientY;
   const p = pt.matrixTransform(svg.getScreenCTM().inverse());
-  return [Math.min(W, Math.max(0, p.x)), Math.min(H, Math.max(0, p.y))];
+  return [clamp(p.x, 0, W), clamp(p.y, 0, H)];
 }
+
+// 讓框保持合理：在照片裡面，而且至少 2 px 寬高
+function normalizeBox([x0, y0, x1, y1]) {
+  x0 = clamp(Math.round(x0), 0, W - 2); y0 = clamp(Math.round(y0), 0, H - 2);
+  x1 = clamp(Math.round(x1), x0 + 2, W); y1 = clamp(Math.round(y1), y0 + 2, H);
+  return [x0, y0, x1, y1];
+}
+
+// ---------- 畫面 ----------
 
 function draw() {
   svg.replaceChildren();
-  const unit = W / 400, font = W / 70;
-  if (corners.length === 4 && DATA.frame) {
-    const h = homography(DATA.frame, corners);
-    if (h) for (const region of DATA.regions) {
-      const [x0, y0, x1, y1] = region.bbox;
-      const quad = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => project(h, x, y));
-      const xs = quad.map(p => p[0]), ys = quad.map(p => p[1]);
-      const bx0 = Math.min(...xs), by0 = Math.min(...ys);
-      el("rect", {x: bx0, y: by0, width: Math.max(...xs) - bx0, height: Math.max(...ys) - by0, fill: "none",
-                  stroke: "#ff3b6b", "stroke-width": unit * 0.6, "stroke-dasharray": `${unit * 2} ${unit}`});
-      el("polygon", {points: quad.map(p => p.join(",")).join(" "), fill: "rgba(255,214,0,0.15)",
-                     stroke: "#ffd600", "stroke-width": unit * 0.6});
-      el("text", {x: bx0, y: by0 - unit, fill: "#ffd600", "font-size": font * 0.7, stroke: "#000",
-                  "stroke-width": unit * 0.3, "paint-order": "stroke"}, region.text);
+  const unit = W / 400, font = W / 70;                        // 線寬、字大小跟照片大小成比例
+  const regions = autoRegions();
+
+  // 1. 黃色：自動換算的斜四邊形（參考用，不能拖）
+  for (const region of regions) {
+    el("polygon", {points: region.quad.map(p => p.join(",")).join(" "), fill: "rgba(255,214,0,0.12)",
+                   stroke: "#ffd600", "stroke-width": unit * 0.5, "pointer-events": "none"});
+  }
+
+  // 2. 會存下來的文字框：紅色虛線＝自動，藍綠色實線＝手動；選取中的框比較粗
+  for (const region of regions) {
+    const [x0, y0, x1, y1] = finalBox(region);
+    const manual = region.text in overrides;
+    const isSelected = region.text === selected;
+    el("rect", {x: x0, y: y0, width: x1 - x0, height: y1 - y0, class: "box",
+                fill: isSelected ? "rgba(0,188,212,0.15)" : "rgba(0,0,0,0)",   // 透明但點得到
+                stroke: manual ? "#00bcd4" : "#ff3b6b", "stroke-width": unit * (isSelected ? 1.2 : 0.6),
+                "stroke-dasharray": manual ? "none" : `${unit * 2} ${unit}`},
+       null, {kind: "box", text: region.text});
+    el("text", {x: x0, y: y0 - unit, fill: manual ? "#00bcd4" : "#ffd600", "font-size": font * 0.7,
+                stroke: "#000", "stroke-width": unit * 0.3, "paint-order": "stroke", "pointer-events": "none"},
+       manual ? `${region.text}（手動）` : region.text);
+  }
+
+  // 3. 選取中的框：左上、右下各一個小方塊，拖它們可以改大小
+  const current = regions.find(region => region.text === selected);
+  if (current) {
+    const [x0, y0, x1, y1] = finalBox(current);
+    const size = unit * 5;
+    for (const [corner, x, y] of [["tl", x0, y0], ["br", x1, y1]]) {
+      el("rect", {x: x - size / 2, y: y - size / 2, width: size, height: size, class: "box-handle",
+                  fill: "#00bcd4", stroke: "#fff", "stroke-width": unit * 0.4},
+         null, {kind: "resize", text: current.text, corner});
     }
   }
+
+  // 4. 綠色：螢幕範圍和 4 個角（畫在最上層，才點得到）
   if (corners.length > 1) {
     el(corners.length === 4 ? "polygon" : "polyline", {points: corners.map(p => p.join(",")).join(" "),
-       fill: "none", stroke: "#00e676", "stroke-width": unit});
+       fill: "none", stroke: "#00e676", "stroke-width": unit, "pointer-events": "none"});
   }
   corners.forEach((p, i) => {
-    const handle = el("circle", {cx: p[0], cy: p[1], r: unit * 4, fill: "rgba(0,230,118,0.35)",
-                                 stroke: "#00e676", "stroke-width": unit, class: "handle"});
-    handle.dataset.index = i;
+    el("circle", {cx: p[0], cy: p[1], r: unit * 4, fill: "rgba(0,230,118,0.35)",
+                  stroke: "#00e676", "stroke-width": unit, class: "handle"}, null, {kind: "corner", index: i});
     el("text", {x: p[0] + unit * 5, y: p[1] - unit * 5, fill: "#00e676", "font-size": font, stroke: "#000",
-                "stroke-width": unit * 0.4, "paint-order": "stroke"}, `${i + 1} ${DATA.corner_names[i]}`);
+                "stroke-width": unit * 0.4, "paint-order": "stroke", "pointer-events": "none"},
+       `${i + 1} ${DATA.corner_names[i]}`);
   });
+
+  renderBoxList(regions);
+  syncForm();
+}
+
+// 右邊的文字框清單：每段字一列，顯示自動／手動，可以選取或還原
+function renderBoxList(regions) {
+  const list = document.getElementById("box-list");
+  if (!list) return;                                          // 負例沒有文字框
+  list.replaceChildren();
+  if (!regions.length) {
+    list.innerHTML = '<li class="list-group-item text-body-secondary">點好 4 個角後才會出現</li>';
+    return;
+  }
+  for (const region of regions) {
+    const manual = region.text in overrides;
+    const item = document.createElement("li");
+    item.className = "list-group-item d-flex align-items-center gap-2" + (region.text === selected ? " active" : "");
+    item.innerHTML = `<button type="button" class="btn btn-link btn-sm p-0 text-start flex-grow-1"></button>
+                      <span class="badge ${manual ? "text-bg-info" : "text-bg-light"}">${manual ? "手動" : "自動"}</span>`;
+    item.querySelector("button").textContent = region.text;   // 用 textContent，避免文字被當成 HTML
+    item.querySelector("button").addEventListener("click", () => { selected = region.text; draw(); });
+    if (manual) {
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "btn btn-outline-secondary btn-sm py-0";
+      restore.textContent = "還原";
+      restore.addEventListener("click", () => { delete overrides[region.text]; draw(); });
+      item.appendChild(restore);
+    }
+    list.appendChild(item);
+  }
+}
+
+// 把目前的狀態寫進表單的隱藏欄位，按「存檔」時送給伺服器
+function syncForm() {
   document.getElementById("corners").value = DATA.needs_corners && corners.length === 4
     ? JSON.stringify(corners.map(p => [Math.round(p[0]), Math.round(p[1])])) : "null";
   document.getElementById("width").value = W;
   document.getElementById("height").value = H;
+  document.getElementById("box-overrides").value = JSON.stringify(overrides);
   const hint = document.getElementById("hint");
   if (hint) hint.textContent = corners.length < 4
     ? `請點面板螢幕的第 ${corners.length + 1} 個角：${DATA.corner_names[corners.length]}`
-    : "4 個角都點好了；不對可以拖動綠色的角";
+    : "4 個角都點好了；框沒蓋好字，可以點框來調整";
   document.getElementById("save").disabled = DATA.needs_corners && corners.length !== 4;
 }
 
+// ---------- 滑鼠操作 ----------
+//
+// 按下去的時候，看點到的是什麼（記在圖形的 dataset.kind）：
+//   corner：螢幕的角 → 拖動它
+//   resize：選取框的小方塊 → 拖動改大小
+//   box   ：文字框 → 選取它，並開始拖動（移動整個框）
+//   空白處：還沒點滿 4 個角就新增一個角；點滿了就取消選取
+function onPointerDown(event) {
+  const target = event.target.dataset || {};
+  const point = toImage(event);
+  const regions = autoRegions();
+  if (target.kind === "corner") {
+    drag = {kind: "corner", index: Number(target.index)};
+  } else if (target.kind === "resize") {
+    drag = {kind: "resize", text: target.text, corner: target.corner};
+  } else if (target.kind === "box") {
+    selected = target.text;
+    const region = regions.find(r => r.text === target.text);
+    drag = {kind: "move", text: target.text, start: point, original: [...finalBox(region)]};
+  } else if (corners.length < 4) {
+    corners.push(point);
+  } else {
+    selected = null;
+  }
+  if (drag) svg.setPointerCapture(event.pointerId);           // 拖出框外也繼續收到滑鼠移動
+  draw();
+}
+
+function onPointerMove(event) {
+  if (!drag) return;
+  const [x, y] = toImage(event);
+  if (drag.kind === "corner") {
+    corners[drag.index] = [x, y];                              // 手動調整過的框不會跟著動，只有自動框會重算
+  } else if (drag.kind === "move") {
+    // 整個框跟著滑鼠平移：新位置 = 原本位置 + 滑鼠移動的距離，並保持在照片裡
+    const [x0, y0, x1, y1] = drag.original;
+    const dx = clamp(x - drag.start[0], -x0, W - x1);
+    const dy = clamp(y - drag.start[1], -y0, H - y1);
+    const moved = normalizeBox([x0 + dx, y0 + dy, x1 + dx, y1 + dy]);
+    // 只是點一下選取、沒有真的移動，就不要把自動框變成「手動」
+    if (!(drag.text in overrides) && moved.every((v, i) => v === drag.original[i])) return;
+    overrides[drag.text] = moved;
+  } else if (drag.kind === "resize") {
+    // 拖左上角就改 x0、y0；拖右下角就改 x1、y1
+    const region = autoRegions().find(r => r.text === drag.text);
+    const [x0, y0, x1, y1] = finalBox(region);
+    overrides[drag.text] = drag.corner === "tl" ? normalizeBox([Math.min(x, x1 - 2), Math.min(y, y1 - 2), x1, y1])
+                                                : normalizeBox([x0, y0, Math.max(x, x0 + 2), Math.max(y, y0 + 2)]);
+  }
+  draw();
+}
+
+// 鍵盤微調選取中的框：方向鍵移 1 px，按住 Shift 移 10 px
+function onKeyDown(event) {
+  const moves = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+  if (!selected || !(event.key in moves) || event.target.closest("input, select, textarea")) return;
+  event.preventDefault();                                     // 不要讓方向鍵捲動畫面
+  const step = event.shiftKey ? 10 : 1;
+  const [dx, dy] = moves[event.key].map(v => v * step);
+  const region = autoRegions().find(r => r.text === selected);
+  if (!region) return;
+  const [x0, y0, x1, y1] = finalBox(region);
+  const mx = clamp(dx, -x0, W - x1), my = clamp(dy, -y0, H - y1);
+  overrides[selected] = normalizeBox([x0 + mx, y0 + my, x1 + mx, y1 + my]);
+  draw();
+}
+
+// ---------- 啟動 ----------
+
 function start() {
   W = img.naturalWidth; H = img.naturalHeight;
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);                // 讓 SVG 座標＝原始照片的像素
   draw();
 }
 if (img.complete && img.naturalWidth) start(); else img.addEventListener("load", start);
 
 if (DATA.needs_corners) {
-  svg.addEventListener("pointerdown", event => {
-    const index = event.target.dataset ? event.target.dataset.index : undefined;
-    if (index !== undefined) {
-      dragging = Number(index);
-      svg.setPointerCapture(event.pointerId);
-    } else if (corners.length < 4) {
-      corners.push(toImage(event));
-      draw();
-    }
-  });
-  svg.addEventListener("pointermove", event => {
-    if (dragging < 0) return;
-    corners[dragging] = toImage(event);
+  svg.addEventListener("pointerdown", onPointerDown);
+  svg.addEventListener("pointermove", onPointerMove);
+  svg.addEventListener("pointerup", () => { drag = null; });
+  document.addEventListener("keydown", onKeyDown);
+  // 重新點 4 個角：手動調整的框是依照舊的位置調的，有調過就先問一聲
+  document.getElementById("reset").addEventListener("click", () => {
+    if (Object.keys(overrides).length && !confirm("重新點角會清掉手動調整過的文字框，確定嗎？")) return;
+    corners = []; overrides = {}; selected = null;
     draw();
   });
-  svg.addEventListener("pointerup", () => { dragging = -1; });
-  document.getElementById("reset").addEventListener("click", () => { corners = []; draw(); });
 }
+const restoreAll = document.getElementById("restore-all");
+if (restoreAll) restoreAll.addEventListener("click", () => { overrides = {}; selected = null; draw(); });
 document.getElementById("zoom").addEventListener("change", event => {
   document.getElementById("stage").style.width = `${event.target.value}%`;
 });

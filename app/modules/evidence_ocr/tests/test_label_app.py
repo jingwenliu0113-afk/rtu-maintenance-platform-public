@@ -114,3 +114,32 @@ def test_double_extension_is_explained(client, tmp_path):
     (tmp_path / "images/phone/m2_phone_002.jpg.jpeg").write_bytes(jpeg())
     page = client.get("/").text
     assert "m2_phone_002.jpg.jpeg 多了一個副檔名，請改成 m2_phone_002.jpeg" in page
+
+
+def test_manual_box_is_saved_and_shown_again(client, labels):
+    """手動調整的框存下來後，重新打開頁面要帶出來，不然再存一次會被自動框蓋掉。"""
+    manual = [100, 370, 470, 430]
+    response = client.post("/photo/M2-PHONE-001",
+                           data={**save_form(), "box_overrides": json.dumps({"SAT 12.4 C": manual})},
+                           follow_redirects=False)
+    assert response.status_code == 303
+    region = next(r for r in row_of(labels, "M2-PHONE-001")["ground_truth"]["text_regions"] if r["text"] == "SAT 12.4 C")
+    assert region["bbox"] == manual and region["bbox_adjusted"] is True
+    assert '"overrides": {"SAT 12.4 C": [100, 370, 470, 430]}' in client.get("/photo/M2-PHONE-001").text
+
+
+def test_bad_manual_box_is_not_saved(client, labels):
+    before = row_of(labels, "M2-PHONE-001")
+    response = client.post("/photo/M2-PHONE-001",
+                           data={**save_form(), "box_overrides": json.dumps({"SAT 12.4 C": [50, 50, 40, 60]})})
+    assert response.status_code == 422 and "寬高是 0" in response.text
+    assert row_of(labels, "M2-PHONE-001") == before
+
+
+def test_after_everything_is_labeled_save_goes_to_next_photo(client, labels, tmp_path):
+    """回頭檢查時：存完一張，跳到清單上的下一張有照片的，方便逐張調整。"""
+    (tmp_path / "images/phone/m2_phone_002.jpg").write_bytes(jpeg(filler=b"2"))
+    client.post("/photo/M2-PHONE-002", data=save_form(), follow_redirects=False)
+    client.post("/photo/M2-PHONE-001", data=save_form(), follow_redirects=False)
+    response = client.post("/photo/M2-PHONE-001", data=save_form(), follow_redirects=False)
+    assert response.headers["location"] == "/photo/M2-PHONE-002"
