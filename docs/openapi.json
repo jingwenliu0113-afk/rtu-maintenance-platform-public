@@ -346,7 +346,7 @@
         "type": "object"
       },
       "EvidenceReviewRequest": {
-        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值（例如 alarm_code、readings），decision 為 correct 時必填。",
+        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值，decision 為 correct 時必填，格式：\n    {\"alarm_code\": \"E07\" 或 null（畫面上沒有警報碼）, \"readings\": [{\"name\": \"SAT\", \"value\": 18.4, \"unit\": \"C\"}]}\n理由（reason）必填，不能只有空白。",
         "properties": {
           "corrections": {
             "additionalProperties": true,
@@ -1299,7 +1299,7 @@
     },
     "/api/v1/cases/{case_id}/evidence": {
       "get": {
-        "description": "列出案件的所有證據（依上傳時間），供後續模組依 evidence_id 引用。\n每筆附上最新一次 OCR 的品質狀態、警報碼與覆核狀態；還沒辨識的是空值。\n要先登入（沒登入 401）；這個人能不能看這個案件，接資料庫時再查（組長 10/1 決定）。\nGolden Case 的假資料案件會多列出假資料那一筆。",
+        "description": "列出案件的所有證據（依上傳時間），供後續模組依 evidence_id 引用。\n每筆附上最新一次 OCR 的品質狀態、警報碼與現在的覆核狀態；還沒辨識的是空值。\n權限：報修者、主管、技師、稽核，而且要能存取這個案件（看不到一律 404）；Demo 管理 403。\nGolden Case 的假資料案件會多列出假資料那一筆。",
         "operationId": "list_case_evidence_api_v1_cases__case_id__evidence_get",
         "parameters": [
           {
@@ -1352,7 +1352,7 @@
     },
     "/api/v1/cases/{case_id}/evidence/images": {
       "post": {
-        "description": "上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。\n\n檢查順序：登入的報修者或主管（沒登入 401、其他角色 403）→ case_id 格式 → 宣稱的格式 →\n大小 ≤ 10 MB → 檔案開頭真的是 JPEG／PNG／WebP → 能解碼 → 短邊至少 200 px。\n不合格回 400，錯誤代碼見 image_files.py；不合格的檔案不會被存下來。",
+        "description": "上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。\n\n檢查順序：登入（沒登入 401）→ 角色（報修者、主管、技師，其他 403）→ case_id 格式 →\n案件存在而且這個人能存取（共用的案件權限：報修者只能傳自己報修的案件、技師只能傳指派給自己的案件；\n看不到一律 404）→ 案件還沒結束（已結案、已拒絕回 409）→ 宣稱的格式 → 大小 ≤ 10 MB →\n檔案開頭真的是 JPEG／PNG／WebP → 能解碼 → 短邊至少 200 px。\n不合格回 400，錯誤代碼見 image_files.py；不合格的檔案不會被存下來。\n\n技師上傳的是完工照片：只存檔，不需要辨識和覆核，給 M5 的完工附件引用。\n同一個案件已經有一模一樣的照片（SHA-256 相同）時，照樣存成新的一筆，並在 warnings 提醒（docs/02 第 10 節）。\nasset_id 只當關聯資料，辨識時完全不會用到。",
         "operationId": "upload_evidence_image_api_v1_cases__case_id__evidence_images_post",
         "parameters": [
           {
@@ -2127,7 +2127,7 @@
     },
     "/api/v1/evidence/{evidence_id}": {
       "get": {
-        "description": "取得原圖中繼資料、最新一次的 OCR 結果、信心與覆核狀態。還沒做過 OCR 時，辨識欄位是空值。\n要先登入（沒登入 401）；證據是不是屬於這個人能看的案件，接資料庫時再查（組長 10/1 決定）。",
+        "description": "取得原圖中繼資料、最新一次的 OCR 結果、信心與覆核狀態。還沒做過 OCR 時，辨識欄位是空值。\n\nreview_status 是「最新一次辨識結果」現在的覆核狀態；模型讀到的值不會因為人工修正而改變（docs/02 第 5.5 節）。\n還沒經過人工確認或修正時，needs_human_review 一律是 true（docs/02 第 5.5 節：後續模組要收到警示）。\n權限：報修者、主管、技師、稽核，而且要能存取這張照片的案件（看不到一律 404）；Demo 管理 403。",
         "operationId": "get_evidence_api_v1_evidence__evidence_id__get",
         "parameters": [
           {
@@ -2180,7 +2180,7 @@
     },
     "/api/v1/evidence/{evidence_id}/ocr": {
       "post": {
-        "description": "對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，\n不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。\n\n只有登入的報修者或主管可以執行（沒登入 401、其他角色 403）。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次。",
+        "description": "對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，\n不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。\n\n權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；\n看不到的案件一律 404。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。",
         "operationId": "run_evidence_ocr_api_v1_evidence__evidence_id__ocr_post",
         "parameters": [
           {
@@ -2404,7 +2404,7 @@
     },
     "/api/v1/evidence/{evidence_id}/review": {
       "patch": {
-        "description": "人工確認、修正、駁回或要求重拍。model_result 保留模型原始結果，reviewed_result 是人工的判斷。\n只有登入的報修者或主管可以覆核（沒登入 401、其他角色 403），reviewer_id 要跟登入的人一樣（不一樣 403）。\n「報修者只能覆核自己上傳的圖」要等接上資料庫才能檢查。\n目前只認得假資料那一筆；真的上傳的證據，第 4 步做覆核頁時再接。",
+        "description": "人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。\n\nmodel_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。\n權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」\n（不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。\n還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；\n選了修正但值跟模型一樣回 400 CORRECTIONS_UNCHANGED。\n同一個人對同一次辨識結果重送一模一樣的覆核，回傳原本那一筆，不會多記一次。",
         "operationId": "review_evidence_api_v1_evidence__evidence_id__review_patch",
         "parameters": [
           {

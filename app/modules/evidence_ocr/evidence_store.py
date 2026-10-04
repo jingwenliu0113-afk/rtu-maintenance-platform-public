@@ -62,7 +62,8 @@ def _write_json_atomically(path: Path, value: dict[str, Any]) -> None:
 
 
 def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type: str, extension: str,
-                width: int, height: int, created_by: str, asset_id: str | None = None) -> dict[str, Any]:
+                width: int, height: int, created_by: str, asset_id: str | None = None,
+                photo_kind: str = "device") -> dict[str, Any]:
     """
     存一張剛上傳的圖片，建立新的 evidence_id，回傳這筆證據的紀錄（record）。
 
@@ -75,6 +76,7 @@ def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type
         width/height 圖片寬高（像素）
         created_by   上傳的人（登入帳號）
         asset_id     選填的設備編號；只當關聯資料，不會拿來猜警報碼（docs/02 第 4.1 節）
+        photo_kind   "device"（設備畫面，要辨識和覆核）或 "completion"（技師的完工照片，只存檔；組長 10/5 第 7 點）
     """
     evidence_id = str(uuid4())
     folder = _evidence_folder(evidence_id)
@@ -99,8 +101,11 @@ def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type
         "height": height,
         "source": "internal_web",                           # docs/02 第 4.1 節：圖片來源只能是 internal_web
         "asset_id": asset_id,
+        "photo_kind": photo_kind,
         # ---- 每一次 OCR 的結果，對應資料表 ocr_results；新的接在後面 ----
         "ocr_results": [],
+        # ---- 每一次人工覆核，新的接在後面；模型的結果（ocr_results）不會被改動（docs/02 第 5.5 節）----
+        "reviews": [],
     }
     _write_json_atomically(folder / RECORD_FILE, record)
     return record
@@ -127,9 +132,9 @@ def image_path(record: dict[str, Any]) -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
-def list_case_records(case_id: str) -> list[dict[str, Any]]:
+def list_all_records() -> list[dict[str, Any]]:
     """
-    列出某個案件的所有證據，依上傳時間排序（舊的在前）。
+    列出全部證據，依上傳時間排序（舊的在前）。主管的覆核收件匣用；誰看得到哪一筆，由 access.py 另外檢查。
     目前資料量小（展示用），直接掃過每個資料夾；接資料庫後改成查 evidence 資料表。
     """
     if not EVIDENCE_DIR.is_dir():
@@ -137,9 +142,21 @@ def list_case_records(case_id: str) -> list[dict[str, Any]]:
     records = []
     for folder in EVIDENCE_DIR.iterdir():
         record = load_record(folder.name) if folder.is_dir() else None
-        if record and record["case_id"] == case_id:
+        if record:
             records.append(record)
     return sorted(records, key=lambda record: record["created_at"])
+
+
+def list_case_records(case_id: str) -> list[dict[str, Any]]:
+    """列出某個案件的所有證據，依上傳時間排序（舊的在前）。"""
+    return [record for record in list_all_records() if record["case_id"] == case_id]
+
+
+def find_same_image(case_id: str, sha256: str) -> list[dict[str, Any]]:
+    """
+    同一個案件裡，原檔一模一樣（SHA-256 相同）的證據（docs/02 第 10 節：以 case_id + sha256 偵測重複上傳）。
+    """
+    return [record for record in list_case_records(case_id) if record["sha256"] == sha256]
 
 
 def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any], confidence: float | None,
@@ -173,6 +190,30 @@ def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any]
     record["ocr_results"].append(result)
     _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)
     return result
+
+
+def add_review(evidence_id: str, review: dict[str, Any]) -> dict[str, Any]:
+    """
+    把一次人工覆核接在這筆證據後面，回傳存下來的那一筆（docs/02 第 5.5 節）。
+
+    只新增、不修改：模型的辨識結果（ocr_results）原封不動，每一次覆核（誰、什麼時候、改了什麼、為什麼）
+    都留下來，才追溯得到「最後的值是模型讀的，還是人改的」。
+    內容由 review.py 組好；欄位包含稽核紀錄要的 actor、role、action、before、after、時間、request_id，
+    第 8 步接資料庫時，用同一份內容寫進共用的 audit log。
+    """
+    record = load_record(evidence_id)
+    if record is None:
+        raise KeyError(evidence_id)
+    saved = {"review_id": str(uuid4()), "evidence_id": evidence_id, "case_id": record["case_id"],
+             **review, "created_at": _now()}
+    record.setdefault("reviews", []).append(saved)
+    _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)
+    return saved
+
+
+def photo_kind(record: dict[str, Any]) -> str:
+    """設備畫面照片（device）或完工照片（completion）。第 4 步以前存的照片沒有這個欄位，都是設備畫面。"""
+    return record.get("photo_kind", "device")
 
 
 def latest_ocr_result(record: dict[str, Any]) -> dict[str, Any] | None:

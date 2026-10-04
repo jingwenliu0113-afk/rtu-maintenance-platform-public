@@ -1,0 +1,443 @@
+{#
+  照片頁的互動（detail.html 最後面引入）。設定從 detail_config（pages.py 的 _detail_context）來。
+  只負責畫面；權限和資料檢查一律由 API 再做一次。
+#}
+<script type="application/json" id="m2-detail-config">{{ detail_config|tojson }}</script>
+<script>
+/*
+ * M2 照片頁的互動（只負責畫面；權限和資料檢查一律由 API 再做一次）：
+ *   1. 原圖：放大縮小；疊上螢幕範圍、警報碼和讀值、所有讀到的文字（文字預設關閉，畫面才不亂）
+ *   2. 點右邊某一格 → 原圖上用紅框標出那一格（不管圖層有沒有打開）並捲過去；點原圖上的黃框 → 對到那一格
+ *   3. 每一格旁邊的裁切片段：從原圖剪出那一小塊（用背景位置，不另外產生圖檔）
+ *   4. 覆核：按下去就是動作
+ *        確認無誤 → 還有沒核對的格子就在按鈕旁邊用紅字列出；都核對了就直接送出（防呆 R1、R3）
+ *        修正、其他處理 → 下面出現理由，再按送出（防呆 R4～R9）
+ *      送出前檢查有沒有人先改過（R11）；失敗時填好的內容保留（R17）；有改沒送出就離開會提醒（R16）
+ */
+(() => {
+  'use strict';
+  const config = JSON.parse(document.getElementById('m2-detail-config').textContent);
+  const root = document.getElementById('m2-detail');
+  const image = document.getElementById('m2-image');
+  const stage = document.getElementById('m2-stage');
+  const viewer = document.getElementById('m2-viewer');
+  const overlay = document.getElementById('m2-overlay');
+  const SVG = 'http://www.w3.org/2000/svg';
+  const FLASH_KEY = 'rtu-demo-flash';             // 跟共用 demo.js 同一個 key：重新整理後顯示結果
+  const labelOf = (key) => config.fieldLabels[key] || key;
+  let imageFailed = false;
+
+  function flashAfterReload(ok, text) {
+    try { sessionStorage.setItem(FLASH_KEY, JSON.stringify({ ok, text })); } catch { /* 存不了就算了 */ }
+  }
+
+  // ---------- 1. 原圖：放大縮小 ----------
+  const ZOOMS = [1, 1.5, 2, 3, 4];
+  let zoomIndex = 0;
+  root.querySelectorAll('[data-m2-zoom]').forEach((button) => button.addEventListener('click', () => {
+    const step = Number(button.dataset.m2Zoom);
+    zoomIndex = step === 0 ? 0 : Math.min(ZOOMS.length - 1, Math.max(0, zoomIndex + step));
+    stage.style.width = `${ZOOMS[zoomIndex] * 100}%`;
+    document.getElementById('m2-zoom-label').textContent = zoomIndex === 0 ? '符合寬度' : `${ZOOMS[zoomIndex] * 100}%`;
+  }));
+
+  image.addEventListener('error', () => {
+    imageFailed = true;
+    document.getElementById('m2-image-error').classList.remove('d-none');
+  });
+
+  // ---------- 1. 原圖：疊上框 ----------
+  function svgElement(name, attributes, title) {
+    const element = document.createElementNS(SVG, name);
+    Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
+    if (title) {
+      const tooltip = document.createElementNS(SVG, 'title');
+      tooltip.textContent = title;
+      element.appendChild(tooltip);
+    }
+    return element;
+  }
+  function rect(box, className, title) {
+    const [x0, y0, x1, y1] = box;
+    return svgElement('rect', { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0),
+                                class: `m2-box ${className}` }, title);
+  }
+  // 圖層：螢幕範圍、所有讀到的文字、警報碼和讀值；最上面一層放「目前點的那一格」的紅框，永遠看得到
+  const layers = {};
+  ['screen', 'text', 'field', 'active'].forEach((name) => {
+    layers[name] = svgElement('g', { 'data-layer': name });
+    overlay.appendChild(layers[name]);
+  });
+  if (config.screenRegion) {
+    layers.screen.appendChild(svgElement('polygon', {
+      points: config.screenRegion.map((point) => point.join(',')).join(' '), class: 'm2-screen' }, '螢幕範圍'));
+  }
+  (config.textBlocks || []).forEach((block) => {
+    layers.text.appendChild(rect(block.bbox, 'm2-text', `讀到「${block.text}」・信心 ${block.confidence.toFixed(2)}`));
+  });
+  // 警報碼（紅框）和每個讀值（黃框），框上寫名稱，一打開就看得到在哪裡。
+  // 模型沒讀出值、位置是從讀到的文字推測的，用虛線，名稱後面加「？」
+  const fontSize = Math.max(14, Math.round(config.height * 0.035));
+  config.fields.forEach((field) => {
+    if (!field.box) return;
+    const isAlarm = field.kind === 'alarm';
+    const name = isAlarm ? '警報碼' : field.key;
+    const classes = ['m2-field-box', isAlarm ? 'm2-alarm-box' : '', field.boxIsHint ? 'm2-hint-box' : ''].join(' ');
+    const box = rect(field.box, classes, `${labelOf(field.key)}：${field.value ?? '讀不到'}${field.boxIsHint ? '（位置是推測的）' : ''}`);
+    box.addEventListener('click', () => activateField(field.key, true));
+    layers.field.appendChild(box);
+    const [x0, y0, , y1] = field.box;
+    const labelY = y0 - 6 >= fontSize ? y0 - 6 : y1 + fontSize + 2;          // 框上方放不下就放下方
+    const label = svgElement('text', { x: x0, y: labelY, class: 'm2-label', 'font-size': fontSize });
+    label.textContent = field.boxIsHint ? `${name}？` : name;
+    layers.field.appendChild(label);
+  });
+  // 圖層開關的預設：照勾勾（文字區塊沒勾＝一開始不顯示）
+  root.querySelectorAll('[data-m2-layer]').forEach((toggle) => {
+    const sync = () => { layers[toggle.dataset.m2Layer].style.display = toggle.checked ? '' : 'none'; };
+    toggle.addEventListener('change', sync);
+    sync();
+  });
+  if (!root.querySelector('[data-m2-layer="text"]')) layers.text.style.display = 'none';
+
+  // ---------- 2. 點一格 → 原圖上標出位置 ----------
+  function activateField(key, scrollRow) {
+    root.querySelectorAll('.m2-field').forEach((row) => row.classList.toggle('m2-active-row', row.dataset.m2Field === key));
+    layers.active.replaceChildren();
+    const field = config.fields.find((item) => item.key === key);
+    if (field && field.box) {
+      layers.active.appendChild(rect(field.box, 'm2-active', labelOf(key)));   // 不管圖層有沒有開，都畫出來
+      const scale = stage.clientWidth / config.width;                          // 捲到那個位置（放大時特別有用）
+      const [x0, y0, x1, y1] = field.box;
+      viewer.scrollTo({ left: ((x0 + x1) / 2) * scale - viewer.clientWidth / 2,
+                        top: ((y0 + y1) / 2) * scale - viewer.clientHeight / 2, behavior: 'smooth' });
+    }
+    if (scrollRow) {
+      const row = root.querySelector(`[data-m2-field="${key}"]`);
+      if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+  root.querySelectorAll('.m2-field').forEach((row) => {
+    row.addEventListener('click', (event) => {
+      if (event.target.closest('input, select, button, label')) return;   // 在輸入框裡點，不要跳
+      activateField(row.dataset.m2Field, false);
+    });
+    row.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target === row) activateField(row.dataset.m2Field, false);
+    });
+  });
+
+  // ---------- 3. 每一格旁邊的裁切片段 ----------
+  // 把原圖當背景，縮放並移動到那個框的位置，四周多留一點邊，看得到前後文
+  function drawSnippets() {
+    root.querySelectorAll('[data-m2-box]').forEach((snip) => {
+      const [x0, y0, x1, y1] = snip.dataset.m2Box.split(',').map(Number);
+      const margin = Math.max(6, (y1 - y0) * 0.4);
+      const boxWidth = x1 - x0 + margin * 2;
+      const boxHeight = y1 - y0 + margin * 2;
+      const scale = Math.min(snip.clientWidth / boxWidth, snip.clientHeight / boxHeight);
+      const offsetX = (snip.clientWidth - boxWidth * scale) / 2;
+      const offsetY = (snip.clientHeight - boxHeight * scale) / 2;
+      snip.style.backgroundImage = `url("${config.imageUrl}")`;
+      snip.style.backgroundSize = `${config.width * scale}px ${config.height * scale}px`;
+      snip.style.backgroundPosition = `${offsetX - (x0 - margin) * scale}px ${offsetY - (y0 - margin) * scale}px`;
+    });
+  }
+  drawSnippets();
+  // 分頁籤切換回「覆核」時再畫一次（藏起來的分頁量不到寬度）
+  document.querySelectorAll('[data-bs-toggle="tab"]').forEach((tab) => tab.addEventListener('shown.bs.tab', drawSnippets));
+  window.addEventListener('resize', drawSnippets);
+
+  // ---------- 重新辨識／執行辨識 ----------
+  root.querySelectorAll('[data-m2-run-ocr]').forEach((button) => button.addEventListener('click', async () => {
+    if (button.dataset.m2Confirm && !window.confirm(button.dataset.m2Confirm)) return;
+    button.disabled = true;
+    button.textContent = '辨識中…';
+    const errorBox = document.getElementById('m2-ocr-error');
+    try {
+      const response = await fetch(config.ocrUrl, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const json = await response.json().catch(() => null);
+      if (response.ok) {
+        flashAfterReload(true, `✔ ${config.actorName}：辨識完成`);
+        window.location.reload();
+        return;
+      }
+      errorBox.textContent = `辨識沒有成功：${json && json.error ? json.error.message : `伺服器回應 ${response.status}`}`;
+    } catch {
+      errorBox.textContent = '辨識沒有成功：連不上伺服器，請稍後再試';
+    }
+    errorBox.classList.remove('d-none');
+    button.disabled = false;
+    button.textContent = '再試一次';
+  }));
+
+  // ---------- 4. 覆核 ----------
+  const form = document.getElementById('m2-review-form');
+  if (!config.canReview || !form) return;
+
+  const confirmButton = document.getElementById('m2-confirm');
+  const correctButton = document.getElementById('m2-correct');
+  const confirmError = document.getElementById('m2-confirm-error');
+  const panel = document.getElementById('m2-panel');
+  const panelError = document.getElementById('m2-panel-error');
+  const panelSubmit = document.getElementById('m2-panel-submit');
+  const reasonBox = document.getElementById('m2-reason');
+  const reasonOptions = document.getElementById('m2-reason-options');
+  const toCheck = config.fields.filter((field) => field.needsCheck).map((field) => field.key);
+  const checked = new Set();
+  let mode = null;                                // 修正或其他處理：correct／request_recapture／reject_unrelated／reject_wrong_case
+  let chosenReason = '';
+  let dirty = false;
+  let sending = false;
+
+  const MODES = {
+    correct: { api: 'correct', label: '修正', submit: '送出修正', danger: false,
+               hint: '直接在上面的格子改成原圖上的值；畫面上沒有的讀值，數值留空。' },
+    request_recapture: { api: 'request_recapture', label: '看不清楚，請重拍', submit: '送出：請報修者重拍', danger: true,
+                         hint: '照片看不清楚，請報修者重新拍一張。這張照片的值不會被使用。' },
+    reject_unrelated: { api: 'reject', label: '不是設備畫面', submit: '送出：駁回這張照片', danger: true,
+                        hint: '這張不是設備畫面，駁回後不會被使用。' },
+    reject_wrong_case: { api: 'reject', label: '傳錯案件', submit: '送出：駁回這張照片', danger: true,
+                         hint: '照片不是這個案件的設備，駁回後請到正確的案件重新上傳。' },
+  };
+
+  const checkButtons = [...root.querySelectorAll('[data-m2-check]')];
+
+  // 逐格核對（防呆 R1）
+  checkButtons.forEach((button) => button.addEventListener('click', () => {
+    const key = button.dataset.m2Check;
+    const on = !checked.has(key);
+    if (on) checked.add(key); else checked.delete(key);
+    button.setAttribute('aria-pressed', String(on));
+    button.textContent = on ? '✔ 已核對' : '核對';
+    button.classList.toggle('btn-success', on);
+    button.classList.toggle('btn-outline-secondary', !on);
+    const row = button.closest('.m2-field');
+    row.classList.toggle('m2-checked', on);
+    row.classList.remove('m2-need-check');
+    activateField(key, false);
+    dirty = true;
+    if (confirmError.textContent) confirmButtonCheck();      // 有紅字時，核對一格就更新一次
+  }));
+
+  // ---------- 確認無誤：按下去就檢查；都好了直接送出 ----------
+  function unchecked() {
+    return toCheck.filter((key) => !checked.has(key));
+  }
+  function confirmButtonCheck() {
+    root.querySelectorAll('.m2-need-check').forEach((row) => row.classList.remove('m2-need-check'));
+    if (imageFailed) {
+      confirmError.textContent = '原圖載入失敗，沒辦法對照，不能確認；請選「其他處理 → 看不清楚，請重拍」。';
+      return false;
+    }
+    const missing = unchecked();
+    if (missing.length) {
+      missing.forEach((key) => root.querySelector(`[data-m2-field="${key}"]`).classList.add('m2-need-check'));
+      confirmError.textContent = `還有 ${missing.length} 格沒核對：${missing.map(labelOf).join('、')}。對照原圖看過之後，按每一格右邊的「核對」。`;
+      return false;
+    }
+    confirmError.textContent = '';
+    return true;
+  }
+  confirmButton.addEventListener('click', () => {
+    closePanel();
+    if (!confirmButtonCheck()) return;
+    submit({ reviewer_id: config.reviewerId, decision: 'confirm', corrections: {}, reason: config.defaultReason },
+           '確認無誤', confirmButton);
+  });
+
+  // ---------- 修正、其他處理：打開下面的理由區 ----------
+  function openPanel(name) {
+    mode = name;
+    const info = MODES[name];
+    confirmError.textContent = '';
+    panel.classList.remove('d-none');
+    document.getElementById('m2-panel-title').textContent = info.label;
+    document.getElementById('m2-panel-hint').textContent = info.hint;
+    panelSubmit.textContent = info.submit;
+    panelSubmit.classList.toggle('btn-danger', info.danger);
+    panelSubmit.classList.toggle('btn-primary', !info.danger);
+    panelError.textContent = '';
+    root.querySelectorAll('.m2-edit').forEach((element) => element.classList.toggle('d-none', name !== 'correct'));
+    root.querySelectorAll('.m2-show').forEach((element) => element.classList.toggle('d-none', name === 'correct'));
+    correctButton.classList.toggle('active', name === 'correct');
+    renderReasonOptions(name);
+    panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    dirty = true;
+  }
+  function closePanel() {
+    mode = null;
+    panel.classList.add('d-none');
+    correctButton.classList.remove('active');
+    root.querySelectorAll('.m2-edit').forEach((element) => element.classList.add('d-none'));
+    root.querySelectorAll('.m2-show').forEach((element) => element.classList.remove('d-none'));
+  }
+  correctButton.addEventListener('click', () => openPanel('correct'));
+  form.querySelectorAll('[data-m2-decision]').forEach((item) => item.addEventListener('click', () => openPanel(item.dataset.m2Decision)));
+  document.getElementById('m2-panel-cancel').addEventListener('click', closePanel);
+
+  // 常用理由：點一下就填好，也可以自己補充
+  function renderReasonOptions(name) {
+    chosenReason = '';
+    reasonOptions.replaceChildren(...(config.reasonOptions[name] || []).map((text) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'btn btn-sm btn-outline-secondary';
+      chip.textContent = text;
+      chip.addEventListener('click', () => {
+        chosenReason = chosenReason === text ? '' : text;
+        reasonOptions.querySelectorAll('button').forEach((other) => other.classList.toggle('active', other.textContent === chosenReason));
+        panelError.textContent = '';
+      });
+      return chip;
+    }));
+  }
+  reasonBox.addEventListener('input', () => { dirty = true; panelError.textContent = ''; });
+  function fullReason() {
+    return [chosenReason, reasonBox.value.trim()].filter(Boolean).join('；');
+  }
+
+  // 修正：警報碼自動轉大寫；勾「畫面上沒有警報碼」就不能填
+  const alarmInput = root.querySelector('[data-m2-input="alarm_code"]');
+  const noAlarm = root.querySelector('[data-m2-input="no_alarm"]');
+  function syncAlarmInput() {
+    alarmInput.disabled = noAlarm.checked;
+    if (noAlarm.checked) alarmInput.value = '';
+  }
+  if (alarmInput) {
+    alarmInput.addEventListener('input', () => { alarmInput.value = alarmInput.value.toUpperCase().trim(); dirty = true; });
+    noAlarm.addEventListener('change', () => { syncAlarmInput(); dirty = true; });
+    syncAlarmInput();
+  }
+
+  // 從格子收集修正值，並先在瀏覽器檢查一次（後端還會再檢查；防呆 R4、R5、R6）
+  function collectCorrections() {
+    const problems = [];
+    root.querySelectorAll('[data-m2-field-error]').forEach((element) => { element.textContent = ''; });
+    const code = noAlarm.checked ? null : alarmInput.value.trim().toUpperCase();
+    if (code !== null && !/^E\d{2}$/.test(code)) {
+      problems.push('警報碼要是 E 加兩位數字（例如 E07）；畫面上沒有警報碼請勾「畫面上沒有警報碼」');
+      alarmInput.closest('.m2-edit').querySelector('[data-m2-field-error]').textContent = '格式不對，例如 E07';
+    }
+    const readings = [];
+    config.fields.filter((field) => field.kind === 'reading').forEach((field) => {
+      const row = root.querySelector(`[data-m2-field="${field.key}"]`);
+      const text = row.querySelector('[data-m2-input="value"]').value.trim();
+      if (text === '') return;                    // 留空：畫面上沒有這個讀值
+      const value = Number(text);
+      if (!Number.isFinite(value)) {
+        problems.push(`${labelOf(field.key)} 的數值要是數字`);
+        row.querySelector('[data-m2-field-error]').textContent = '要是數字，例如 18.4；畫面上沒有就留空';
+      }
+      readings.push({ name: field.key, value, unit: row.querySelector('[data-m2-input="unit"]').value });
+    });
+
+    const modelAlarm = config.fields.find((field) => field.key === 'alarm_code').value;
+    const modelReadings = config.fields.filter((field) => field.kind === 'reading' && field.value !== null);
+    const sameReadings = readings.length === modelReadings.length && modelReadings.every((field) =>
+      readings.some((item) => item.name === field.key && item.value === Number(field.value) && item.unit === field.unit));
+    if (problems.length === 0 && modelAlarm === code && sameReadings) {
+      problems.push('值都跟模型讀到的一樣；如果都正確，請按「確認無誤」');
+    }
+    return { corrections: { alarm_code: code, readings }, problems };
+  }
+
+  const modalElement = document.getElementById('m2-confirm-modal');
+  const modal = window.bootstrap && modalElement ? new window.bootstrap.Modal(modalElement) : null;
+  let pendingSubmit = null;
+  if (modalElement) {
+    document.getElementById('m2-confirm-ok').addEventListener('click', () => {
+      if (modal) modal.hide();
+      if (pendingSubmit) pendingSubmit();
+    });
+  }
+
+  panelSubmit.addEventListener('click', () => {
+    const info = MODES[mode];
+    const reason = fullReason();
+    const body = { reviewer_id: config.reviewerId, decision: info.api, corrections: {}, reason };
+    if (mode === 'correct') {
+      if (imageFailed) { panelError.textContent = '原圖載入失敗，沒辦法對照，不能修正。'; return; }
+      const { corrections, problems } = collectCorrections();
+      if (problems.length) { panelError.textContent = problems.join('；'); return; }
+      body.corrections = corrections;
+    }
+    if (!reason) { panelError.textContent = '請寫理由（可以點上面的常用理由）'; reasonBox.focus(); return; }
+    const send = () => submit(body, info.label, panelSubmit);
+    if (info.danger && modal) {                   // 駁回、要求重拍：再確認一次（防呆 R9）
+      document.getElementById('m2-confirm-body').textContent = `${info.hint}理由：${reason}`;
+      pendingSubmit = send;
+      modal.show();
+      return;
+    }
+    send();
+  });
+
+  // ---------- 送出 ----------
+  // 防呆 R11：送出前重新讀一次這張照片，有人先改過就提醒（不改 API：讀的是同一個頁面）
+  async function changedByOthers() {
+    try {
+      const response = await fetch(config.pageUrl, { credentials: 'same-origin' });
+      const match = (await response.text()).match(/data-state-token="([^"]+)"/);
+      return match !== null && match[1] !== config.stateToken;
+    } catch {
+      return false;                               // 讀不到就交給 API 判斷
+    }
+  }
+
+  function showSubmitError(button, message, withReload) {
+    const target = button === confirmButton ? confirmError : panelError;
+    target.replaceChildren(document.createTextNode(message));
+    if (withReload) {
+      const reload = document.createElement('button');
+      reload.type = 'button'; reload.className = 'btn btn-sm btn-link p-0 ms-1'; reload.textContent = '重新整理';
+      reload.addEventListener('click', () => { dirty = false; window.location.reload(); });
+      target.appendChild(reload);
+    }
+  }
+
+  async function submit(body, label, button) {
+    if (sending) return;                          // 連點只送一次（後端也會擋重送）
+    sending = true;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = '送出中…';
+    try {
+      if (await changedByOthers()) {
+        showSubmitError(button, '有人剛剛更新了這張照片的辨識或覆核結果，請重新整理看過最新的內容再覆核。', true);
+        return;
+      }
+      const response = await fetch(config.reviewUrl, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Idempotency-Key': config.idempotencyKey },
+        body: JSON.stringify(body),
+      });
+      const json = await response.json().catch(() => null);
+      if (response.ok) {
+        dirty = false;
+        flashAfterReload(true, `✔ ${config.actorName}：覆核完成（${label}）`);
+        window.location.assign(config.nextUrl || config.pageUrl);
+        return;
+      }
+      const error = json && json.error;
+      if (response.status === 403 && error && error.code === 'ACTOR_MISMATCH') {
+        showSubmitError(button, '登入的帳號已經切換，請重新整理後再覆核。', true);
+      } else {
+        showSubmitError(button, `覆核沒有成功：${error ? error.message : `伺服器回應 ${response.status}`}`);  // 填好的內容保留（R17）
+      }
+    } catch {
+      showSubmitError(button, '覆核沒有成功：連不上伺服器，請稍後再按一次（不會重複記錄）。');
+    } finally {
+      sending = false;
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  // 有修改沒送出就離開，提醒一下（防呆 R16）
+  window.addEventListener('beforeunload', (event) => {
+    if (dirty && !sending && (mode || checked.size)) { event.preventDefault(); event.returnValue = ''; }
+  });
+})();
+</script>

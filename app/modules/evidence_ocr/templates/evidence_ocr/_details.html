@@ -1,0 +1,30 @@
+{#
+  詳細資料（照片頁的第三個分頁；稽核、除錯用）：檔案、雜湊、模型版本、原始文字、文字區塊、每一次辨識。
+#}
+<dl class="row small mb-2">
+  <dt class="col-sm-3">照片編號</dt><dd class="col-sm-9"><code>{{ view.evidence_id }}</code></dd>
+  <dt class="col-sm-3">案件編號</dt><dd class="col-sm-9"><code>{{ view.case_id }}</code></dd>
+  <dt class="col-sm-3">檔案</dt><dd class="col-sm-9">{{ view.record.filename or "—" }}・{{ view.size_text }}・{{ view.width }}×{{ view.height }} px</dd>
+  <dt class="col-sm-3">SHA-256</dt><dd class="col-sm-9"><code class="text-break">{{ view.record.sha256 }}</code><br><span class="text-body-secondary">原檔保存不動，這個雜湊就是對原檔算的</span></dd>
+  {% if view.has_ocr %}
+  <dt class="col-sm-3">模型版本</dt><dd class="col-sm-9"><code>{{ view.latest.model_version }}</code>（處理 {{ view.latest.processing_ms }} ms）</dd>
+  <dt class="col-sm-3">原始文字</dt><dd class="col-sm-9"><pre class="m2-mono pre-wrap border rounded p-2 mb-0 small">{{ view.data.raw_text or "（沒有讀到字）" }}</pre></dd>
+  <dt class="col-sm-3">正規化文字</dt><dd class="col-sm-9"><span class="m2-mono">{{ view.data.normalized_text or "—" }}</span></dd>
+  <dt class="col-sm-3">文字區塊</dt>
+  <dd class="col-sm-9">
+    {% if view.data.text_blocks %}
+    <ol class="mb-0 ps-3">{% for block in view.data.text_blocks %}<li><span class="m2-mono">{{ block.text }}</span>　<span class="text-body-secondary">信心 {{ "%.2f"|format(block.confidence) }}</span></li>{% endfor %}</ol>
+    {% else %}（沒有讀到字）{% endif %}
+  </dd>
+  {% endif %}
+</dl>
+{% if view.ocr_runs %}
+<div class="small fw-semibold">每一次辨識（新的在前；舊的保留不覆蓋）</div>
+<table class="table table-sm small mb-2">
+  <thead><tr><th>時間</th><th>模型版本</th><th>警報碼</th><th>處理時間</th></tr></thead>
+  <tbody>{% for run in view.ocr_runs %}<tr><td>{{ run.created_at|taipei_time }}</td><td><code>{{ run.model_version }}</code></td><td class="m2-mono">{{ run.alarm_code or "讀不到" }}</td><td>{{ run.processing_ms }} ms</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if can_ocr and view.has_ocr %}
+<button type="button" class="btn btn-outline-secondary btn-sm" data-m2-run-ocr data-m2-confirm="重新辨識會產生新的辨識結果，新的結果要重新覆核。確定要重新辨識嗎？">重新辨識</button>
+{% endif %}

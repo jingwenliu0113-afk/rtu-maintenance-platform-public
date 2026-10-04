@@ -1,0 +1,73 @@
+{% import "evidence_ocr/_parts.html" as parts %}
+{#
+  辨識結果（照片頁「覆核」分頁的右上）：警報碼和 SAT、RAT、OAD 一格一筆，**每一格都會出現**——
+  模型沒讀到的顯示「讀不到」，一樣要核對，不能因為漏讀就整格不見。
+  值旁邊放原圖的裁切片段（UI 規範 11）；點一格，原圖上會用紅框標出位置。
+  按「修正」時，格子變成可以編輯：警報碼用文字框、數值用文字框、單位用下拉選單（防呆 R5、R6）；
+  畫面上沒有的讀值，把數值留空就好。要核對的格子右邊有「核對」按鈕（防呆 R1）。
+#}
+<section class="border rounded p-3 mb-3" id="m2-fields" aria-label="辨識結果">
+  <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+    <h2 class="h6 mb-0">辨識結果</h2>
+    <span class="small text-body-secondary">點一格，原圖上會框出位置</span>
+  </div>
+  {% for field in view.fields %}
+  <div class="m2-field" data-m2-field="{{ field.key }}" tabindex="0" role="button"
+       aria-label="{{ field.label }}，點一下在原圖上標出位置">
+    {% if field.box %}
+    <div class="m2-snip" data-m2-box="{{ field.box|join(',') }}" role="img" aria-label="{{ field.label }}在原圖上的那一小塊"></div>
+    {% else %}
+    <div class="m2-snip m2-snip-none">{{ "模型沒讀到" if field.model_value is none else "沒有位置" }}</div>
+    {% endif %}
+    <div class="flex-grow-1 min-w-0">
+      <div class="small text-body-secondary">{{ field.label }}{% if field.box_is_hint %}<span class="badge text-bg-light border ms-1">位置是推測的</span>{% endif %}</div>
+      {# 顯示 #}
+      <div class="m2-show">
+        {% if field.final_value is none %}
+        <span class="m2-mono fs-5 text-body-secondary">讀不到</span>
+        {% else %}
+        <span class="m2-mono fs-5 fw-semibold">{{ field.final_value }}</span>
+        {% if field.kind == "reading" %}<span class="m2-unit small">{{ (field.final_unit or field.unit)|unit_label }}</span>{% endif %}
+        {% endif %}
+        {% if field.changed and field.model_value is not none %}
+        <span class="small ms-1">模型讀成 <del class="diff-before px-1 m2-mono">{{ field.model_value }}</del></span>
+        {% endif %}
+      </div>
+      {# 修正（按了「修正」才出現） #}
+      {% if can_review %}
+      <div class="m2-edit d-none mt-1">
+        {% if field.kind == "alarm" %}
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <input class="form-control form-control-sm m2-mono w-auto" size="5" maxlength="3" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" data-m2-input="alarm_code"
+                 value="{{ field.model_value or '' }}" aria-label="修正後的警報碼" placeholder="E07">
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="m2-no-alarm" data-m2-input="no_alarm"
+                   {% if field.model_value is none %}checked{% endif %}>
+            <label class="form-check-label small" for="m2-no-alarm">畫面上沒有警報碼</label>
+          </div>
+        </div>
+        {% else %}
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <input class="form-control form-control-sm m2-mono w-auto" size="7" inputmode="decimal" autocomplete="off"
+                 data-m2-input="value" value="{{ field.model_value if field.model_value is not none else '' }}"
+                 placeholder="畫面上沒有就留空" aria-label="修正後的{{ field.label }}">
+          <select class="form-select form-select-sm w-auto" data-m2-input="unit" aria-label="{{ field.label }}的單位">
+            {% for unit in detail_config.readingUnits %}
+            <option value="{{ unit.value }}" {% if unit.value == field.unit %}selected{% endif %}>{{ unit.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        <div class="invalid-feedback d-block" data-m2-field-error></div>
+      </div>
+      {% endif %}
+      <div class="small mt-1">{{ parts.confidence_badge(field) }}<span class="text-body-secondary">・來源：{{ field.source }}</span></div>
+    </div>
+    {% if can_review and field.needs_check %}
+    <button type="button" class="btn btn-sm btn-outline-secondary m2-touch m2-check-btn" data-m2-check="{{ field.key }}"
+            aria-pressed="false">核對</button>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>

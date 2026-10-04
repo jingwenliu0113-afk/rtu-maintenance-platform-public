@@ -1,0 +1,53 @@
+{#
+  照片清單 /demo/evidence（pages.py 的 photo_list）：這個帳號看得到的照片。
+  技師、稽核主要從這裡進來。分頁按鈕和案件篩選都不重新載入（_table.html 的 table_script），畫面不會跳；
+  選了案件、而且能上傳時，右上角出現「上傳照片到這個案件」。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% from "evidence_ocr/_table.html" import photo_table, table_script %}
+{% block title %}照片清單｜M2 照片辨識｜RTU 維運平台{% endblock %}
+{% block crumbs %}<li class="breadcrumb-item active" aria-current="page">照片清單</li>{% endblock %}
+{% block heading %}照片清單{% endblock %}
+{% block subheading %}
+{% if role == "reporter" %}你報修的案件裡的照片。
+{% elif role == "technician" %}指派給你的案件裡的照片，包含你上傳的完工照片。
+{% else %}所有案件的照片。{% endif %}點一列看照片和辨識結果。
+{% endblock %}
+{% block actions %}
+{% if can_upload %}
+<a class="btn btn-primary m2-touch d-none" data-m2-upload-here href="#"
+   data-href-template="/demo/evidence/upload?case_id={case}">{{ "上傳完工照片到這個案件" if role == "technician" else "上傳照片到這個案件" }}</a>
+{% endif %}
+{% endblock %}
+
+{% block m2_content %}
+{% if lookup_error %}<div class="alert alert-warning small" role="alert">{{ lookup_error }}；清單可能不完整。</div>{% endif %}
+
+<div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+  <div class="btn-group flex-wrap" role="tablist" aria-label="依狀態切換">
+    {% for key, label in tabs %}
+    <button type="button" class="btn btn-outline-primary" role="tab" data-m2-tab="{{ key }}" aria-selected="false">
+      {{ label }} <span class="badge text-bg-light border" data-m2-count="{{ key }}">{{ counts[key] }}</span>
+    </button>
+    {% endfor %}
+  </div>
+  <div class="d-flex align-items-center gap-2 ms-auto">
+    <label class="small text-nowrap" for="m2-case-filter">案件</label>
+    <select class="form-select form-select-sm" id="m2-case-filter" name="case_id" data-m2-filter="case">
+      <option value="">全部案件</option>
+      {% for value, label in case_options %}<option value="{{ value }}" {% if value == case_id %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+
+{% if rows %}
+{{ photo_table(rows, "") }}
+{{ table_script(tab) }}
+{% else %}
+<div class="border rounded p-4 text-center text-body-secondary">
+  還沒有看得到的照片。
+  {% if can_upload %}<div class="small mt-1">要上傳照片，請從 M1 報修頁的連結進來，或到「上傳照片」選案件。</div>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

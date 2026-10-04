@@ -1,0 +1,403 @@
+{#
+  M2 圖片上傳：/demo/evidence/upload?case_id=…（pages.py 的 upload_page；docs/02 第 8 節第 1 項）
+
+  三種畫面：
+    1. 沒帶案號：選一個案件（防呆 U1：案號不能手打，只能從清單選或從連結進來）
+    2. 案件有問題：找不到／沒權限、已結束、資料庫連不上，各自說明原因和下一步（防呆 U3）
+    3. 正常：上面一條「上傳到哪個案件」，下面一步一步：選照片 → 預覽 → 上傳 → 辨識 → 結果
+  技師進來是「上傳完工照片」：只存檔、不辨識（組長 10/5 第 7 點）。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% block title %}{{ "上傳完工照片" if completion_mode else "M2 圖片上傳" }}｜RTU 維運平台{% endblock %}
+{% block crumbs %}<li class="breadcrumb-item active" aria-current="page">{{ "上傳完工照片" if completion_mode else "上傳照片" }}</li>{% endblock %}
+{% block heading %}{{ "上傳完工照片" if completion_mode else "上傳照片" }}{% endblock %}
+{% block subheading %}
+{% if completion_mode %}完工照片只存檔，不做辨識，之後在 M5 工單的完工附件引用。
+{% else %}上傳設備畫面的照片，系統會自動讀出警報碼和數值，再由主管對照原圖確認。{% endif %}
+{% endblock %}
+
+{% block m2_content %}
+{% if not case_id %}
+{# ---------- 1. 沒帶案號：選一個案件 ---------- #}
+<div class="m2-narrow">
+  <p class="mb-2">要上傳到哪一個案件？為了避免傳錯案件，這裡不能自己輸入案號，請從下面選，或從 M1 報修頁、LINE 收到的連結進來。</p>
+  {% set choices = my_cases or [] %}
+  {% if choices or recent_cases %}
+  <div class="list-group mb-3">
+    {% for value, label in choices %}
+    <a class="list-group-item list-group-item-action d-flex align-items-center" href="?case_id={{ value }}">
+      <span class="fw-semibold">{{ label }}</span><span class="ms-auto small text-body-secondary">選這個案件 →</span>
+    </a>
+    {% endfor %}
+    {% for item in recent_cases if item.case_id|string not in choices|map(attribute=0)|list %}
+    <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="?case_id={{ item.case_id }}">
+      <span class="fw-semibold">案件 {{ item.case_id|string|truncate(8, True, "") }}</span>
+      <span class="small text-body-secondary">{{ item.state|state_label }}・{{ item.site_code or "" }}・報修者 {{ item.reporter_id|account_name }}</span>
+      <span class="ms-auto small text-body-secondary">選這個案件 →</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-secondary">目前沒有可以選的案件。請從 M1 報修頁{% if completion_mode %}或 M5 技師工單{% endif %}的連結進來。</div>
+  {% endif %}
+  {% if recent_error %}<div class="alert alert-warning small" role="alert">{{ recent_error }}</div>{% endif %}
+</div>
+
+{% elif case_error %}
+{# ---------- 2. 案件有問題 ---------- #}
+<div class="m2-narrow">
+  <div class="alert {{ 'alert-warning' if case_error.code in ('CASE_CLOSED', 'CASE_LOOKUP_UNAVAILABLE') else 'alert-secondary' }}" role="alert">
+    {% if case_error.code == "CASE_CLOSED" %}
+    <h2 class="h5">這個案件已經結束，不能再上傳照片</h2>
+    <p class="mb-0">{{ case_error.message }}</p>
+    {% elif case_error.code == "CASE_LOOKUP_UNAVAILABLE" %}
+    <h2 class="h5">暫時無法確認案件</h2>
+    <p class="mb-0">{{ case_error.message }}</p>
+    {% else %}
+    <h2 class="h5">找不到這個案件，或你沒有這個案件的權限</h2>
+    <ul class="mb-0">
+      <li>確認連結是不是完整的。</li>
+      <li>報修者只能上傳自己報修的案件；技師只能上傳指派給自己的案件。</li>
+    </ul>
+    {% endif %}
+  </div>
+  <a class="btn btn-outline-secondary" href="/demo/evidence/upload">選別的案件</a>
+</div>
+
+{% else %}
+{# ---------- 3. 正常：上傳 ---------- #}
+<div class="m2-narrow">
+  {# 上傳到哪個案件：緊貼在照片上方，讓人對照「是不是這台設備」（防呆 U1） #}
+  <div class="d-flex flex-wrap align-items-center gap-2 border rounded px-3 py-2 mb-3 bg-body-tertiary" id="m2-case-card">
+    <span class="small text-body-secondary">上傳到</span>
+    <span class="fw-semibold">{{ case.case_code or ("案件 " ~ case_id[:8]) }}</span>
+    <span class="badge text-bg-light border">{{ case.state|state_label }}</span>
+    {% if case.site_code %}<span class="small text-body-secondary">{{ case.site_code }}</span>{% endif %}
+    <span class="small text-body-secondary">報修於 {{ case.created_at|taipei_time }}</span>
+    <span class="ms-auto small">
+      {% if photo_count %}<a href="/demo/evidence?case_id={{ case_id }}">已經有 {{ photo_count }} 張照片</a>・{% endif %}
+      <a href="/demo/evidence/upload">換案件</a>
+    </span>
+  </div>
+
+  <section class="border rounded p-3" aria-label="上傳照片">
+    {# 第 1 步：選照片（拖放或點選；一次一張） #}
+    <div id="m2-pick">
+      <div class="m2-drop d-flex flex-column align-items-center justify-content-center text-center p-4" id="m2-drop"
+           tabindex="0" role="button" aria-describedby="m2-limits">
+        <div class="fs-5 mb-1">把照片拖到這裡，或<span class="text-primary text-decoration-underline">點這裡選擇照片</span></div>
+        <div class="small text-body-secondary" id="m2-limits">
+          一次一張・JPEG、PNG、WebP・最大 {{ limits.max_mb }} MB・短邊至少 {{ limits.min_side }} px
+        </div>
+      </div>
+      <input type="file" id="m2-file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" tabindex="-1">
+      {% if not completion_mode %}
+      <details class="small mt-2">
+        <summary>拍攝要點</summary>
+        <ul class="mt-1 mb-0">
+          <li>整個螢幕都要拍進去，不要切到邊。</li>
+          <li>正對螢幕拍，避開燈光或陽光的反光。</li>
+          <li>等對焦完成再按快門，警報碼和數字要清楚。</li>
+        </ul>
+      </details>
+      {% endif %}
+    </div>
+    <div class="alert alert-danger mt-3 d-none" role="alert" id="m2-file-error"></div>
+
+    {# 第 2 步：預覽和確認 #}
+    <div class="d-none" id="m2-selected">
+      <img class="m2-preview border rounded w-100" id="m2-preview" alt="要上傳的照片預覽">
+      <div class="small text-body-secondary mt-2" id="m2-file-info"></div>
+      {% if not completion_mode %}
+      <div class="mt-3">
+        <label class="form-label small" for="m2-asset">設備編號（選填）</label>
+        <input class="form-control form-control-sm w-auto" id="m2-asset" maxlength="64" autocomplete="off" placeholder="RTU-07">
+        <div class="form-text">只用來關聯是哪一台設備，不會影響辨識結果。</div>
+      </div>
+      {% endif %}
+      {# 重複上傳（docs/02 第 10 節）：讓使用者選擇沿用原本那一筆，或明確上傳新的一筆 #}
+      <div class="alert alert-warning mt-3 d-none" role="alert" id="m2-duplicate">
+        <div class="fw-semibold">這張照片已經上傳過了</div>
+        <div class="small mb-2">同一個案件裡已經有一模一樣的照片。</div>
+        <a class="btn btn-sm btn-outline-dark m2-touch" id="m2-duplicate-open" href="#">使用原本那一筆</a>
+        <button type="button" class="btn btn-sm btn-link" id="m2-duplicate-anyway">仍要上傳新的一筆</button>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        <button type="button" class="btn btn-primary m2-touch" id="m2-upload">{{ "上傳完工照片" if completion_mode else "上傳並辨識" }}</button>
+        <button type="button" class="btn btn-outline-secondary m2-touch" id="m2-repick">換一張</button>
+      </div>
+    </div>
+
+    {# 第 3 步：上傳、辨識的進度 #}
+    <div class="d-none mt-3" id="m2-progress-box" aria-live="polite">
+      <div class="d-flex justify-content-between small mb-1"><span id="m2-progress-text">上傳中…</span><span id="m2-progress-percent"></span></div>
+      <div class="progress" role="progressbar" aria-label="上傳進度" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-bar progress-bar-striped progress-bar-animated" id="m2-progress-bar" style="width: 0%"></div>
+      </div>
+    </div>
+
+    {# 第 4 步：結果 #}
+    <div class="d-none mt-3" id="m2-result" aria-live="polite"></div>
+  </section>
+</div>
+
+<script type="application/json" id="m2-upload-config">{{ page_config|tojson }}</script>
+<script>
+/*
+ * M2 上傳頁的互動（只負責畫面；格式、大小、權限一律由 API 再檢查一次）：
+ *   選照片 → 在瀏覽器先檢查格式、大小、尺寸（防呆 U4、U5、U6）→ 預覽 → 比對是不是已經傳過（U8）
+ *   → 上傳（顯示進度，用 XMLHttpRequest 才拿得到上傳進度）→ 自動辨識（技師的完工照片不辨識）→ 結果
+ *   網路斷掉、辨識失敗都可以重試，照片不用重選（U10、U11）；上傳中離開頁面會提醒（U9）。
+ */
+(() => {
+  'use strict';
+  const config = JSON.parse(document.getElementById('m2-upload-config').textContent);
+  const $ = (id) => document.getElementById(id);
+  const drop = $('m2-drop');
+  const fileInput = $('m2-file');
+  const fileError = $('m2-file-error');
+  const pick = $('m2-pick');
+  const selected = $('m2-selected');
+  const preview = $('m2-preview');
+  const uploadButton = $('m2-upload');
+  const progressBox = $('m2-progress-box');
+  const progressBar = $('m2-progress-bar');
+  const progressText = $('m2-progress-text');
+  const progressPercent = $('m2-progress-percent');
+  const result = $('m2-result');
+  const duplicate = $('m2-duplicate');
+  const FLASH_KEY = 'rtu-demo-flash';
+
+  let file = null;                // 選好的照片
+  let previewUrl = null;
+  let busy = false;               // 上傳中：離開頁面要提醒
+  let uploadedId = null;          // 上傳成功後的照片編號（辨識失敗時，重試只重跑辨識）
+
+  // ---------- 選照片 ----------
+  drop.addEventListener('click', () => fileInput.click());
+  drop.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.click(); }
+  });
+  ['dragenter', 'dragover'].forEach((name) => drop.addEventListener(name, (event) => {
+    event.preventDefault(); drop.classList.add('m2-drag');
+  }));
+  ['dragleave', 'drop'].forEach((name) => drop.addEventListener(name, () => drop.classList.remove('m2-drag')));
+  drop.addEventListener('drop', (event) => { event.preventDefault(); choose(event.dataTransfer.files); });
+  fileInput.addEventListener('change', () => choose(fileInput.files));
+  $('m2-repick').addEventListener('click', reset);
+
+  function showFileError(message) {
+    fileError.textContent = message;
+    fileError.classList.remove('d-none');
+  }
+
+  // 在瀏覽器先檢查，不合格就不用浪費時間上傳（伺服器還會再檢查一次）
+  async function choose(files) {
+    fileError.classList.add('d-none');
+    if (!files || files.length === 0) return;
+    if (files.length > 1) { showFileError('一次只能上傳一張照片，請只選一張。'); return; }
+    const candidate = files[0];
+    if (!config.allowedTypes.includes(candidate.type)) {
+      showFileError(`「${candidate.name}」不是 JPEG、PNG 或 WebP 照片，請換一張。`); return;
+    }
+    if (candidate.size > config.maxBytes) {
+      showFileError(`照片太大（${(candidate.size / 1024 / 1024).toFixed(1)} MB），最大 ${config.maxBytes / 1024 / 1024} MB，請壓縮或換一張。`); return;
+    }
+    const url = URL.createObjectURL(candidate);
+    const size = await imageSize(url);
+    if (!size) { URL.revokeObjectURL(url); showFileError('這張照片打不開，可能已經損壞，請換一張。'); return; }
+    if (Math.min(size.width, size.height) < config.minSide) {
+      URL.revokeObjectURL(url);
+      showFileError(`照片太小（${size.width}×${size.height}），短邊至少要 ${config.minSide} px，請靠近一點重拍。`); return;
+    }
+    file = candidate;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = url;
+    preview.src = url;
+    $('m2-file-info').textContent = `${candidate.name}・${(candidate.size / 1024 / 1024).toFixed(2)} MB・${size.width}×${size.height} px`;
+    pick.classList.add('d-none');
+    selected.classList.remove('d-none');
+    result.classList.add('d-none');
+    await checkDuplicate(candidate);
+  }
+
+  function imageSize(url) {
+    return new Promise((resolve) => {
+      const probe = new Image();
+      probe.onload = () => resolve({ width: probe.naturalWidth, height: probe.naturalHeight });
+      probe.onerror = () => resolve(null);
+      probe.src = url;
+    });
+  }
+
+  // 同一個案件已經有一模一樣的照片：讓使用者選擇沿用或重新上傳（docs/02 第 10 節）
+  // 瀏覽器不支援計算雜湊時（例如不是 localhost 的 http），就交給伺服器在上傳後提醒
+  async function checkDuplicate(candidate) {
+    duplicate.classList.add('d-none');
+    uploadButton.disabled = false;
+    if (!window.crypto || !window.crypto.subtle || config.existing.length === 0) return;
+    const digest = await window.crypto.subtle.digest('SHA-256', await candidate.arrayBuffer());
+    const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    const same = config.existing.find((item) => item.sha256 === hex);
+    if (!same) return;
+    $('m2-duplicate-open').href = config.detailUrl.replace('{id}', same.evidenceId);
+    duplicate.classList.remove('d-none');
+    uploadButton.disabled = true;                 // 先選擇怎麼處理，才能上傳
+  }
+  $('m2-duplicate-anyway').addEventListener('click', () => { duplicate.classList.add('d-none'); uploadButton.disabled = false; });
+
+  function reset() {
+    file = null; uploadedId = null;
+    fileInput.value = '';
+    pick.classList.remove('d-none');
+    selected.classList.add('d-none');
+    progressBox.classList.add('d-none');
+    result.classList.add('d-none');
+    fileError.classList.add('d-none');
+    uploadButton.disabled = false;
+  }
+
+  // ---------- 上傳（XMLHttpRequest：拿得到上傳進度） ----------
+  uploadButton.addEventListener('click', () => { if (file && !busy) upload(); });
+
+  function setProgress(text, percent) {
+    progressBox.classList.remove('d-none');
+    progressText.textContent = text;
+    progressPercent.textContent = percent === null ? '' : `${percent}%`;
+    progressBar.style.width = `${percent === null ? 100 : percent}%`;
+    progressBar.classList.toggle('progress-bar-animated', percent === null || percent < 100);
+  }
+
+  function upload() {
+    busy = true;
+    uploadButton.disabled = true;
+    $('m2-repick').disabled = true;
+    result.classList.add('d-none');
+    const body = new FormData();
+    body.append('file', file);
+    const asset = $('m2-asset');
+    if (asset && asset.value.trim()) body.append('asset_id', asset.value.trim());
+    const request = new XMLHttpRequest();
+    request.open('POST', config.uploadUrl);
+    request.setRequestHeader('Accept', 'application/json');
+    request.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable) setProgress('上傳中…', Math.round((event.loaded / event.total) * 100));
+    });
+    request.addEventListener('load', () => {
+      let json = null;
+      try { json = JSON.parse(request.responseText); } catch { /* 回的不是 JSON */ }
+      if (request.status === 201 && json) {
+        uploadedId = json.data.evidence_id;
+        const warnings = json.warnings || [];
+        if (config.completionMode) { finishCompletion(warnings); return; }
+        runOcr(warnings);
+        return;
+      }
+      fail(json && json.error ? json.error.message : `伺服器回應 ${request.status}`,
+           Boolean(json && json.error && json.error.retryable), retryUpload);
+    });
+    request.addEventListener('error', () => fail('連不上伺服器，照片還在這裡，可以直接重試。', true, retryUpload));
+    setProgress('上傳中…', 0);
+    request.send(body);
+  }
+  function retryUpload() { upload(); }
+
+  // ---------- 自動辨識（技師的完工照片不辨識） ----------
+  async function runOcr(warnings) {
+    setProgress('照片已存檔，辨識中…（大約幾秒）', null);
+    try {
+      const response = await fetch(config.ocrUrl.replace('{id}', uploadedId), {
+        method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const json = await response.json().catch(() => null);
+      if (response.ok && json) { showResult(json, warnings); return; }
+      fail(`照片已經存好了，但辨識沒有成功：${json && json.error ? json.error.message : `伺服器回應 ${response.status}`}`,
+           true, () => runOcr(warnings), '重新辨識');
+    } catch {
+      fail('照片已經存好了，但連不上伺服器，辨識沒有完成。', true, () => runOcr(warnings), '重新辨識');
+    }
+  }
+
+  // ---------- 結果 ----------
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function showResult(json, warnings) {
+    busy = false;
+    progressBox.classList.add('d-none');
+    const data = json.data;
+    const box = element('div', 'border rounded p-3');
+    box.appendChild(element('div', 'fw-semibold text-success mb-2', '✔ 上傳並辨識完成'));
+    const values = element('dl', 'row mb-2');
+    values.append(element('dt', 'col-4', '警報碼'),
+                  element('dd', 'col-8 m2-mono fs-5', data.alarm_code || '讀不到警報碼'));
+    (data.readings || []).forEach((reading) => {
+      values.append(element('dt', 'col-4', reading.name),
+                    element('dd', 'col-8 m2-mono', `${reading.value} ${reading.unit === 'C' ? '°C' : reading.unit}`));
+    });
+    box.appendChild(values);
+    if (data.quality_status === 'needs_recapture') {
+      box.appendChild(element('div', 'alert alert-warning', '這張照片看不清楚，建議照右邊的拍攝要點重拍一張。'));
+    }
+    [...warnings, ...(json.warnings || [])].forEach((text) => box.appendChild(element('div', 'small text-body-secondary', `・${text}`)));
+    box.appendChild(element('div', 'small mt-2', '這些值還要經過主管對照原圖確認，才會給後續的故障分析使用。'));
+    const actions = element('div', 'd-flex flex-wrap gap-2 mt-3');
+    const open = element('a', 'btn btn-primary m2-touch', '看辨識結果和原圖');
+    open.href = config.detailUrl.replace('{id}', uploadedId);
+    const another = element('button', 'btn btn-outline-secondary m2-touch', '再上傳一張');
+    another.type = 'button';
+    another.addEventListener('click', () => window.location.reload());
+    actions.append(open, another);
+    box.appendChild(actions);
+    result.replaceChildren(box);
+    result.classList.remove('d-none');
+    selected.classList.add('d-none');
+  }
+
+  function finishCompletion(warnings) {
+    busy = false;
+    progressBox.classList.add('d-none');
+    const box = element('div', 'border rounded p-3');
+    box.appendChild(element('div', 'fw-semibold text-success mb-1', '✔ 完工照片已存檔'));
+    box.appendChild(element('div', 'small', `照片編號 ${uploadedId}，可以在 M5 工單的完工附件引用。`));
+    warnings.forEach((text) => box.appendChild(element('div', 'small text-body-secondary', `・${text}`)));
+    const another = element('button', 'btn btn-outline-secondary m2-touch mt-3', '再上傳一張');
+    another.type = 'button';
+    another.addEventListener('click', () => window.location.reload());
+    box.appendChild(another);
+    result.replaceChildren(box);
+    result.classList.remove('d-none');
+    selected.classList.add('d-none');
+  }
+
+  // 失敗：說明發生什麼事和下一步；照片留在頁面上，可以重試（防呆 U10、U11）
+  function fail(message, retryable, retry, retryLabel) {
+    busy = false;
+    progressBox.classList.add('d-none');
+    $('m2-repick').disabled = false;
+    const box = element('div', 'alert alert-danger');
+    box.appendChild(element('div', '', message));
+    if (retryable && retry) {
+      const again = element('button', 'btn btn-sm btn-outline-danger m2-touch mt-2', retryLabel || '重試');
+      again.type = 'button';
+      again.addEventListener('click', () => { result.classList.add('d-none'); busy = true; retry(); });
+      box.appendChild(again);
+    } else if (!uploadedId) {
+      uploadButton.disabled = false;
+    }
+    result.replaceChildren(box);
+    result.classList.remove('d-none');
+  }
+
+  // 上傳或辨識中離開頁面，提醒一下（防呆 U9）
+  window.addEventListener('beforeunload', (event) => {
+    if (busy) { event.preventDefault(); event.returnValue = ''; }
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

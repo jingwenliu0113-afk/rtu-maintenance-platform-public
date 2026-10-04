@@ -1,0 +1,153 @@
+{# M2 頁面共用的小零件：狀態標籤、案件資訊卡、樣式。用法：{% import "evidence_ocr/_parts.html" as parts %} #}
+
+{# 覆核狀態：一律「文字＋顏色」，不只靠顏色（UI 規範 14） #}
+{% macro status_badge(view) -%}
+{% set colors = {"unreviewed": "text-bg-warning", "confirmed": "text-bg-success", "corrected": "text-bg-success",
+                 "rejected": "text-bg-danger"} %}
+<span class="badge {{ colors.get(view.status, 'text-bg-secondary') }}">{{ view.status_label }}</span>
+{%- endmacro %}
+
+{# 照片種類：完工照片要標出來，避免跟設備畫面照片搞混 #}
+{% macro kind_badge(view) -%}
+{% if view.kind == "completion" %}<span class="badge text-bg-info">完工照片</span>{% endif %}
+{%- endmacro %}
+
+{# 信心分級（UI 規範 15）：要核對／高信心，數字當輔助 #}
+{% macro confidence_badge(field) -%}
+{% if field.tier == "manual" %}
+<span class="badge text-bg-light border">人工新增</span>
+{% elif field.tier == "check" %}
+<span class="badge text-bg-warning">要核對</span>
+{% else %}
+<span class="badge text-bg-light border">高信心</span>
+{% endif %}
+{% if field.confidence is not none %}<span class="text-body-secondary">信心 {{ "%.2f"|format(field.confidence) }}</span>{% endif %}
+{%- endmacro %}
+
+{# 案件資訊卡：放在照片旁邊，讓人對照「是不是這台設備」（防呆 U1）。報修者看得到的欄位比較少（共用的案件權限只給狀態和時間） #}
+{% macro case_card(case, case_id) -%}
+<div class="border rounded p-3 bg-body-tertiary" id="m2-case-card">
+  <div class="small text-body-secondary">上傳到這個案件</div>
+  <div class="fs-5 fw-semibold">{{ case.case_code or ("案件 " ~ case_id[:8]) }}</div>
+  <dl class="row small mb-0 mt-2">
+    <dt class="col-4">案件狀態</dt><dd class="col-8">{{ case.state|state_label }}</dd>
+    {% if case.site_code %}<dt class="col-4">地點</dt><dd class="col-8">{{ case.site_code }}</dd>{% endif %}
+    {% if case.reporter_id %}<dt class="col-4">報修者</dt><dd class="col-8">{{ case.reporter_id|account_name }}</dd>{% endif %}
+    <dt class="col-4">報修時間</dt><dd class="col-8">{{ case.created_at|taipei_time }}</dd>
+    <dt class="col-4">案件編號</dt><dd class="col-8"><code class="small">{{ case_id }}</code></dd>
+  </dl>
+</div>
+{%- endmacro %}
+
+{# 修改紀錄：誰、什麼時候、做了什麼、理由、修改前 → 修改後（docs/02 第 5.5 節） #}
+{% macro history(view) -%}
+<section class="border rounded p-3 mb-3" id="m2-history" aria-label="修改紀錄">
+  <h2 class="h6">修改紀錄</h2>
+  {% if view.reviews %}
+  <ol class="list-unstyled mb-0">
+    {% for item in view.reviews %}
+    <li class="{% if not loop.last %}border-bottom pb-2 mb-2{% endif %}">
+      <div class="d-flex flex-wrap gap-2 align-items-baseline">
+        <span class="badge {{ 'text-bg-danger' if item.decision in ('reject', 'request_recapture') else 'text-bg-success' }}">{{ item.label }}</span>
+        <span class="fw-semibold">{{ item.reviewer }}</span>
+        <span class="small text-body-secondary">{{ item.created_at|taipei_time }}</span>
+      </div>
+      <div class="small">理由：{{ item.reason }}</div>
+      {% if item.changes %}
+      <table class="table table-sm small mb-0 mt-1 w-auto">
+        <thead><tr><th>欄位</th><th>修改前</th><th>修改後</th></tr></thead>
+        <tbody>{% for change in item.changes %}
+          <tr><td>{{ change.label }}</td><td class="diff-before m2-mono">{{ change.before if change.before is not none else "（沒有）" }}</td><td class="diff-after m2-mono">{{ change.after if change.after is not none else "（沒有）" }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+      {% elif item.decision in ("reject", "request_recapture") %}
+      <div class="small text-body-secondary">這張照片的值都不使用。</div>
+      {% else %}
+      <div class="small text-body-secondary">值沒有改變（確認模型讀到的值）。</div>
+      {% endif %}
+      <div class="small text-body-secondary">覆核的辨識版本：<code>{{ item.model_version }}</code></div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="small text-body-secondary mb-0">還沒有人覆核。目前的值都是模型讀到的。</p>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{# M2 頁面共用的一點點樣式（其他一律用 Bootstrap；共用的 demo.css 由組長維護，不改） #}
+{% macro styles() -%}
+<style>
+  /* 警報碼和數值用等寬字體：0／O、1／I／l、5／S、7／1 不容易看錯（UI 規範 12） */
+  .m2-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .04em; }
+  /* 按鈕至少 44px 高，為之後的觸控版做準備（UI 規範 29） */
+  .m2-touch { min-height: 44px; }
+  /* 上傳區 */
+  .m2-drop { border: 2px dashed var(--bs-border-color); border-radius: .5rem; min-height: 14rem; cursor: pointer; }
+  .m2-drop.m2-drag { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
+  .m2-drop:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
+  .m2-preview { max-height: 22rem; object-fit: contain; }
+  .m2-thumb { width: 4.5rem; height: 3.25rem; object-fit: cover; border-radius: .25rem; background: var(--bs-secondary-bg); }
+  /* 原圖檢視：可以放大、捲動；框疊在圖上面 */
+  .m2-viewer { overflow: auto; max-height: 70vh; background: var(--bs-secondary-bg); }
+  .m2-stage { position: relative; width: 100%; }
+  .m2-stage img { display: block; width: 100%; height: auto; }
+  .m2-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .m2-stage svg .m2-box { fill: transparent; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: pointer; }
+  .m2-stage svg .m2-screen { fill: none; stroke: var(--bs-primary); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-dasharray: 8 4; }
+  /* 文字區塊用亮青色：疊在深色的設備螢幕上也看得到 */
+  .m2-stage svg .m2-text { stroke: #0dcaf0; stroke-dasharray: 5 3; }
+  .m2-stage svg .m2-field-box { stroke: var(--bs-warning); stroke-width: 2.5; }
+  .m2-stage svg .m2-active { stroke: var(--bs-danger); stroke-width: 4; fill: rgba(220, 53, 69, .12); }
+  /* 警報碼的框用紅色，跟讀值（黃色）分開；位置是推測的（模型沒讀出值）用虛線 */
+  .m2-stage svg .m2-alarm-box { stroke: #dc3545; stroke-width: 3; }
+  .m2-stage svg .m2-hint-box { stroke-dasharray: 6 4; }
+  /* 框上面的名稱（警報碼、SAT…）：白字加深色外框，深色、淺色背景都看得到 */
+  .m2-stage svg .m2-label { fill: #fff; stroke: rgba(0, 0, 0, .85); stroke-width: 4px; paint-order: stroke;
+                            font-weight: 700; font-family: system-ui, sans-serif; pointer-events: none; }
+  .m2-swatch { display: inline-block; width: .9rem; height: .2rem; vertical-align: middle; margin-right: .25rem; }
+  /* 欄位旁的原圖裁切片段：值和證據並排（UI 規範 11） */
+  .m2-snip { width: 8rem; height: 2.75rem; flex: none; border: 1px solid var(--bs-border-color); border-radius: .25rem;
+             background-color: var(--bs-secondary-bg); background-repeat: no-repeat; }
+  .m2-snip-none { display: flex; align-items: center; justify-content: center; font-size: .75rem; color: var(--bs-secondary-color); }
+  .m2-field { display: flex; gap: .75rem; align-items: center; padding: .6rem; border: 1px solid var(--bs-border-color);
+              border-radius: .5rem; margin-bottom: .5rem; cursor: pointer; }
+  .m2-field.m2-active-row { border-color: var(--bs-danger); box-shadow: 0 0 0 .15rem rgba(220, 53, 69, .2); }
+  .m2-field.m2-checked { border-color: var(--bs-success); }
+  /* 核對按鈕固定寬度、不換行：從「核對」變成「✔ 已核對」時，那一列不會被撐大 */
+  .m2-check-btn { flex: none; width: 6.5rem; white-space: nowrap; }
+  /* 按「確認無誤」時還沒核對的格子：紅框標出來 */
+  .m2-field.m2-need-check { border-color: var(--bs-danger); background: var(--bs-danger-bg-subtle); }
+  .m2-unit { display: inline-block; min-width: 2rem; padding: 0 .35rem; border: 1px solid var(--bs-border-color); border-radius: .25rem; text-align: center; }
+  /* 主要操作列固定在底部，捲動時也按得到（UI 規範 30） */
+  .m2-actionbar { position: sticky; bottom: 0; z-index: 2; }
+  /* 左邊選單 */
+  .m2-side { position: sticky; top: 1rem; }
+  .m2-side-title { font-weight: 600; font-size: 1.05rem; padding: 0 .75rem .5rem; border-bottom: 1px solid var(--bs-border-color); margin-bottom: .5rem; }
+  .m2-side-group { font-size: .75rem; color: var(--bs-secondary-color); padding: .75rem .75rem .25rem; }
+  .m2-side .nav-link { color: var(--bs-body-color); padding: .5rem .75rem; }
+  .m2-side .nav-link.active { color: #fff; }
+  .m2-side .nav-link:not(.active):hover { background: var(--bs-secondary-bg); }
+  /* 螢幕不夠寬（平板直放、小筆電）：選單改成頁面上方一排，可以左右滑，不要佔掉整個畫面 */
+  @media (max-width: 991.98px) {
+    .m2-side { position: static; display: flex; align-items: center; gap: .25rem; overflow-x: auto;
+               border-bottom: 1px solid var(--bs-border-color); padding-bottom: .5rem; }
+    .m2-side-title { border: 0; margin: 0; padding: 0 .5rem 0 0; white-space: nowrap; }
+    .m2-side-group { display: none; }
+    .m2-side .nav { flex-direction: row !important; flex-wrap: nowrap; }
+    .m2-side .nav-link { white-space: nowrap; }
+  }
+  /* 清單：整列都可以點 */
+  .m2-table td { vertical-align: middle; }
+  .m2-table tr[data-href] { cursor: pointer; }
+  .m2-kpi { background: var(--bs-secondary-bg); border-radius: .5rem; padding: .5rem .9rem; min-width: 7rem; }
+  /* 上傳頁這類「一步一步做」的頁面，不要拉得太寬 */
+  .m2-narrow { max-width: 52rem; }
+  .m2-kpi b { display: block; font-size: 1.4rem; line-height: 1.2; }
+  /* 數字卡當分頁按鈕：選中的那張有藍色外框和底色 */
+  .m2-tab-card { border: 2px solid transparent; text-align: left; color: var(--bs-body-color); }
+  .m2-tab-card:hover { border-color: var(--bs-border-color); }
+  .m2-tab-card.active { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
+  .m2-tab-card:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
+</style>
+{%- endmacro %}

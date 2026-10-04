@@ -1,0 +1,129 @@
+{#
+  照片清單、覆核收件匣共用的表格和切換程式。
+
+  所有照片一次放進表格，每一列標上它屬於哪些分頁（data-groups）、哪個案件（data-case）、誰上傳的（data-uploader）。
+  切換分頁、改篩選時，用 JavaScript 直接把不符合的列藏起來，不重新載入頁面——畫面不會跳，捲動位置也不變。
+
+  用法：
+    {% from "evidence_ocr/_table.html" import photo_table, table_script %}
+    {{ photo_table(rows, link_suffix, columns) }}     columns 可以有 "to_check"（要核對幾格）、"waiting"（已等多久）
+    {{ table_script(initial_tab) }}                    放在頁面最後面
+  頁面上要有：
+    分頁按鈕       <button data-m2-tab="分頁代號">…<span data-m2-count="分頁代號"></span></button>
+    篩選下拉選單   <select data-m2-filter="case">、<select data-m2-filter="uploader">（可以只有其中一個）
+    （選填）「上傳到這個案件」按鈕 <a data-m2-upload-here data-href-template="…{case}">，選了案件才出現
+#}
+{% macro photo_table(rows, link_suffix="", columns=()) -%}
+<div class="table-responsive border rounded">
+  <table class="table table-hover m2-table mb-0">
+    <thead class="table-light">
+      <tr>
+        <th scope="col" style="width: 6rem">照片</th>
+        <th scope="col">警報碼</th>
+        <th scope="col">狀態</th>
+        {% if "to_check" in columns %}<th scope="col">要核對</th>{% endif %}
+        <th scope="col">案件</th>
+        <th scope="col">上傳</th>
+        {% if "waiting" in columns %}<th scope="col">已等</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr data-href="/demo/evidence/{{ row.evidence_id }}{{ link_suffix }}" data-groups="{{ row.groups }}"
+          data-case="{{ row.case_id }}" data-uploader="{{ row.uploaded_by }}">
+        <td><img class="m2-thumb" src="/demo/evidence/{{ row.evidence_id }}/image?size=thumb" alt="" loading="lazy"></td>
+        <td>
+          {% if row.kind == "completion" %}
+          <span class="badge text-bg-info">完工照片</span>
+          {% else %}
+          <a class="m2-mono fw-semibold text-decoration-none{% if row.alarm_missing or row.alarm_text == '尚未辨識' %} text-body-secondary{% endif %}"
+             href="/demo/evidence/{{ row.evidence_id }}{{ link_suffix }}">{{ row.alarm_text }}</a>
+          {% endif %}
+        </td>
+        <td>{% if row.kind == "completion" %}<span class="text-body-secondary small">只存檔</span>{% else %}<span class="badge {{ {'unreviewed': 'text-bg-warning', 'confirmed': 'text-bg-success', 'corrected': 'text-bg-success', 'rejected': 'text-bg-danger'}.get(row.status, 'text-bg-secondary') }}">{{ row.status_label }}</span>{% endif %}</td>
+        {% if "to_check" in columns %}
+        <td>{% if row.group == "pending" and row.to_check %}<span class="badge text-bg-warning">{{ row.to_check }} 格</span>{% else %}<span class="text-body-secondary small">—</span>{% endif %}</td>
+        {% endif %}
+        <td>
+          <div>{{ row.case_label }}</div>
+          <div class="small text-body-secondary">{{ row.case_state|state_label }}{% if row.asset_id %}・{{ row.asset_id }}{% endif %}</div>
+        </td>
+        <td>
+          <div>{{ row.uploaded_by|account_name }}</div>
+          <div class="small text-body-secondary">{{ row.uploaded_at|taipei_time }}</div>
+        </td>
+        {% if "waiting" in columns %}<td class="text-nowrap">{{ row.waiting if row.group != "done" else "—" }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {# 防呆 Q2：篩選後是空的，說清楚，不讓人以為壞掉 #}
+  <div class="p-4 text-center text-body-secondary d-none" id="m2-empty">這個分類沒有照片。</div>
+</div>
+{%- endmacro %}
+
+{% macro table_script(initial_tab) -%}
+<script>
+/*
+ * 清單的切換（不重新載入頁面）：
+ *   - 點分頁按鈕：只顯示屬於那一頁的列
+ *   - 改篩選（案件、上傳者）：只顯示符合的列；每個分頁按鈕上的數字跟著篩選更新
+ *   - 網址跟著改（不重新載入），重新整理或分享網址時，會停在同一個分頁和篩選
+ *   - 整列都可以點，點了進到那一張照片
+ */
+(() => {
+  'use strict';
+  const rows = [...document.querySelectorAll('tr[data-groups]')];
+  const tabs = [...document.querySelectorAll('[data-m2-tab]')];
+  const filters = [...document.querySelectorAll('[data-m2-filter]')];
+  const empty = document.getElementById('m2-empty');
+  const uploadHere = document.querySelector('[data-m2-upload-here]');
+  let current = {{ initial_tab|tojson }};
+
+  function matchesFilters(row) {
+    return filters.every((select) => !select.value || row.dataset[select.dataset.m2Filter] === select.value);
+  }
+
+  function apply() {
+    let shown = 0;
+    rows.forEach((row) => {
+      const visible = row.dataset.groups.split(' ').includes(current) && matchesFilters(row);
+      row.classList.toggle('d-none', !visible);
+      if (visible) shown += 1;
+    });
+    if (empty) empty.classList.toggle('d-none', shown > 0);
+
+    // 分頁按鈕：選中的那個反白，數字照目前的篩選重算
+    tabs.forEach((tab) => {
+      const key = tab.dataset.m2Tab;
+      const on = key === current;
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-selected', String(on));
+      const count = tab.querySelector('[data-m2-count]');
+      if (count) count.textContent = rows.filter((row) => row.dataset.groups.split(' ').includes(key) && matchesFilters(row)).length;
+    });
+
+    // 選了案件才出現「上傳到這個案件」
+    const caseFilter = filters.find((select) => select.dataset.m2Filter === 'case');
+    if (uploadHere) {
+      const caseId = caseFilter ? caseFilter.value : '';
+      uploadHere.classList.toggle('d-none', !caseId);
+      if (caseId) uploadHere.href = uploadHere.dataset.hrefTemplate.replace('{case}', encodeURIComponent(caseId));
+    }
+
+    // 網址跟著改，但不重新載入
+    const params = new URLSearchParams();
+    params.set('tab', current);
+    filters.forEach((select) => { if (select.value) params.set(select.name, select.value); });
+    window.history.replaceState(null, '', `${window.location.pathname}?${params}`);
+  }
+
+  tabs.forEach((tab) => tab.addEventListener('click', () => { current = tab.dataset.m2Tab; apply(); }));
+  filters.forEach((select) => select.addEventListener('change', apply));
+  rows.forEach((row) => row.addEventListener('click', (event) => {
+    if (!event.target.closest('a')) window.location.assign(row.dataset.href);
+  }));
+  apply();
+})();
+</script>
+{%- endmacro %}

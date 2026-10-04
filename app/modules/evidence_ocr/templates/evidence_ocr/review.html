@@ -1,0 +1,45 @@
+{#
+  M2 OCR 覆核：主管的收件匣 /demo/evidence/review（pages.py 的 review_inbox）。
+  上面三張數字卡（待覆核、需重拍、已完成）就是分頁按鈕；下面是篩選和清單。
+  切換分頁、篩選都不重新載入（_table.html 的 table_script），畫面不會跳。
+  點一列進到那一張的覆核頁（有上一張／下一張，送出後自動到下一張）。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% from "evidence_ocr/_table.html" import photo_table, table_script %}
+{% block title %}M2 OCR 覆核｜RTU 維運平台{% endblock %}
+{% block crumbs %}<li class="breadcrumb-item active" aria-current="page">覆核收件匣</li>{% endblock %}
+{% block heading %}覆核收件匣{% endblock %}
+{% block subheading %}對照原圖，確認系統讀到的警報碼和數值；確認或修正過的值，後續的故障分析才會使用。點一列開始覆核。{% endblock %}
+
+{% block m2_content %}
+{% if lookup_error %}<div class="alert alert-warning small" role="alert">{{ lookup_error }}；清單可能不完整。</div>{% endif %}
+
+<div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+  {# 數字卡＝分頁按鈕（今天的工作量一眼看到；防呆 Q1） #}
+  <div class="d-flex flex-wrap gap-2" role="tablist" aria-label="依狀態切換">
+    {% for key, label in tabs %}
+    <button type="button" class="m2-kpi m2-tab-card" role="tab" data-m2-tab="{{ key }}" aria-selected="false">
+      <span class="small">{{ label }}</span>
+      <b data-m2-count="{{ key }}">{{ counts[key] }}</b>
+      {% if key == "done" %}<span class="small text-body-secondary">今天 {{ reviewed_today }}</span>{% endif %}
+    </button>
+    {% endfor %}
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+    <label class="small" for="m2-case-filter">案件</label>
+    <select class="form-select form-select-sm w-auto" id="m2-case-filter" name="case_id" data-m2-filter="case">
+      <option value="">全部</option>
+      {% for value, label in case_options %}<option value="{{ value }}" {% if value == case_id %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <label class="small" for="m2-uploader-filter">上傳者</label>
+    <select class="form-select form-select-sm w-auto" id="m2-uploader-filter" name="uploader" data-m2-filter="uploader">
+      <option value="">全部</option>
+      {% for value in uploader_options %}<option value="{{ value }}" {% if value == uploader %}selected{% endif %}>{{ value|account_name }}</option>{% endfor %}
+    </select>
+  </div>
+</div>
+
+{{ photo_table(rows, "?from=review", ("to_check", "waiting")) }}
+{{ table_script(tab) }}
+{% endblock %}
