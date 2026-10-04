@@ -28,11 +28,17 @@ def ignored(path: str) -> bool:
     "_m3_notes/08_步驟過程紀錄.md",
     "app/modules/evidence_ocr/_m2_notes/草稿.md",
     ".env",
+    "runtime/evidence/案件照片.jpg",
+    "runtime/evidence/nested/ocr_preview.png",
 ])
 def test_private_files_are_not_committed(path):
     assert ignored(path), f"{path} 應該被 .gitignore 擋下（只留在自己電腦）"
 
 
-@pytest.mark.parametrize("path", [".env.example", "app/modules/intake/router.py", "README.md"])
+@pytest.mark.parametrize("path", [
+    ".env.example", "app/modules/intake/router.py", "README.md",
+    "data_factory/releases/draft-v001/m2/images/phone/m2_phone_001.jpeg",
+    "data_factory/releases/draft-v001/m2/labels.jsonl",
+])
 def test_project_files_are_still_committed(path):
     assert not ignored(path), f"{path} 不應該被 .gitignore 擋下"
