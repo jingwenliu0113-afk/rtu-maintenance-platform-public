@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from app.modules.evidence_ocr.labeling import (CORNER_NAMES, LABELS, MAX_PHOTO_BYTES, QUALITY_ISSUES,
                                                apply_photo_label, display_target, duplicates, exif_has_gps,
                                                find_photo, is_labeled, is_labeling_target, load_rows, needs_corners,
-                                               save_rows, screen_frame, unsupported_photo)
+                                               misnamed_photo, save_rows, screen_frame, unsupported_photo)
 
 HOST = "127.0.0.1"
 PORT = 8766
@@ -48,6 +48,7 @@ def _item(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> di
         "kind_label": KIND_LABELS[row["kind"]] + (f"・{NEGATIVE_LABELS.get(row.get('negative_kind'), '')}"
                                                   if row["kind"] == "negative" else ""),
         "unsupported": unsupported_photo(module_dir, row) if photo is None else None,
+        "misnamed": misnamed_photo(module_dir, row) if photo is None else None,
     }
 
 

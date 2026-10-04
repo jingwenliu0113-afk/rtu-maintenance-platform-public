@@ -76,6 +76,19 @@ def unsupported_photo(module_dir: Path, row: dict[str, Any]) -> Path | None:
                  if path.stem == stem.name and path.suffix.lower() in UNSUPPORTED_SUFFIXES), None)
 
 
+def misnamed_photo(module_dir: Path, row: dict[str, Any]) -> Path | None:
+    """
+    檔名多了一個副檔名（例如 m2_phone_001.jpg.jpeg）時回傳那個檔案，好提醒改名。
+    Windows 預設把副檔名藏起來，照片本來是 .jpeg、改名時又打了 .jpg，就會變成這樣（10/3 實際發生）。
+    """
+    stem = Path(photo_stem(row))
+    folder = module_dir / stem.parent
+    if not folder.is_dir():
+        return None
+    return next((path for path in sorted(folder.iterdir())
+                 if path.is_file() and path.name.count(".") >= 2 and path.name.split(".")[0] == stem.name), None)
+
+
 def duplicates(rows: list[dict[str, Any]], module_dir: Path) -> dict[str, str]:
     """跟前面某一張一模一樣的圖：{後面那張的 image_id: 第一次出現的 image_id}（docs/02 第 6.2 節）。"""
     first_seen: dict[str, str] = {}

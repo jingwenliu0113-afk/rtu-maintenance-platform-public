@@ -39,6 +39,7 @@
       </td>
       <td class="small">
         {% if item.photo %}{{ item.photo.name }}
+        {% elif item.misnamed %}<span class="text-danger">{{ item.misnamed.name }} 多了一個副檔名，請改成 {{ item.misnamed.name.split(".")[0] }}.{{ item.misnamed.name.split(".")[-1] }}</span>
         {% elif item.unsupported %}<span class="text-danger">{{ item.unsupported.name }} 是 HEIC 等格式，請改用 JPEG</span>
         {% endif %}
       </td>

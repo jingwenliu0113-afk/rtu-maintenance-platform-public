@@ -107,3 +107,10 @@ def test_fullscreen_page_lists_targets(client):
     assert "/target-image/M2-PHONE-001" in page.text and "/target-image/M2-NEG-019" in page.text
     assert "/target-image/M2-NEG-010" not in page.text
     assert "let index = 1;" in page.text
+
+
+def test_double_extension_is_explained(client, tmp_path):
+    """Windows 藏副檔名，改名時多打一個 .jpg（10/3 實際發生）：清單上要說怎麼改。"""
+    (tmp_path / "images/phone/m2_phone_002.jpg.jpeg").write_bytes(jpeg())
+    page = client.get("/").text
+    assert "m2_phone_002.jpg.jpeg 多了一個副檔名，請改成 m2_phone_002.jpeg" in page
