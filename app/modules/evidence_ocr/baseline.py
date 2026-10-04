@@ -32,7 +32,7 @@ import numpy as np
 
 from app.modules.evidence_ocr import ocr_engine
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image
-from app.modules.evidence_ocr.parsing import PARSER_VERSION, parse_words
+from app.modules.evidence_ocr.parsing import PARSER_VERSION, ParsedText, clip_box, parse_words
 
 # 方法名稱：會寫進 model_version，跟第 5 步的改良版分開
 BASELINE_NAME = "baseline-raw"
@@ -72,6 +72,8 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
     started = time.perf_counter()
     output = read_text(pixels)
     parsed = parse_words(output.words)
+    height, width = pixels.shape[:2]
+    _clip_all_boxes(parsed, width, height)
     processing_ms = round((time.perf_counter() - started) * 1000)
 
     # 每個欄位的信心：警報碼一個、每個讀值一個（docs/02 第 4.2 節 field_confidence）
@@ -92,7 +94,9 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
         "raw_text": output.raw_text,
         "normalized_text": parsed.normalized_text,
         "alarm_code": parsed.alarm_code,
+        "alarm_box": parsed.alarm_box,                          # 沒有警報碼時是 None
         "readings": [reading.as_dict() for reading in parsed.readings],
+        "text_blocks": [block.as_dict() for block in parsed.text_blocks],   # 沒有讀到字時是 []
         "field_confidence": field_confidence,
         "review_status": "unreviewed",
     }
@@ -103,6 +107,16 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
         processing_ms=processing_ms,
         warnings=[BASELINE_WARNING],
     )
+
+
+def _clip_all_boxes(parsed: ParsedText, width: int, height: int) -> None:
+    """把警報碼、讀值、文字區塊的框都限制在圖片裡面（組長規則：框不能超出圖片）。直接改 parsed。"""
+    if parsed.alarm_box is not None:
+        parsed.alarm_box = clip_box(parsed.alarm_box, width, height)
+    for reading in parsed.readings:
+        reading.bbox = clip_box(reading.bbox, width, height)
+    for block in parsed.text_blocks:
+        block.bbox = clip_box(block.bbox, width, height)
 
 
 def _overall_confidence(field_confidence: dict[str, float]) -> float | None:

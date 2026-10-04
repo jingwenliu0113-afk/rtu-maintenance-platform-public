@@ -1,5 +1,5 @@
 """
-M2 把 OCR 讀出的文字整理成結構化欄位：正規化文字、警報碼、讀值（docs/02 第 4.2 節、第 7.1 節）。
+M2 把 OCR 讀出的文字整理成結構化欄位：正規化文字、警報碼、讀值、文字區塊（docs/02 第 4.2 節、第 7.1 節）。
 
 在整體流程中的位置：
 
@@ -10,9 +10,16 @@ baseline 的原則（docs/02 第 7.1、7.2 節）：
     就是抽不到警報碼（alarm_code = None），絕對不能自己改成 "E07"。
   - 正規化只做「看得出怎麼來的」處理：轉大寫、多個空白／換行合成一個空白。
 
-每個欄位都附上：
+每個欄位都附上（docs/02 第 3 節第 5 點：每個結構化欄位附信心與影像證據位置）：
   - confidence：組成這個欄位的那幾個字裡，信心「最低」的那一個（保守估計：一個字沒把握，整個欄位就沒把握）
-  - bbox：組成這個欄位的那幾個字的外框（在原圖上的位置），讓覆核的人對照原圖
+  - 位置：組成這個欄位的那幾個字的外框，原圖像素座標 [x0, y0, x1, y1]（左上到右下），讓覆核的人對照原圖
+
+輸出格式（組長 10/5 確認，baseline 與改良版共用）：
+  - alarm_box：只框警報碼那個字（例如 "E07"）；沒有警報碼時是 None
+  - readings[].bbox：框整段「SAT 12.4 C」（名稱＋數值＋單位）
+  - text_blocks：OCR 讀到的每一行 {text, confidence, bbox}，照閱讀順序；行的信心取該行最低字詞信心；
+    沒有讀到任何字時是 []
+  - 所有框不能超出圖片（clip_box）；改良版做透視校正後，位置也要映回原圖再輸出
 """
 
 import re
@@ -22,7 +29,8 @@ from typing import Any
 from app.modules.evidence_ocr.ocr_engine import OcrWord
 
 # 解析規則的版本：規則改了就改版號，會寫進 model_version，才分得出結果是哪一版規則產生的
-PARSER_VERSION = "regex-v1"
+# regex-v2（10/5）：新增 alarm_box、text_blocks
+PARSER_VERSION = "regex-v2"
 
 # 警報碼：畫面上寫成「ALARM E07」。E 加兩位數字，是資料集的自製代碼格式（generate_m2.py）。
 # 「ALARM NONE」不會被抽到，alarm_code 就是 None。
@@ -51,12 +59,25 @@ class ParsedReading:
 
 
 @dataclass
+class TextBlock:
+    """OCR 讀到的一行文字（docs/02 第 8 節覆核頁的「OCR 區塊」）。"""
+    text: str                       # 這一行的字，用空白接起來（保留 OCR 讀到的原樣，不轉大寫）
+    confidence: float               # 這一行裡信心最低的字
+    bbox: list[int]                 # 這一行所有字的外框
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"text": self.text, "confidence": self.confidence, "bbox": self.bbox}
+
+
+@dataclass
 class ParsedText:
     """一張圖解析後的結果。"""
     normalized_text: str = ""
     alarm_code: str | None = None
     alarm_confidence: float | None = None
+    alarm_box: list[int] | None = None          # 警報碼那個字的位置；沒有警報碼時是 None
     readings: list[ParsedReading] = field(default_factory=list)
+    text_blocks: list[TextBlock] = field(default_factory=list)
 
 
 def normalize_text(text: str) -> str:
@@ -66,21 +87,23 @@ def normalize_text(text: str) -> str:
 
 def parse_words(words: list[OcrWord]) -> ParsedText:
     """
-    從 OCR 的字清單抽出警報碼和讀值。
+    從 OCR 的字清單抽出警報碼、讀值和文字區塊。
 
     做法：
       1. 把每個字轉大寫，用一個空白接成一整串文字，同時記下「每個字在這串文字裡從第幾個字元到第幾個字元」。
       2. 用正規表示式在這串文字裡找警報碼和讀值。
       3. 找到之後，用字元位置反查是哪幾個 OCR 字組成的，拿它們的信心和位置。
+      4. 另外把同一行的字合成一個文字區塊（build_text_blocks）。
     """
     text, spans = _join_with_spans(words)
-    parsed = ParsedText(normalized_text=text)
+    parsed = ParsedText(normalized_text=text, text_blocks=build_text_blocks(words))
 
     alarm = ALARM_PATTERN.search(text)
     if alarm:
         code_words = _words_in_range(words, spans, alarm.start(1), alarm.end(1))
         parsed.alarm_code = alarm.group(1)
         parsed.alarm_confidence = _lowest_confidence(code_words)
+        parsed.alarm_box = _union_box(code_words)
 
     seen_names = set()
     for match in READING_PATTERN.finditer(text):
@@ -97,6 +120,30 @@ def parse_words(words: list[OcrWord]) -> ParsedText:
             bbox=_union_box(reading_words),
         ))
     return parsed
+
+
+def build_text_blocks(words: list[OcrWord]) -> list[TextBlock]:
+    """
+    把同一行的字合成一個文字區塊，照閱讀順序（OCR 給字的順序）排列。
+    「同一行」看 OcrWord.line_id（Tesseract 的區塊、段落、行編號都一樣）。
+    """
+    lines: dict[tuple[int, int, int], list[OcrWord]] = {}       # dict 會照第一次出現的順序保留
+    for word in words:
+        if word.text.strip():
+            lines.setdefault(word.line_id, []).append(word)
+    return [TextBlock(text=" ".join(word.text for word in line),
+                      confidence=_lowest_confidence(line),
+                      bbox=_union_box(line))
+            for line in lines.values()]
+
+
+def clip_box(box: list[int], width: int, height: int) -> list[int]:
+    """
+    把框限制在圖片裡面：x 在 0～width、y 在 0～height（組長規則：所有框不能超出圖片）。
+    OCR 給的框正常都在圖片內，這裡是保險，避免 OCR 或之後的座標換算算出 -1 或超出邊界的值。
+    """
+    x0, y0, x1, y1 = box
+    return [min(max(x0, 0), width), min(max(y0, 0), height), min(max(x1, 0), width), min(max(y1, 0), height)]
 
 
 def _join_with_spans(words: list[OcrWord]) -> tuple[str, list[tuple[int, int]]]:

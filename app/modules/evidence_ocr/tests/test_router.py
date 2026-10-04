@@ -34,6 +34,7 @@ from app.modules.evidence_ocr.router import (
     router,
 )
 from app.modules.evidence_ocr import evidence_store
+from app.modules.evidence_ocr.tests.contract_checks import OCR_FIELDS, assert_ocr_data
 from app.modules.evidence_ocr.tests.m2_images import png_bytes, png_of_size
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -41,19 +42,6 @@ GOLDEN_DIR = ROOT / "fixtures" / "golden_case_001"
 GOLDEN_IMAGE = GOLDEN_DIR / "inputs" / "m2_panel_alarm_E23.png"
 
 CASE_ID = "11111111-1111-4111-8111-111111111111"
-OCR_FIELDS = {
-    "evidence_id",
-    "sha256",
-    "quality_status",
-    "quality_issues",
-    "screen_region",
-    "raw_text",
-    "normalized_text",
-    "alarm_code",
-    "readings",
-    "field_confidence",
-    "review_status",
-}
 # 會改資料的動作只限報修者與主管（docs/06 第 3 節第 76 行）
 ALLOWED_ACCOUNTS = ("reporter_a", "supervisor_a")
 OTHER_ACCOUNTS = ("technician_a", "auditor", "admin")
@@ -125,6 +113,8 @@ def test_mock_data_matches_golden_case_image():
     data = run_ocr(login("reporter_a")).json()["data"]
     assert data["alarm_code"] == expected["alarm_code"] == "E23"
     assert {r["name"]: r["value"] for r in data["readings"]} == expected["readings"]
+    assert_ocr_data(data, 640, 360)             # Golden Case 圖片是 640×360，所有框都要在裡面
+    assert data["alarm_box"] == [163, 150, 214, 171], "只框 E23 那個字（從圖片像素量出來的位置）"
 
 
 # ---------- 上傳 ----------
@@ -346,3 +336,14 @@ def test_invalid_decision_returns_400():
     assert_error(
         review(login("supervisor_a"), "supervisor_a", "approve"), 400, "INVALID_REQUEST"
     )
+
+
+def test_openapi_example_shows_the_full_ocr_format():
+    """規格檔（/docs）上的辨識範例要有完整欄位，而且通過同一套格式規則（組長 10/5：OpenAPI 跟著更新）。"""
+    from app.modules.evidence_ocr.router import OCR_RESPONSE_EXAMPLE
+    spec = json.loads((ROOT / "docs" / "openapi.json").read_text(encoding="utf-8"))
+    example = spec["paths"]["/api/v1/evidence/{evidence_id}/ocr"]["post"]["responses"]["200"]["content"][
+        "application/json"]["example"]
+    assert example == OCR_RESPONSE_EXAMPLE, "規格檔過期了：執行 python -m app.common.openapi"
+    assert_ocr_data(example["data"], 640, 360)
+    SuccessEnvelope.model_validate(example)

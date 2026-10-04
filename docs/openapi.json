@@ -2197,12 +2197,183 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "case_id": "11111111-1111-4111-8111-111111111111",
+                  "confidence": 0.92,
+                  "created_at": "2026-10-05T09:12:00+08:00",
+                  "data": {
+                    "alarm_box": [
+                      163,
+                      150,
+                      214,
+                      171
+                    ],
+                    "alarm_code": "E23",
+                    "evidence_id": "22222222-2222-4222-8222-222222222222",
+                    "field_confidence": {
+                      "OAD": 0.88,
+                      "RAT": 0.9,
+                      "SAT": 0.91,
+                      "alarm_code": 0.96
+                    },
+                    "normalized_text": "RTU CONTROL UNIT RTU-02 ALARM E23 SAT 13.9 C OAD 100 % RAT 20.2 C STATUS FAULT",
+                    "quality_issues": [],
+                    "quality_status": "readable",
+                    "raw_text": "RTU CONTROL  UNIT RTU-02  ALARM E23  SAT 13.9 C  OAD 100 %  RAT 20.2 C  STATUS FAULT",
+                    "readings": [
+                      {
+                        "bbox": [
+                          55,
+                          190,
+                          232,
+                          211
+                        ],
+                        "confidence": 0.91,
+                        "name": "SAT",
+                        "unit": "C",
+                        "value": 13.9
+                      },
+                      {
+                        "bbox": [
+                          335,
+                          190,
+                          494,
+                          211
+                        ],
+                        "confidence": 0.88,
+                        "name": "OAD",
+                        "unit": "%",
+                        "value": 100
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          230,
+                          232,
+                          251
+                        ],
+                        "confidence": 0.9,
+                        "name": "RAT",
+                        "unit": "C",
+                        "value": 20.2
+                      }
+                    ],
+                    "review_status": "unreviewed",
+                    "screen_region": [
+                      [
+                        22,
+                        20
+                      ],
+                      [
+                        618,
+                        20
+                      ],
+                      [
+                        618,
+                        340
+                      ],
+                      [
+                        22,
+                        340
+                      ]
+                    ],
+                    "sha256": "aeacf8aff51f2b4dfdbce4ca8ba0dca5bfbadcfd35c4a885cc7f832a26f22cb0",
+                    "text_blocks": [
+                      {
+                        "bbox": [
+                          52,
+                          48,
+                          247,
+                          69
+                        ],
+                        "confidence": 0.93,
+                        "text": "RTU CONTROL"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          110,
+                          250,
+                          131
+                        ],
+                        "confidence": 0.92,
+                        "text": "UNIT RTU-02"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          150,
+                          214,
+                          171
+                        ],
+                        "confidence": 0.96,
+                        "text": "ALARM E23"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          190,
+                          232,
+                          211
+                        ],
+                        "confidence": 0.91,
+                        "text": "SAT 13.9 C"
+                      },
+                      {
+                        "bbox": [
+                          335,
+                          190,
+                          494,
+                          211
+                        ],
+                        "confidence": 0.88,
+                        "text": "OAD 100 %"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          230,
+                          232,
+                          251
+                        ],
+                        "confidence": 0.9,
+                        "text": "RAT 20.2 C"
+                      },
+                      {
+                        "bbox": [
+                          335,
+                          230,
+                          548,
+                          251
+                        ],
+                        "confidence": 0.94,
+                        "text": "STATUS FAULT"
+                      }
+                    ]
+                  },
+                  "evidence": [
+                    {
+                      "id": "22222222-2222-4222-8222-222222222222",
+                      "sha256": "aeacf8aff51f2b4dfdbce4ca8ba0dca5bfbadcfd35c4a885cc7f832a26f22cb0",
+                      "type": "image"
+                    }
+                  ],
+                  "model_version": "baseline-raw+tesseract-5.5.3+regex-v2",
+                  "module": "evidence_ocr",
+                  "needs_human_review": true,
+                  "processing_ms": 210,
+                  "request_id": "00000000-0000-4000-8000-000000000001",
+                  "status": "success",
+                  "warnings": [
+                    "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+                  ]
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SuccessEnvelope"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）"
           },
           "400": {
             "content": {

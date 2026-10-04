@@ -6,7 +6,7 @@
 """
 
 from app.modules.evidence_ocr.ocr_engine import OcrWord
-from app.modules.evidence_ocr.parsing import normalize_text, parse_words
+from app.modules.evidence_ocr.parsing import build_text_blocks, clip_box, normalize_text, parse_words
 
 
 def words(*items: tuple[str, float]) -> list[OcrWord]:
@@ -26,6 +26,7 @@ def test_alarm_code_and_its_confidence():
     parsed = parse_words(words(("ALARM", 0.95), ("E07", 0.80)))
     assert parsed.alarm_code == "E07"
     assert parsed.alarm_confidence == 0.80, "只看組成警報碼那個字的信心"
+    assert parsed.alarm_box == [60, 100, 110, 120], "只框警報碼那個字"
 
 
 def test_lower_case_is_normalized_before_matching():
@@ -34,7 +35,7 @@ def test_lower_case_is_normalized_before_matching():
 
 def test_alarm_none_means_no_alarm_code():
     parsed = parse_words(words(("ALARM", 0.9), ("NONE", 0.9)))
-    assert parsed.alarm_code is None and parsed.alarm_confidence is None
+    assert parsed.alarm_code is None and parsed.alarm_confidence is None and parsed.alarm_box is None
 
 
 def test_uncertain_characters_are_never_guessed():
@@ -75,4 +76,25 @@ def test_normalized_text_joins_all_words():
 
 def test_nothing_readable():
     parsed = parse_words([])
-    assert (parsed.normalized_text, parsed.alarm_code, parsed.readings) == ("", None, [])
+    assert (parsed.normalized_text, parsed.alarm_code, parsed.readings, parsed.text_blocks) == ("", None, [], [])
+
+
+def test_text_blocks_keep_reading_order_and_original_case():
+    """文字區塊照 OCR 給字的順序；保留讀到的大小寫（正規化只用在 normalized_text）。"""
+    line_one = words(("Rtu", 0.9), ("Control", 0.7))
+    line_two = [OcrWord("ALARM", 0.95, [0, 200, 50, 220], (1, 1, 2)),
+                OcrWord("E07", 0.85, [60, 200, 110, 220], (1, 1, 2))]
+    blocks = build_text_blocks(line_one + line_two)
+    assert [(b.text, b.confidence, b.bbox) for b in blocks] == [
+        ("Rtu Control", 0.7, [0, 100, 110, 120]),
+        ("ALARM E07", 0.85, [0, 200, 110, 220]),
+    ]
+
+
+def test_blank_words_do_not_make_blocks():
+    assert build_text_blocks(words((" ", 0.9))) == []
+
+
+def test_clip_box_keeps_boxes_inside_the_image():
+    assert clip_box([-5, -1, 700, 400], 640, 360) == [0, 0, 640, 360]
+    assert clip_box([10, 20, 30, 40], 640, 360) == [10, 20, 30, 40]

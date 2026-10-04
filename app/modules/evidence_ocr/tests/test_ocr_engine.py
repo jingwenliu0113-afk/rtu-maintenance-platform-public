@@ -15,6 +15,7 @@ import pytesseract
 import pytest
 
 from app.modules.evidence_ocr import baseline, ocr_engine
+from app.modules.evidence_ocr.tests.contract_checks import assert_ocr_data
 from app.modules.evidence_ocr.tests.m2_images import text_image
 
 
@@ -84,3 +85,6 @@ def test_real_baseline_finds_the_alarm_code(tesseract_installed):
     result = baseline.run_baseline(text_image("ALARM E23 SAT 18.4 C"), evidence_id="e", sha256="s")
     assert result.data["alarm_code"] == "E23", result.data["raw_text"]
     assert result.model_version.startswith("baseline-raw+tesseract-5")
+    assert result.model_version.endswith("+regex-v2")
+    assert_ocr_data(result.data, 1100, 160)
+    assert result.data["text_blocks"], "清楚的文字一定有文字區塊"

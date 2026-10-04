@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
 from app.modules.evidence_ocr import evidence_store, ocr_engine
 from app.modules.evidence_ocr.ocr_engine import OcrEngineError, OcrOutput, OcrWord
+from app.modules.evidence_ocr.tests.contract_checks import assert_ocr_data
 from app.modules.evidence_ocr.tests.m2_images import png_bytes
 from app.modules.evidence_ocr.tests.test_router import app
 
@@ -20,9 +21,9 @@ CASE_ID = "33333333-3333-4333-8333-333333333333"
 
 
 def fake_tesseract(_pixels):
-    """假的 OCR：每次都讀到「ALARM E07 / SAT 12.4 C」。"""
+    """假的 OCR：每次都讀到兩行，第 1 行「ALARM E07」、第 2 行「SAT 12.4 C」。"""
     texts = [("ALARM", 0.95), ("E07", 0.85), ("SAT", 0.9), ("12.4", 0.7), ("C", 0.9)]
-    words = [OcrWord(text=t, confidence=c, bbox=[i * 60, 10, i * 60 + 50, 30], line_id=(1, 1, i // 2))
+    words = [OcrWord(text=t, confidence=c, bbox=[i * 60, 10, i * 60 + 50, 30], line_id=(1, 1, 1 if i < 2 else 2))
              for i, (t, c) in enumerate(texts)]
     return OcrOutput(words=words, raw_text="ALARM E07\nSAT 12.4 C", engine_version="tesseract-5.5.0")
 
@@ -54,7 +55,7 @@ def test_upload_then_ocr_returns_contract_fields(reporter):
     envelope = SuccessEnvelope.model_validate(response.json())
     assert (envelope.case_id, envelope.module, envelope.status) == (CASE_ID, "evidence_ocr", "success")
     assert envelope.needs_human_review is True
-    assert envelope.model_version == "baseline-raw+tesseract-5.5.0+regex-v1"
+    assert envelope.model_version == "baseline-raw+tesseract-5.5.0+regex-v2"
     data = envelope.data
     assert data["evidence_id"] == evidence_id
     assert data["alarm_code"] == "E07"
@@ -63,6 +64,9 @@ def test_upload_then_ocr_returns_contract_fields(reporter):
     assert data["field_confidence"] == {"alarm_code": 0.85, "SAT": 0.7}
     assert data["raw_text"] == "ALARM E07\nSAT 12.4 C" and data["normalized_text"] == "ALARM E07 SAT 12.4 C"
     assert envelope.evidence[0].id == evidence_id
+    assert data["alarm_box"] == [60, 10, 110, 30], "只框 E07 那個字"
+    assert [block["text"] for block in data["text_blocks"]] == ["ALARM E07", "SAT 12.4 C"]
+    assert_ocr_data(data, 640, 360)
 
 
 def test_get_before_ocr_has_empty_ocr_fields(reporter):
@@ -70,6 +74,7 @@ def test_get_before_ocr_has_empty_ocr_fields(reporter):
     data = reporter.get(f"/api/v1/evidence/{evidence_id}").json()["data"]
     assert data["evidence_id"] == evidence_id and data["width"] == 640
     assert data["alarm_code"] is None and data["readings"] == [] and data["review_status"] == "unreviewed"
+    assert data["alarm_box"] is None and data["text_blocks"] == []
     assert "file_path" not in data, "不對外透露電腦上的檔案路徑"
 
 

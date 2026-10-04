@@ -139,7 +139,8 @@ def _image_evidence(evidence_id: str, sha256: str) -> list[dict[str, Any]]:
 # 還沒跑過 OCR 時，契約第 4.2 節的辨識欄位先給空值，讓回應格式固定
 EMPTY_OCR_FIELDS: dict[str, Any] = {
     "quality_status": None, "quality_issues": [], "screen_region": None, "raw_text": "",
-    "normalized_text": "", "alarm_code": None, "readings": [], "field_confidence": {},
+    "normalized_text": "", "alarm_code": None, "alarm_box": None, "readings": [], "text_blocks": [],
+    "field_confidence": {},
     "review_status": "unreviewed",
 }
 
@@ -200,10 +201,22 @@ def _mock_ocr_data(review_status: ReviewStatus = "unreviewed") -> dict[str, Any]
         "raw_text": "RTU CONTROL  UNIT RTU-02  ALARM E23  SAT 13.9 C  OAD 100 %  RAT 20.2 C  STATUS FAULT",
         "normalized_text": "RTU CONTROL UNIT RTU-02 ALARM E23 SAT 13.9 C OAD 100 % RAT 20.2 C STATUS FAULT",
         "alarm_code": "E23",
+        # 只框警報碼那個字「E23」；這裡和 text_blocks 的每個框，都是從 Golden Case 圖片的像素實際量出來的
+        "alarm_box": [163, 150, 214, 171],
         "readings": [
             {"name": "SAT", "value": 13.9, "unit": "C", "confidence": 0.91, "bbox": [55, 190, 232, 211]},
             {"name": "OAD", "value": 100, "unit": "%", "confidence": 0.88, "bbox": [335, 190, 494, 211]},
             {"name": "RAT", "value": 20.2, "unit": "C", "confidence": 0.90, "bbox": [55, 230, 232, 251]},
+        ],
+        # 每一行文字（照閱讀順序）；位置照 Golden Case 圖片的 A 版面
+        "text_blocks": [
+            {"text": "RTU CONTROL", "confidence": 0.93, "bbox": [52, 48, 247, 69]},
+            {"text": "UNIT RTU-02", "confidence": 0.92, "bbox": [55, 110, 250, 131]},
+            {"text": "ALARM E23", "confidence": 0.96, "bbox": [55, 150, 214, 171]},
+            {"text": "SAT 13.9 C", "confidence": 0.91, "bbox": [55, 190, 232, 211]},
+            {"text": "OAD 100 %", "confidence": 0.88, "bbox": [335, 190, 494, 211]},
+            {"text": "RAT 20.2 C", "confidence": 0.90, "bbox": [55, 230, 232, 251]},
+            {"text": "STATUS FAULT", "confidence": 0.94, "bbox": [335, 230, 548, 251]},
         ],
         "field_confidence": {"alarm_code": 0.96, "SAT": 0.91, "OAD": 0.88, "RAT": 0.90},
         "review_status": review_status,
@@ -244,6 +257,29 @@ def _mock_envelope(data: dict[str, Any], *, case_id: str = MOCK_CASE_ID, confide
 # 端點
 # ---------------------------------------------------------------------------
 
+# OCR 回應範例：寫進 OpenAPI（docs/openapi.json、/docs 頁面），讓其他組員看得到 data 裡有哪些欄位。
+# 共用的 SuccessEnvelope 把 data 定義成「任意欄位」，不加範例的話，規格檔看不到 alarm_box、text_blocks 這些欄位。
+# 內容用 Golden Case 那一筆（E23）；request_id、created_at 寫固定值，規格檔每次重新產生才會一樣。
+OCR_RESPONSE_EXAMPLE = {
+    "request_id": "00000000-0000-4000-8000-000000000001",
+    "case_id": MOCK_CASE_ID,
+    "module": MODULE,
+    "status": "success",
+    "data": _mock_ocr_data(),
+    "confidence": 0.92,
+    "evidence": [{"type": "image", "id": MOCK_EVIDENCE_ID, "sha256": MOCK_SHA256}],
+    "needs_human_review": True,
+    "warnings": ["baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"],
+    "model_version": "baseline-raw+tesseract-5.5.3+regex-v2",
+    "processing_ms": 210,
+    "created_at": "2026-10-05T09:12:00+08:00",
+}
+OCR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {"description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）",
+          "content": {"application/json": {"example": OCR_RESPONSE_EXAMPLE}}},
+}
+
+
 # 「建立」型的 POST 成功時回 201 Created（docs/02 第 5.1 節）
 @router.post("/cases/{case_id}/evidence/images", response_model=SuccessEnvelope, status_code=201)
 async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
@@ -283,7 +319,7 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
 
 
 # OCR 是對既有證據的動作，回 200（docs/02 第 5.1 節）
-@router.post("/evidence/{evidence_id}/ocr", response_model=SuccessEnvelope, status_code=200)
+@router.post("/evidence/{evidence_id}/ocr", response_model=SuccessEnvelope, status_code=200, responses=OCR_RESPONSES)
 def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，
