@@ -9,7 +9,7 @@ on:
 jobs:
   contract-tests:
     name: 檢查 API 是否符合共同回應格式
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     # 測試用的資料庫：每次執行都是全新的，跑完就丟掉。密碼每次不同，不寫死在這裡。
     services:
@@ -30,6 +30,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://rtu:ci-${{ github.run_id }}@localhost:5432/rtu_platform
       REQUIRE_DATABASE: "1"  # 連不上資料庫就算失敗，不能跳過資料庫測試
+      REQUIRE_TESSERACT: "1"  # 缺 OCR 引擎時明確失敗，不能跳過真正的 OCR 測試
 
     steps:
       - name: 取得程式碼
@@ -44,6 +45,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: 安裝本機 OCR 引擎與英文語言檔
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y tesseract-ocr tesseract-ocr-eng
+          tesseract --version
+          tesseract --list-langs
 
       - name: 建立資料表（確認 migration 和展示資料都跑得起來）
         run: |

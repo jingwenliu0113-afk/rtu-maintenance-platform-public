@@ -14,7 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # 不放 .env 的設定：PDFTOTEXT 是 M4 切段落的命令列工具找 pdftotext 用的，設在系統的環境變數（找不到時的錯誤訊息有教）
 NOT_IN_ENV_FILE = {"PDFTOTEXT"}
-READS = re.compile(r"""os\.(?:environ\.get|getenv)\(\s*["']([A-Z0-9_]+)["']|os\.environ\[\s*["']([A-Z0-9_]+)["']""")
+# 讀取：os.environ.get("X")、os.getenv("X")、os.environ["X"]（後面接單一個 = 是程式自己設定，不算；== 是比較，算讀取）
+READS = re.compile(r"""os\.(?:environ\.get|getenv)\(\s*["']([A-Z0-9_]+)["']"""
+                   r"""|os\.environ\[\s*["']([A-Z0-9_]+)["']\s*\](?!\s*=(?!=))""")
 
 
 def example_settings() -> dict[str, str]:
@@ -27,15 +29,28 @@ def example_settings() -> dict[str, str]:
     return settings
 
 
+def names_read_in(code: str) -> set[str]:
+    """一段程式讀了哪些環境變數。"""
+    return {match.group(1) or match.group(2) for match in READS.finditer(code)}
+
+
 def settings_read_by_the_app() -> set[str]:
     """app/ 的程式（不含測試）讀了哪些環境變數。"""
     names = set()
     for path in (ROOT / "app").rglob("*.py"):
         if "tests" in path.parts:
             continue
-        for match in READS.finditer(path.read_text(encoding="utf-8")):
-            names.add(match.group(1) or match.group(2))
+        names |= names_read_in(path.read_text(encoding="utf-8"))
     return names
+
+
+def test_only_reads_count():
+    """程式自己設定的（os.environ["X"] = "1"）不是要人填的設定，不用列進範本；讀取才算（10/1 PR #26 被誤擋）。"""
+    code = ('os.environ["SET_BY_CODE"] = "1"\n'
+            'a = os.environ.get("READ_A")\n'
+            'b = os.getenv("READ_B")\n'
+            'c = os.environ["READ_C"] == "1"\n')
+    assert names_read_in(code) == {"READ_A", "READ_B", "READ_C"}
 
 
 def test_settings_read_by_the_app_are_listed():
