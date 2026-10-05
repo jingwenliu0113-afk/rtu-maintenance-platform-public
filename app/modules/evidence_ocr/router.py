@@ -343,9 +343,14 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     except OcrEngineError as error:
         raise ApiError(503, error.code, error.message, module=MODULE, retryable=True)
 
-    ocr_result = evidence_store.add_ocr_result(
-        evidence_id, model_version=result.model_version, data=result.data, confidence=result.confidence,
-        processing_ms=result.processing_ms, warnings=result.warnings)
+    # 辨識比較久，不鎖；存結果時 add_ocr_result 會鎖住、重新讀出最新的紀錄再追加，同時辨識兩次兩筆都會留下
+    try:
+        ocr_result = evidence_store.add_ocr_result(
+            evidence_id, model_version=result.model_version, data=result.data, confidence=result.confidence,
+            processing_ms=result.processing_ms, warnings=result.warnings)
+    except evidence_store.RecordBusy:
+        raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再辨識一次", module=MODULE,
+                       retryable=True) from None
     return _ocr_envelope(record, ocr_result, include_metadata=False)
 
 
