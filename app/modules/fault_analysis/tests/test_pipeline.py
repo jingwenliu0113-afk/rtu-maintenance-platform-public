@@ -69,8 +69,8 @@ def test_manifest_rows_rejects_unknown_split():
 @pytest.mark.parametrize("stem,original,intensity", [
     ("ERTU_Fall_2020", "ERTU", "none (unfaulted baseline)"),
     ("OA_damper_stuck_005_Spring_2021", "OA_damper_stuck", "damper stuck at 5%"),
-    ("Inc_Eco_SP_-4_Winter_2022", "Inc_Eco_SP", "economizer setpoint offset -4 degF"),
-    ("SA_temp_bias_2_Summer_2021", "SA_temp_bias", "supply air temperature sensor bias 2 degF"),
+    ("Inc_Eco_SP_-4_Winter_2022", "Inc_Eco_SP", "economizer setpoint offset -4 degC (LBNL file name; data show the actual setpoint moved the opposite way)"),
+    ("SA_temp_bias_2_Summer_2021", "SA_temp_bias", "supply air temperature sensor bias 2 degC"),
 ])
 def test_describe_case_file_names(stem, original, intensity):
     info = describe(stem)
