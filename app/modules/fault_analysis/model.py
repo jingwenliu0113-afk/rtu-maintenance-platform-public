@@ -3,8 +3,9 @@ AI 方法：Random Forest 四類分類＋validation 校準＋低信心拒答（d
 
 判斷依據用「逐節點貢獻」（tree path decomposition，又稱 Saabas 法）：
 沿著每棵樹的判斷路徑，把每次分岔造成的類別機率變化記到該分岔的特徵上，
-所有樹平均後，bias＋各特徵貢獻 = 模型輸出的機率（可驗證，見 tests）。
-這是契約允許的「SHAP 或等價局部特徵貢獻」。它只是「模型判斷依據」，不是故障的因果證明。
+所有樹平均後，bias＋各特徵貢獻 = 校準前 Random Forest 輸出的機率（可驗證，見 tests）。
+這是契約允許的「SHAP 或等價局部特徵貢獻」。它只是「模型判斷依據」，不是故障的因果證明；
+而且解釋的是校準前的機率，不是校準後的信心（回應的 data.explanation 會標明，見 service.py）。
 
 模型存成 scikit-learn pickle（純 CPU，Mac ARM64 可載入，不含 CUDA 物件）。
 """

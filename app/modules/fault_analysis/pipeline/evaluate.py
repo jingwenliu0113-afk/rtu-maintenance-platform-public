@@ -145,8 +145,9 @@ def failure_cases(table, proba: np.ndarray, pred: np.ndarray, kept: np.ndarray, 
             continue
         seen_pairs[pair] += 1
         x = table[FEATURE_NAMES].to_numpy(np.float32)[index]
-        _, contributions = forest_contributions(bundle.forest, x)
-        column = contributions[:, list(bundle.forest.classes_).index(pred[index])]
+        bias, contributions = forest_contributions(bundle.forest, x)
+        class_index = list(bundle.forest.classes_).index(pred[index])
+        column = contributions[:, class_index]
         top = np.argsort(-column)[:3]
         picked.append({
             "window_id": table["window_id"].iloc[index],
@@ -154,6 +155,9 @@ def failure_cases(table, proba: np.ndarray, pred: np.ndarray, kept: np.ndarray, 
             "predicted_label": str(pred[index]),
             "confidence": float(proba[index].max()),
             "abstained": bool(not kept[index]),
+            # top_features 的貢獻是對校準前 Random Forest 的機率（不是上面校準後的 confidence）
+            "contribution_basis": "uncalibrated_random_forest",
+            "uncalibrated_probability": float(bias[class_index] + column.sum()),
             "top_features": [{"feature": FEATURE_NAMES[i], "feature_name_zh": FEATURE_NAMES_ZH[FEATURE_NAMES[i]],
                               "value": float(x[i]), "contribution": float(column[i])} for i in top],
         })
@@ -182,6 +186,9 @@ def evaluate(split: str) -> dict[str, Any]:
     pr_auc = {c: float(average_precision_score(y_binary[:, i], proba[:, i])) for i, c in enumerate(classes)}
     ece, reliability = expected_calibration_error(proba, y_true, classes)
     selective = classification_metrics(y_true[kept], pred[kept]) if kept.any() else None
+    # 判斷依據解釋的是校準前的模型：記錄校準改變類別的時窗有多少（依據與類別對不上的程度）
+    uncalibrated_pred = np.array([str(c) for c in bundle.forest.classes_])[bundle.forest.predict_proba(x).argmax(axis=1)]
+    changed = uncalibrated_pred != pred
 
     metrics = {
         "split": split,
@@ -206,6 +213,14 @@ def evaluate(split: str) -> dict[str, Any]:
             "kept_metrics": selective,
         },
         "baseline": classification_metrics(y_true, baseline_pred),
+        "explanation_consistency": {
+            "windows_class_changed_by_calibration": int(changed.sum()),
+            "output_windows": int(kept.sum()),
+            "output_windows_class_changed_by_calibration": int((changed & kept).sum()),
+            "changed_pairs": [{"uncalibrated": a, "calibrated": b, "windows": n}
+                              for (a, b), n in sorted(Counter(zip(uncalibrated_pred[changed].tolist(),
+                                                                   pred[changed].tolist())).items())],
+        },
         "quality_windows": quality_pass_stats(split),
         "quality_cases": quality_case_results(),
         "failure_cases": failure_cases(table, proba, pred, kept, bundle),

@@ -296,6 +296,23 @@
       ]
     }
   },
+  "explanation_consistency": {
+    "windows_class_changed_by_calibration": 91,
+    "output_windows": 24,
+    "output_windows_class_changed_by_calibration": 0,
+    "changed_pairs": [
+      {
+        "uncalibrated": "incorrect_economizer_setpoint",
+        "calibrated": "normal",
+        "windows": 76
+      },
+      {
+        "uncalibrated": "supply_air_temperature_sensor_bias",
+        "calibrated": "normal",
+        "windows": 15
+      }
+    ]
+  },
   "quality_windows": {
     "operating_windows": 118,
     "blocked_by_quality": 0
@@ -428,6 +445,8 @@
       "predicted_label": "normal",
       "confidence": 0.6565349544072949,
       "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.0006201196340757109,
       "top_features": [
         {
           "feature": "damper_open_when_should_close",
@@ -455,6 +474,8 @@
       "predicted_label": "normal",
       "confidence": 0.6366559485530547,
       "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.0006201196340757109,
       "top_features": [
         {
           "feature": "damper_open_when_should_close",
@@ -482,6 +503,8 @@
       "predicted_label": "normal",
       "confidence": 0.58483616065299,
       "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.000961825865286009,
       "top_features": [
         {
           "feature": "damper_open_when_should_close",
@@ -509,6 +532,8 @@
       "predicted_label": "normal",
       "confidence": 0.5283068092877642,
       "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.3882296310089949,
       "top_features": [
         {
           "feature": "oa_minus_ra_c",
@@ -536,6 +561,8 @@
       "predicted_label": "normal",
       "confidence": 0.5283068092877642,
       "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.28989534719635857,
       "top_features": [
         {
           "feature": "oa_minus_ra_c",
@@ -563,6 +590,8 @@
       "predicted_label": "incorrect_economizer_setpoint",
       "confidence": 0.5113122171945701,
       "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.9689628622194311,
       "top_features": [
         {
           "feature": "supply_minus_mixed_p90_c",

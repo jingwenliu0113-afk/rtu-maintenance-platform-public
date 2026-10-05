@@ -36,6 +36,12 @@ from app.modules.fault_analysis.quality import QUALITY_RULES, check_quality
 
 NON_CAUSAL_NOTE = "以下為模型判斷依據，不是故障的因果證明"
 MIN_EVIDENCE = 3
+# 判斷依據解釋的是「校準前」的 Random Forest（組長 10/5 審查 PR #27：要標示清楚，避免誤解）
+MODEL_EXPLANATION_LIMITS = [
+    "特徵貢獻是對校準前 Random Forest 的機率計算（bias＋各項貢獻＝校準前機率，可驗證），不是對畫面上校準後的機率；",
+    "校準（isotonic）會改變機率大小，也可能改變排第一的類別，所以貢獻加總不等於校準後的信心；",
+    "這些只是模型怎麼算出這個機率，不是故障的因果證明。",
+]
 
 
 def unobservable_reason(features: dict[str, float], label: str) -> str | None:
@@ -84,9 +90,27 @@ def _model_evidence(fault_analysis_id: str, features: dict[str, float], contribu
             "importance": round(float(abs(value)), 4),
             "contribution": round(float(value), 4),
             "summary": (f"{FEATURE_NAMES_ZH[name]} = {shown}，"
-                        f"使模型{'更傾向' if supports else '較不傾向'}判斷為「{LABEL_NAMES_ZH[label]}」"),
+                        f"使校準前的模型{'更傾向' if supports else '較不傾向'}判斷為「{LABEL_NAMES_ZH[label]}」"),
         })
     return items
+
+
+def _model_explanation(forest_classes: list[str], bias: np.ndarray, contributions: np.ndarray, class_index: int,
+                       label: str, calibrated_probability: float) -> dict[str, Any]:
+    """判斷依據解釋的是哪個模型、哪個類別，以及校準前後的機率與類別是否一致（讓使用者知道依據和信心數字的關係）。"""
+    uncalibrated = bias + contributions.sum(axis=0)
+    top_label = str(forest_classes[int(np.argmax(uncalibrated))])
+    return {
+        "method": "tree_path_contributions",
+        "explains": "uncalibrated_random_forest",
+        "explained_label": label,
+        "bias": round(float(bias[class_index]), 4),
+        "uncalibrated_probability": round(float(uncalibrated[class_index]), 4),
+        "calibrated_probability": round(calibrated_probability, 4),
+        "uncalibrated_top_label": top_label,
+        "same_class_before_and_after_calibration": top_label == label,
+        "limitations": MODEL_EXPLANATION_LIMITS,
+    }
 
 
 def _rule_evidence(fault_analysis_id: str, result: baseline.BaselineResult) -> list[dict[str, Any]]:
@@ -117,6 +141,7 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
         "abstention_reason": None,
         "warnings": [],
         "evidence": [],
+        "explanation": None,   # 判斷依據解釋的是哪個模型（校準前 Random Forest 或規則版）與其限制
         # 判斷過程（拒答、fallback、規則版不可用…），建立分析時整份寫進共用稽核紀錄，不會靜默切換
         "decision_trail": [],
         "fallback_used": False,
@@ -165,6 +190,9 @@ def _predict(record: dict[str, Any], features: dict[str, float], rule_result: ba
         # 退回版本化規則，標示 fallback_rule_based，並記在 decision_trail（寫進稽核紀錄）
         record["warnings"].append(f"AI 模型無法使用（{exc}），已改用規則版 {rule_result.version} 判斷，請人工確認")
         record["evidence"] = _rule_evidence(fault_analysis_id, rule_result)
+        record["explanation"] = {"method": "rule_thresholds", "explains": "rule_baseline", "explained_label": rule_result.label,
+                                 "rule_version": rule_result.version,
+                                 "limitations": ["依據是規則實際比對的特徵與門檻，直接對應規則版的判斷；規則版沒有機率，不顯示信心。"]}
         record["fallback_used"] = True
         record["decision_trail"].append({"event": "model_fallback", "reason": str(exc),
                                          "fallback_version": rule_result.version})
@@ -184,9 +212,20 @@ def _predict(record: dict[str, Any], features: dict[str, float], rule_result: ba
     top, second = int(order[0]), int(order[1])
     top_label = bundle.classes[top]
     record["confidence"] = round(float(proba[top]), 4)
-    _, contributions = forest_contributions(bundle.forest, vector[0])
-    forest_index = list(bundle.forest.classes_).index(top_label)
+    bias, contributions = forest_contributions(bundle.forest, vector[0])
+    forest_classes = [str(c) for c in bundle.forest.classes_]
+    forest_index = forest_classes.index(top_label)
     record["evidence"] = _model_evidence(fault_analysis_id, features, contributions, forest_index, top_label)
+    explanation = _model_explanation(forest_classes, bias, contributions, forest_index, top_label, float(proba[top]))
+    record["explanation"] = explanation
+    consistent = explanation["same_class_before_and_after_calibration"]
+    if not consistent:
+        record["warnings"].append(
+            f"判斷依據說明的是校準前模型對「{LABEL_NAMES_ZH[top_label]}」的機率"
+            f"（{explanation['uncalibrated_probability']:.0%}）；校準前模型最傾向的是"
+            f"「{LABEL_NAMES_ZH[explanation['uncalibrated_top_label']]}」，校準後才變成「{LABEL_NAMES_ZH[top_label]}」，"
+            "依據與最終類別不完全對應，請人工確認"
+        )
 
     margin = float(proba[top] - proba[second])
     if proba[top] < bundle.confidence_threshold or margin < bundle.margin_threshold:
@@ -201,8 +240,9 @@ def _predict(record: dict[str, Any], features: dict[str, float], rule_result: ba
     if reason:
         abstain(reason, "random_forest", bundle.version)
         return
+    # 類別不變、信心不變；只是依據和類別對不上時，一律請主管確認
     record.update(label=top_label, low_confidence=False, method="random_forest", model_version=bundle.version,
-                  status="success", needs_human_review=False)
+                  status="success", needs_human_review=not consistent)
 
 
 def _timeline_item(event: dict[str, Any]) -> dict[str, Any]:
@@ -220,6 +260,7 @@ def to_envelope(record: dict[str, Any], events: list[dict[str, Any]]) -> Success
                  "class_probabilities", "baseline", "features", "feature_version", "decision_trail")
     data = {key: record[key] for key in data_keys}
     data["explanation_note"] = NON_CAUSAL_NOTE
+    data["explanation"] = record.get("explanation")   # 這個欄位加入前存的分析沒有，回 None
     data["reviews"] = reviews
     # 這筆分析的稽核時間軸（建立、拒答、fallback、覆核），頁面直接顯示（docs/03 第 7、9 節）
     data["audit_events"] = [_timeline_item(event) for event in events]
