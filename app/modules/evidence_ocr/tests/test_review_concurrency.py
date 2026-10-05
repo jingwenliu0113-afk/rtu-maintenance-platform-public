@@ -1,5 +1,5 @@
 """
-同時覆核的測試（PR #34 審查第 4 點）：「讀出 record.json → 改 → 寫回」整段鎖住，
+同時辨識、同時覆核的測試（第 3、4 步）：「讀出 record.json → 追加 → 寫回」整段鎖住，
 兩個請求同時寫，兩筆都要留下；不同的程式（程序）同時寫也一樣；寫完不留下暫存檔。
 
     pytest app/modules/evidence_ocr/tests/test_review_concurrency.py -q
@@ -74,6 +74,61 @@ def test_reviews_from_separate_processes_are_all_kept(evidence_id, tmp_path):
     reviews = evidence_store.load_record(evidence_id)["reviews"]
     assert len(reviews) == 30
     assert len({review["review_id"] for review in reviews}) == 30
+
+
+def test_two_ocr_runs_at_the_same_time_are_both_kept(evidence_id):
+    """兩個人同時按「辨識」：兩次都回成功，兩筆辨識結果都留在歷史裡。"""
+    browsers = [login("supervisor_a"), login("supervisor_b")]
+    start = threading.Barrier(2)
+
+    def run(browser):
+        start.wait()
+        return browser.post(f"/api/v1/evidence/{evidence_id}/ocr")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(run, browsers))
+    assert [response.status_code for response in responses] == [200, 200]
+    results = evidence_store.load_record(evidence_id)["ocr_results"]
+    assert len(results) == 3, "fixture 辨識過 1 次，加上這 2 次"
+    assert len({result["ocr_result_id"] for result in results}) == 3
+
+
+def test_ocr_and_review_at_the_same_time_are_both_kept(evidence_id):
+    """一個人重新辨識、另一個人同時覆核：辨識結果和覆核紀錄都要留下，不能互相蓋掉。"""
+    ocr_browser, review_browser = login("supervisor_a"), login("supervisor_b")
+    start = threading.Barrier(2)
+
+    def rerun_ocr():
+        start.wait()
+        return ocr_browser.post(f"/api/v1/evidence/{evidence_id}/ocr")
+
+    def review():
+        start.wait()
+        return send(review_browser, evidence_id, "confirm", reviewer_id="supervisor_b")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ocr_response, review_response = pool.submit(rerun_ocr), pool.submit(review)
+        assert (ocr_response.result().status_code, review_response.result().status_code) == (200, 200)
+    record = evidence_store.load_record(evidence_id)
+    assert (len(record["ocr_results"]), len(record["reviews"])) == (2, 1)
+
+
+def test_ocr_results_from_separate_processes_are_all_kept(evidence_id):
+    """3 個獨立的 Python 程式各存 10 次辨識結果：30 筆加上 fixture 的 1 筆都要在。"""
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from app.modules.evidence_ocr import evidence_store\n"
+        "evidence_store.EVIDENCE_DIR = Path(sys.argv[1])\n"
+        "for n in range(10):\n"
+        "    evidence_store.add_ocr_result(sys.argv[2], model_version='test', data={'alarm_code': None}, "
+        "confidence=None, processing_ms=0, warnings=[])\n"
+    )
+    workers = [subprocess.Popen([sys.executable, "-c", script, str(evidence_store.EVIDENCE_DIR), evidence_id],
+                                cwd=ROOT)
+               for _ in range(3)]
+    assert all(worker.wait(timeout=60) == 0 for worker in workers)
+    assert len(evidence_store.load_record(evidence_id)["ocr_results"]) == 31
 
 
 def test_no_temporary_files_are_left(evidence_id):
