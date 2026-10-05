@@ -112,7 +112,9 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
         fields            警報碼和每個讀值，一格一筆（值、單位、信心、位置、要不要核對、值的來源）
         overlays          原圖上要畫的框：螢幕、文字區塊
         reviews           覆核紀錄（新的在前），每筆有修改前後的差異
-        state_token       「現在的版本」：辨識結果和覆核次數；送出前用來檢查有沒有人先改過（防呆 R11）
+        version           「現在的版本」（evidence_store.record_version）：覆核時當 expected_version 送出，
+                          有人先重新辨識或覆核過，後端會回 409（防呆 R11）
+        state_token       同一個版本的文字；送出前頁面先用它檢查一次有沒有人先改過
     """
     latest = evidence_store.latest_ocr_result(record)
     current = review.current_review(record, latest)
@@ -156,7 +158,8 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
         "ocr_runs": [{"created_at": run["created_at"], "model_version": run["model_version"],
                       "alarm_code": run["data"].get("alarm_code"), "processing_ms": run["processing_ms"]}
                      for run in reversed(record.get("ocr_results") or [])],
-        "state_token": f"{latest['ocr_result_id'] if latest else 'none'}:{len(record.get('reviews') or [])}",
+        "version": evidence_store.record_version(record),
+        "state_token": str(evidence_store.record_version(record)),
     }
 
 
@@ -165,7 +168,8 @@ def _fields(data: dict[str, Any], current: dict[str, Any] | None,
     """警報碼和每個讀值，一格一筆。值的來源：有人修正過就標「人工修正」，否則是「模型」。"""
     confidence = data.get("field_confidence") or {}
     to_check = set(review.fields_to_check(data))
-    corrected_by = web.account_name(current["reviewer_id"]) if current and current["decision"] == "correct" else None
+    corrected_by = (web.account_name(current["reviewer_id"])
+                    if current and current["review_status"] == "corrected" else None)
 
     fields = [{
         "key": "alarm_code",

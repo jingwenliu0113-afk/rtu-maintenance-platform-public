@@ -32,10 +32,18 @@ def evidence_id(supervisor):
     return evidence_id
 
 
-def send(browser, evidence_id, decision="confirm", corrections=None, reason="對照原圖確認", reviewer_id="supervisor_a"):
-    return browser.patch(f"/api/v1/evidence/{evidence_id}/review",
-                         json={"reviewer_id": reviewer_id, "decision": decision,
-                               "corrections": corrections or {}, "reason": reason})
+def send(browser, evidence_id, decision="confirm", corrections=None, reason="對照原圖確認", reviewer_id="supervisor_a",
+         key=None, expected_version=None):
+    body = {"reviewer_id": reviewer_id, "decision": decision, "corrections": corrections or {}, "reason": reason}
+    if expected_version is not None:
+        body["expected_version"] = expected_version
+    return browser.patch(f"/api/v1/evidence/{evidence_id}/review", json=body,
+                         headers={"Idempotency-Key": key} if key else {})
+
+
+def current(browser, evidence_id):
+    """GET 的 data。"""
+    return browser.get(f"/api/v1/evidence/{evidence_id}").json()["data"]
 
 
 # ---------- 存下來，而且模型結果不被改動 ----------
@@ -165,3 +173,159 @@ def test_missing_alarm_code_must_still_be_checked(monkeypatch):
     monkeypatch.setattr(review, "REVIEW_CONFIDENCE_THRESHOLD", 0.8)
     assert review.fields_to_check({"alarm_code": None, "readings": [], "field_confidence": {}}) == [
         "alarm_code", "SAT", "RAT", "OAD"]
+
+
+# ---------- GET、列表同時給模型原值和人工的值（PR #34 審查第 1 點）----------
+# 契約第 4.2 節原有的欄位意思不變（一律是模型的輸出），人工的值只放在新增的欄位
+
+def test_get_shows_model_value_and_reviewed_value(supervisor, evidence_id):
+    before = current(supervisor, evidence_id)
+    assert (before["alarm_code"], before["value_source"], before["reviewed_result"]) == ("E07", "model", None)
+    assert before["model_result"]["alarm_code"] == "E07"
+
+    send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, "反光，放大確認是 E01")
+    response = supervisor.get(f"/api/v1/evidence/{evidence_id}").json()
+    data = response["data"]
+    assert data["alarm_code"] == "E07", "原有的 alarm_code 意思不變：模型讀到的"
+    assert data["model_result"]["alarm_code"] == "E07"
+    assert data["reviewed_result"]["alarm_code"] == "E01", "人工修正後的值"
+    assert (data["value_source"], data["review_status"], response["needs_human_review"]) == (
+        "human_review", "corrected", False)
+
+
+def test_review_does_not_change_existing_fields(supervisor, evidence_id):
+    """覆核前後，GET 原有的欄位（契約第 4.2 節）一模一樣；變的只有覆核狀態和新增的欄位。"""
+    added = {"model_result", "reviewed_result", "value_source", "version", "review_status"}
+    before = current(supervisor, evidence_id)
+    send(supervisor, evidence_id, "correct", {"alarm_code": None, "readings": []}, "畫面上沒有警報和讀值")
+    after = current(supervisor, evidence_id)
+    assert {key: value for key, value in after.items() if key not in added} == {
+        key: value for key, value in before.items() if key not in added}
+
+
+def test_corrected_reading_is_in_reviewed_result(supervisor, evidence_id):
+    send(supervisor, evidence_id, "correct", {"readings": [{"name": "SAT", "value": 12.0, "unit": "C"}]})
+    data = current(supervisor, evidence_id)
+    assert data["readings"][0]["value"] == 12.4, "原有的 readings 意思不變：模型讀到的（含信心、位置）"
+    assert data["readings"][0]["confidence"] is not None
+    assert data["reviewed_result"]["readings"] == [{"name": "SAT", "value": 12.0, "unit": "C"}]
+
+
+def test_list_shows_model_value_and_reviewed_value(supervisor, evidence_id):
+    case_id = current(supervisor, evidence_id)["case_id"]
+    send(supervisor, evidence_id, "correct", {"alarm_code": "E01"})
+    items = supervisor.get(f"/api/v1/cases/{case_id}/evidence").json()["data"]["items"]
+    item = next(item for item in items if item["evidence_id"] == evidence_id)
+    assert (item["alarm_code"], item["reviewed_alarm_code"], item["value_source"]) == ("E07", "E01", "human_review")
+    assert (item["review_status"], item["needs_human_review"]) == ("corrected", False)
+
+
+def test_list_item_without_review(supervisor, evidence_id):
+    case_id = current(supervisor, evidence_id)["case_id"]
+    items = supervisor.get(f"/api/v1/cases/{case_id}/evidence").json()["data"]["items"]
+    item = next(item for item in items if item["evidence_id"] == evidence_id)
+    assert (item["reviewed_alarm_code"], item["value_source"], item["needs_human_review"]) == (None, "model", True)
+
+
+def test_rejected_photo_has_no_reviewed_value(supervisor, evidence_id):
+    send(supervisor, evidence_id, "request_recapture", reason="反光太嚴重")
+    response = supervisor.get(f"/api/v1/evidence/{evidence_id}").json()
+    assert (response["data"]["reviewed_result"], response["data"]["value_source"]) == (None, "model")
+    assert (response["data"]["review_status"], response["needs_human_review"]) == ("rejected", True)
+    assert response["data"]["quality_status"] == "readable", "原有的 quality_status 意思不變：模型的品質判斷"
+
+
+# ---------- 部分修正以目前人工確認或修正後的值為基底（第 2 點）----------
+
+def test_second_partial_correction_keeps_earlier_correction(supervisor, evidence_id):
+    send(supervisor, evidence_id, "correct", {"alarm_code": "E01"})
+    data = send(login("supervisor_b"), evidence_id, "correct", {"readings": [{"name": "SAT", "value": 12.0, "unit": "C"}]},
+                "SAT 是 12.0", reviewer_id="supervisor_b").json()["data"]
+    assert data["reviewed_result"]["alarm_code"] == "E01", "第一次改好的警報碼不會被還原成 E07"
+    assert data["reviewed_result"]["readings"] == [{"name": "SAT", "value": 12.0, "unit": "C"}]
+    assert current(supervisor, evidence_id)["reviewed_result"]["alarm_code"] == "E01"
+    second = evidence_store.load_record(evidence_id)["reviews"][-1]
+    assert second["before"]["alarm_code"] == "E01" and second["after"]["alarm_code"] == "E01"
+
+
+def test_confirm_after_correction_keeps_corrected_value(supervisor, evidence_id):
+    send(supervisor, evidence_id, "correct", {"alarm_code": "E01"})
+    data = send(login("supervisor_b"), evidence_id, "confirm", reviewer_id="supervisor_b").json()["data"]
+    assert data["reviewed_result"]["alarm_code"] == "E01", "確認的是畫面上看到的 E01，不是模型的 E07"
+    assert data["review_status"] == "corrected", "值跟模型不一樣，狀態仍是 corrected"
+
+
+def test_correcting_back_to_model_value_is_confirmed(supervisor, evidence_id):
+    send(supervisor, evidence_id, "correct", {"alarm_code": "E01"})
+    data = send(supervisor, evidence_id, "correct", {"alarm_code": "E07"}, "看錯了，還是 E07").json()["data"]
+    assert (data["reviewed_result"]["alarm_code"], data["review_status"]) == ("E07", "confirmed")
+
+
+def test_correction_same_as_current_value_is_rejected(supervisor, evidence_id):
+    send(supervisor, evidence_id, "correct", {"alarm_code": "E01"})
+    assert_error(send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, "再改一次"), 400,
+                 "CORRECTIONS_UNCHANGED")
+
+
+# ---------- Idempotency-Key 與版本：舊頁面、重送不會蓋掉新的判斷（第 3 點）----------
+
+def test_resend_with_same_key_after_someone_else_reviewed_returns_original(evidence_id):
+    supervisor_a, supervisor_b = login("supervisor_a"), login("supervisor_b")
+    first = send(supervisor_a, evidence_id, "confirm", key="page-a-1").json()
+    send(supervisor_b, evidence_id, "correct", {"alarm_code": "E01"}, reviewer_id="supervisor_b", key="page-b-1")
+    again = send(supervisor_a, evidence_id, "confirm", key="page-a-1")
+    assert again.status_code == 200, again.text
+    assert again.json()["request_id"] == first["request_id"], "回傳原本那一筆"
+    assert len(evidence_store.load_record(evidence_id)["reviews"]) == 2, "沒有新增第 3 筆"
+    assert current(supervisor_a, evidence_id)["reviewed_result"]["alarm_code"] == "E01", "B 的判斷沒有被蓋回去"
+
+
+def test_same_key_with_different_content_is_rejected(supervisor, evidence_id):
+    send(supervisor, evidence_id, "confirm", key="page-a-1")
+    assert_error(send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, key="page-a-1"), 409,
+                 "IDEMPOTENCY_KEY_REUSED")
+    assert len(evidence_store.load_record(evidence_id)["reviews"]) == 1
+
+
+def test_idempotency_key_is_saved_with_the_review(supervisor, evidence_id):
+    send(supervisor, evidence_id, "confirm", key="page-a-1")
+    saved = evidence_store.load_record(evidence_id)["reviews"][-1]
+    assert saved["idempotency_key"] == "page-a-1" and saved["request_fingerprint"]
+
+
+def test_version_goes_up_with_every_review(supervisor, evidence_id):
+    version = current(supervisor, evidence_id)["version"]
+    data = send(supervisor, evidence_id, "confirm", expected_version=version).json()["data"]
+    assert data["version"] == version + 1 == current(supervisor, evidence_id)["version"]
+
+
+def test_stale_page_cannot_overwrite_newer_review(evidence_id):
+    """A 開著頁面（版本 v），B 先覆核了；A 用舊版本送出 → 409，B 的判斷留著。"""
+    supervisor_a, supervisor_b = login("supervisor_a"), login("supervisor_b")
+    seen_by_a = current(supervisor_a, evidence_id)["version"]
+    send(supervisor_b, evidence_id, "correct", {"alarm_code": "E01"}, reviewer_id="supervisor_b",
+         expected_version=seen_by_a)
+    response = send(supervisor_a, evidence_id, "confirm", expected_version=seen_by_a)
+    assert_error(response, 409, "VERSION_CONFLICT")
+    assert response.json()["error"]["details"] == {"expected_version": seen_by_a, "current_version": seen_by_a + 1}
+    assert len(evidence_store.load_record(evidence_id)["reviews"]) == 1
+    assert current(supervisor_a, evidence_id)["reviewed_result"]["alarm_code"] == "E01"
+
+
+def test_rerun_ocr_also_changes_version(supervisor, evidence_id):
+    seen = current(supervisor, evidence_id)["version"]
+    supervisor.post(f"/api/v1/evidence/{evidence_id}/ocr")
+    assert_error(send(supervisor, evidence_id, "confirm", expected_version=seen), 409, "VERSION_CONFLICT")
+
+
+def test_retry_after_success_returns_original_even_with_old_version(supervisor, evidence_id):
+    """第一次其實存好了、只是回應沒收到：用同一個 key 重送，回原本那一筆，不是 409。"""
+    seen = current(supervisor, evidence_id)["version"]
+    first = send(supervisor, evidence_id, "confirm", key="page-a-1", expected_version=seen).json()
+    again = send(supervisor, evidence_id, "confirm", key="page-a-1", expected_version=seen)
+    assert again.status_code == 200 and again.json()["request_id"] == first["request_id"]
+
+
+def test_expected_version_is_optional(supervisor, evidence_id):
+    """expected_version 選填（組長核准必填前，舊的呼叫方式照常可用）。"""
+    assert send(supervisor, evidence_id, "confirm").status_code == 200

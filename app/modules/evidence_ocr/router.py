@@ -21,10 +21,11 @@ fixtures/golden_case_001/inputs/m2_panel_alarm_E23.png（golden_case.json 步驟
 """
 
 import hashlib
-from typing import Any, Literal
+import json
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from pydantic import BaseModel, Field
 
 from app.common.auth import Actor, current_actor
@@ -61,6 +62,12 @@ ReviewStatus = Literal["unreviewed", "confirmed", "corrected", "rejected"]
 ReviewDecision = Literal["confirm", "correct", "reject", "request_recapture"]
 DECISION_TO_STATUS = review.DECISION_TO_STATUS
 
+# 寫法照 app/modules/fault_analysis/router.py
+IdempotencyKey = Annotated[str | None, Header(
+    alias="Idempotency-Key", min_length=1, max_length=200,
+    description="選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，"
+                "不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。")]
+
 
 class EvidenceReviewRequest(BaseModel):
     """
@@ -71,11 +78,16 @@ class EvidenceReviewRequest(BaseModel):
     corrections 是修正後的值，decision 為 correct 時必填，格式：
         {"alarm_code": "E07" 或 null（畫面上沒有警報碼）, "readings": [{"name": "SAT", "value": 18.4, "unit": "C"}]}
     理由（reason）必填，不能只有空白。
+    expected_version 選填：送出的人看到的版本（GET 回應 data.version）；跟現在的版本不一樣回 409 VERSION_CONFLICT，
+    避免開著舊頁面的人蓋掉別人後來的判斷。
     """
     reviewer_id: str
     decision: ReviewDecision
     corrections: dict[str, Any] = Field(default_factory=dict)
     reason: str
+    expected_version: int | None = Field(default=None, ge=0, description=(
+        "選填。送出前看到的版本（GET /evidence/{evidence_id} 的 data.version）；"
+        "中間有人重新辨識或覆核過就回 409 VERSION_CONFLICT，請重新載入再覆核。"))
 
 
 # ---------------------------------------------------------------------------
@@ -182,6 +194,51 @@ def _ocr_envelope(record: dict[str, Any], ocr_result: dict[str, Any], *, include
     )
 
 
+def _review_fields(record: dict[str, Any], latest: dict[str, Any] | None) -> dict[str, Any]:
+    """
+    GET 和列表都要附上的「人工覆核後」欄位（docs/02 第 5.5 節），後續模組才不會把模型讀錯的值當成確認過的值。
+    契約第 4.2 節原有的欄位（alarm_code、readings、quality_status 等）意思不變，一律是模型的輸出；人工的值只放在新增的欄位：
+
+        model_result          模型讀到的警報碼和讀值（永遠不變，跟 PATCH 回應的同名欄位一樣）
+        reviewed_result       人工確認或修正後的警報碼和讀值（跟 PATCH 回應的同名欄位一樣）；還沒覆核、駁回、要求重拍是 null
+        value_source          要用的值在哪裡："human_review"（用 reviewed_result）、"model"（還沒有人工的值）
+        review_status         現在的覆核狀態（needs_human_review 也照這個）
+        version               現在的版本，覆核時當 expected_version 送回來
+
+    沒辨識過：model_result、reviewed_result、value_source 是 null。
+    """
+    fields: dict[str, Any] = {"version": evidence_store.record_version(record)}
+    if latest is None:
+        return {**fields, "model_result": None, "reviewed_result": None, "value_source": None,
+                "review_status": "unreviewed"}
+    current = review.current_review(record, latest)
+    reviewed = current["reviewed_result"] if current else None
+    return {
+        **fields,
+        "model_result": review.model_result(latest["data"]),
+        "reviewed_result": reviewed,
+        "value_source": "human_review" if reviewed is not None else "model",
+        "review_status": current["review_status"] if current else "unreviewed",
+    }
+
+
+def _list_item(metadata: dict[str, Any], ocr_data: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """
+    列表的一筆：原圖資訊、模型讀到的品質狀態和警報碼（原有欄位，意思不變），
+    加上人工確認或修正後的警報碼（reviewed_alarm_code）、value_source 和這一筆要不要人工覆核。
+    """
+    reviewed = fields["reviewed_result"]
+    return {
+        **metadata,
+        "quality_status": ocr_data["quality_status"],
+        "alarm_code": ocr_data["alarm_code"],
+        "reviewed_alarm_code": reviewed["alarm_code"] if reviewed else None,
+        "value_source": fields["value_source"],
+        "review_status": fields["review_status"],
+        "needs_human_review": fields["review_status"] not in ("confirmed", "corrected"),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 假資料（Golden Case 用的那一筆）
 # ---------------------------------------------------------------------------
@@ -230,6 +287,13 @@ def _mock_metadata() -> dict[str, Any]:
         "size_bytes": MOCK_SIZE_BYTES,
         "source": "internal_web",
     }
+
+
+def _mock_review_fields() -> dict[str, Any]:
+    """假資料那一筆的覆核欄位（格式跟真的證據一樣）：覆核不存檔，所以永遠是「還沒覆核、版本 1」。"""
+    data = _mock_ocr_data()
+    return {"version": 1, "model_result": review.model_result(data), "reviewed_result": None,
+            "value_source": "model", "review_status": "unreviewed"}
 
 
 def _mock_envelope(data: dict[str, Any], *, case_id: str = MOCK_CASE_ID, confidence: float | None = 0.92,
@@ -366,27 +430,30 @@ def get_evidence(evidence_id: str, actor: Actor = Depends(current_actor)) -> Suc
     取得原圖中繼資料、最新一次的 OCR 結果、信心與覆核狀態。還沒做過 OCR 時，辨識欄位是空值。
 
     review_status 是「最新一次辨識結果」現在的覆核狀態；模型讀到的值不會因為人工修正而改變（docs/02 第 5.5 節）。
+    alarm_code、readings 等辨識欄位照契約第 4.2 節，一律是模型的輸出；另外附上 model_result（模型讀到的）、
+    reviewed_result（人工確認或修正後的，沒有就是 null）、value_source（"human_review" 表示要用 reviewed_result）。
+    version 是現在的版本，覆核時當 expected_version 送回來。
     還沒經過人工確認或修正時，needs_human_review 一律是 true（docs/02 第 5.5 節：後續模組要收到警示）。
     權限：報修者、主管、技師、稽核，而且要能存取這張照片的案件（看不到一律 404）；Demo 管理 403。
     """
     if evidence_id == MOCK_EVIDENCE_ID:
         _ensure_role(actor, access.READ_ROLES, "查看照片")
-        return _mock_envelope({**_mock_metadata(), **_mock_ocr_data()})
+        return _mock_envelope({**_mock_metadata(), **_mock_ocr_data(), **_mock_review_fields()})
 
     record = _load_record_or_404(evidence_id)
     access.check_read(record, actor)
     latest = evidence_store.latest_ocr_result(record)
+    fields = _review_fields(record, latest)
     if latest is not None:
         envelope = _ocr_envelope(record, latest, include_metadata=True)
-        status = _current_status(record, latest)
-        envelope.data["review_status"] = status
-        envelope.needs_human_review = status not in ("confirmed", "corrected")
+        envelope.data.update(fields)
+        envelope.needs_human_review = fields["review_status"] not in ("confirmed", "corrected")
         return envelope
     return SuccessEnvelope(
         case_id=record["case_id"],
         module=MODULE,
         status="success",
-        data={**_public_metadata(record), **EMPTY_OCR_FIELDS},
+        data={**_public_metadata(record), **EMPTY_OCR_FIELDS, **fields},
         confidence=None,
         evidence=_image_evidence(record["evidence_id"], record["sha256"]),
         needs_human_review=True,
@@ -400,6 +467,8 @@ def list_case_evidence(case_id: str, actor: Actor = Depends(current_actor)) -> S
     """
     列出案件的所有證據（依上傳時間），供後續模組依 evidence_id 引用。
     每筆附上最新一次 OCR 的品質狀態、警報碼與現在的覆核狀態；還沒辨識的是空值。
+    alarm_code 是模型讀到的，reviewed_alarm_code 是人工確認或修正後的（沒有就是 null），value_source 說明要用哪一個；
+    needs_human_review 是這一筆還要不要人工覆核（confirmed、corrected 以外都要）。
     權限：報修者、主管、技師、稽核，而且要能存取這個案件（看不到一律 404）；Demo 管理 403。
     Golden Case 的假資料案件會多列出假資料那一筆。
     """
@@ -418,13 +487,10 @@ def list_case_evidence(case_id: str, actor: Actor = Depends(current_actor)) -> S
     items = []
     for record in records:
         latest = evidence_store.latest_ocr_result(record)
-        ocr = latest["data"] if latest else EMPTY_OCR_FIELDS
-        items.append({**_public_metadata(record), "quality_status": ocr["quality_status"],
-                      "alarm_code": ocr["alarm_code"], "review_status": _current_status(record, latest)})
+        items.append(_list_item(_public_metadata(record), latest["data"] if latest else EMPTY_OCR_FIELDS,
+                                _review_fields(record, latest)))
     if case_id == MOCK_CASE_ID:
-        mock = _mock_ocr_data()
-        items.insert(0, {**_mock_metadata(), "quality_status": mock["quality_status"],
-                         "alarm_code": mock["alarm_code"], "review_status": mock["review_status"]})
+        items.insert(0, _list_item(_mock_metadata(), _mock_ocr_data(), _mock_review_fields()))
     return SuccessEnvelope(
         case_id=case_id,
         module=MODULE,
@@ -439,17 +505,21 @@ def list_case_evidence(case_id: str, actor: Actor = Depends(current_actor)) -> S
 
 
 @router.patch("/evidence/{evidence_id}/review", response_model=SuccessEnvelope, status_code=200)
-def review_evidence(evidence_id: str, body: EvidenceReviewRequest,
+def review_evidence(evidence_id: str, body: EvidenceReviewRequest, idempotency_key: IdempotencyKey = None,
                     actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。
 
     model_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。
+    修正以目前的有效值為基底：沒填的欄位沿用上一次確認或修正後的值，不會被還原成模型的值。
     權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」
     （不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。
     還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；
-    選了修正但值跟模型一樣回 400 CORRECTIONS_UNCHANGED。
-    同一個人對同一次辨識結果重送一模一樣的覆核，回傳原本那一筆，不會多記一次。
+    選了修正但值跟目前的值一樣回 400 CORRECTIONS_UNCHANGED。
+    有帶 expected_version 而且跟現在的版本不一樣，回 409 VERSION_CONFLICT（有人先重新辨識或覆核過了）。
+    重送：同一個人用同一個 Idempotency-Key 重送，回傳原本那一筆（中間有別人覆核過也一樣，不會蓋掉）；
+    同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。沒帶 key 時，跟最新一筆一模一樣才算重送。
+    從讀取到存檔整段鎖住這筆證據：兩個人同時覆核，兩筆都會留下（或其中一個因為版本不符被擋下）。
     """
     _ensure_role(actor, access.REVIEW_ROLES, "覆核照片辨識結果")
     if body.reviewer_id != actor.actor_id:
@@ -457,18 +527,13 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest,
     if evidence_id == MOCK_EVIDENCE_ID:
         return _mock_review(body, actor)
 
-    record = _load_record_or_404(evidence_id)
-    access.check_review(record, actor)
-    latest = evidence_store.latest_ocr_result(record)
-    if latest is None:
-        raise ApiError(409, "OCR_NOT_RUN", "這張照片還沒辨識，沒有結果可以覆核；請先執行辨識", module=MODULE)
-
-    new_review = review.build_review(
-        ocr_result=latest, decision=body.decision, corrections=body.corrections, reason=body.reason,
-        reviewer_id=actor.actor_id, role=actor.role, request_id=str(uuid4()),
-        previous=review.current_review(record, latest))
-    # 重送（跟最新一筆一模一樣）就回傳原本那一筆，不新增
-    saved = review.find_repeat(record, new_review) or evidence_store.add_review(evidence_id, new_review)
+    _load_record_or_404(evidence_id)
+    try:
+        with evidence_store.locked(evidence_id):
+            record, saved = _save_review(evidence_id, body, idempotency_key, actor)
+    except evidence_store.RecordBusy:
+        raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再送一次", module=MODULE,
+                       retryable=True) from None
     return SuccessEnvelope(
         request_id=saved["request_id"],
         case_id=record["case_id"],
@@ -483,6 +548,7 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest,
             "reviewed_result": saved["reviewed_result"],
             "reason": saved["reason"],
             "reviewer_id": saved["reviewer_id"],
+            "version": saved.get("version"),
         },
         confidence=None,                    # 覆核是人的判斷，不是模型輸出，沒有信心分數
         evidence=_image_evidence(evidence_id, record["sha256"]),
@@ -492,10 +558,43 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest,
     )
 
 
-def _current_status(record: dict[str, Any], latest: dict[str, Any] | None) -> str:
-    """最新一次辨識結果現在的覆核狀態：有人覆核過就照最後一次覆核，否則是 unreviewed。"""
-    current = review.current_review(record, latest)
-    return current["review_status"] if current else "unreviewed"
+def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key: str | None,
+                 actor: Actor) -> tuple[dict[str, Any], dict[str, Any]]:
+    """
+    覆核的「讀出 → 檢查 → 存」，要在 evidence_store.locked() 裡呼叫。回傳 (證據紀錄, 存下來或原本的那一筆覆核)。
+    順序：權限 → 有沒有辨識過 → 同一個 Idempotency-Key 送過了沒 → 內容檢查 → 沒帶 key 的重送 → 版本 → 存。
+    重送放在版本檢查前面：第一次已經存好、只是回應沒收到的人重送，版本當然已經變了，要回原本那一筆而不是 409。
+    """
+    record = _load_record_or_404(evidence_id)
+    access.check_review(record, actor)
+    latest = evidence_store.latest_ocr_result(record)
+    if latest is None:
+        raise ApiError(409, "OCR_NOT_RUN", "這張照片還沒辨識，沒有結果可以覆核；請先執行辨識", module=MODULE)
+
+    fingerprint = None
+    if idempotency_key is not None:
+        fingerprint = hashlib.sha256(json.dumps(
+            {"evidence_id": evidence_id, "body": body.model_dump()}, sort_keys=True, ensure_ascii=False,
+        ).encode("utf-8")).hexdigest()
+        repeat = review.find_by_idempotency_key(record, actor.actor_id, idempotency_key, fingerprint)
+        if repeat:
+            return record, repeat
+
+    new_review = review.build_review(
+        ocr_result=latest, decision=body.decision, corrections=body.corrections, reason=body.reason,
+        reviewer_id=actor.actor_id, role=actor.role, request_id=str(uuid4()),
+        previous=review.current_review(record, latest), idempotency_key=idempotency_key, fingerprint=fingerprint)
+    if idempotency_key is None:
+        repeat = review.find_repeat(record, new_review)     # 沒帶 key：跟最新一筆一模一樣才算重送
+        if repeat:
+            return record, repeat
+
+    current_version = evidence_store.record_version(record)
+    if body.expected_version is not None and body.expected_version != current_version:
+        raise ApiError(409, "VERSION_CONFLICT", "有人剛剛重新辨識或覆核過這張照片，請重新載入看過最新的內容再覆核",
+                       module=MODULE, details={"expected_version": body.expected_version,
+                                               "current_version": current_version})
+    return record, evidence_store.add_review(evidence_id, new_review)
 
 
 def _mock_review(body: EvidenceReviewRequest, actor: Actor) -> SuccessEnvelope:
@@ -518,6 +617,7 @@ def _mock_review(body: EvidenceReviewRequest, actor: Actor) -> SuccessEnvelope:
             "reviewed_result": reviewed_result,
             "reason": body.reason,
             "reviewer_id": actor.actor_id,
+            "version": 1,                   # 假資料不存檔，版本不會變
         },
         # 覆核是人的判斷，不是模型輸出，沒有信心分數
         confidence=None,

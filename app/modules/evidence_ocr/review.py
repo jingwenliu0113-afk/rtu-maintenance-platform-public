@@ -9,14 +9,19 @@ M2 人工覆核的規則：檢查修正值、組出覆核紀錄、算出現在�
 原則：
   - 模型的結果（ocr_results）永遠不改；人工的判斷另外存成一筆覆核紀錄（docs/02 第 5.5 節）。
   - 覆核是針對「某一次辨識結果」：之後重新辨識，新的結果要重新覆核。
-  - 同一個人對同一次辨識送出一模一樣的覆核（例如連點、網路重送），只記一筆（docs/02 第 5.5 節冪等）。
+  - 每次覆核都以「目前的有效值」為基底（有人確認或修正過就是那個值，沒有就是模型的值）：
+    第二次只改 SAT，第一次改好的警報碼不會被還原成模型讀的。
+  - 確認、修正後的狀態看「有效值跟模型的值一不一樣」：一樣是 confirmed，不一樣是 corrected
+    （例如別人改成 E01 之後再按確認，確認的是 E01，狀態仍是 corrected）。
+  - 重送不重複記錄（docs/02 第 5.5 節冪等）：有帶 Idempotency-Key 的，同一個人、同一個 key 只記一筆；
+    沒帶的，跟最新一筆一模一樣才算重送。
 
 修正值（corrections）的格式（不改 API，只是把這個欄位的內容定下來）：
 
     {"alarm_code": "E07" 或 null（畫面上沒有警報碼）,
      "readings": [{"name": "SAT", "value": 18.4, "unit": "C"}, ...]}
 
-    兩個都可以只給一個；給了 readings 就是「修正後完整的讀值清單」。
+    兩個都可以只給一個，沒給的沿用目前的有效值；給了 readings 就是「修正後完整的讀值清單」。
     名稱、單位只能用 parsing.py 認得的（SAT／RAT／OAD、C／%），警報碼要是 E 加兩位數字。
 """
 
@@ -99,38 +104,57 @@ def validate_corrections(corrections: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def effective_result(ocr_data: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any]:
+    """
+    目前的有效值：最後一次覆核確認或修正後的值；沒覆核過、或最後一次是駁回／要求重拍，就是模型的值。
+    下一次覆核以這個為基底（只改 SAT 時，警報碼沿用這裡的值）。
+    能不能拿來用，要另外看覆核狀態（confirmed、corrected 才能用）。
+    """
+    if current and current.get("reviewed_result") is not None:
+        return current["reviewed_result"]
+    return model_result(ocr_data)
+
+
 def build_review(*, ocr_result: dict[str, Any], decision: str, corrections: dict[str, Any], reason: str,
-                 reviewer_id: str, role: str, request_id: str, previous: dict[str, Any] | None) -> dict[str, Any]:
+                 reviewer_id: str, role: str, request_id: str, previous: dict[str, Any] | None,
+                 idempotency_key: str | None = None, fingerprint: str | None = None) -> dict[str, Any]:
     """
     檢查覆核請求的內容，組出要存下來的覆核紀錄（還沒存）。
 
     before／after 是稽核紀錄要的「修改前、修改後」：before 是覆核前大家看到的值
     （上一次覆核後的值；沒覆核過就是模型的值），after 是這次覆核後的值（駁回、要求重拍是 None：這張不能用）。
+    idempotency_key、fingerprint 一起存下來，重送時用 find_by_idempotency_key 找回這一筆。
     """
     reason = reason.strip()
     if not reason:
         raise ApiError(400, "REASON_REQUIRED", "請寫覆核理由", module=MODULE)
 
     model = model_result(ocr_result["data"])
+    base = effective_result(ocr_result["data"], previous)
     cleaned = validate_corrections(corrections)
     if decision == "correct":
         if not cleaned:
             raise ApiError(400, "CORRECTIONS_REQUIRED", "選擇修正時，要填修正後的值", module=MODULE)
-        reviewed = {**model, **cleaned}
-        if _same_values(reviewed, model):
-            raise ApiError(400, "CORRECTIONS_UNCHANGED", "修正後的值跟模型讀到的一樣；如果沒有要改，請選「確認」",
+        reviewed = {**base, **cleaned}
+        if _same_values(reviewed, base):
+            raise ApiError(400, "CORRECTIONS_UNCHANGED", "修正後的值跟目前的值一樣；如果沒有要改，請選「確認」",
                            module=MODULE)
     elif decision == "confirm":
-        reviewed = model
+        reviewed = base
     else:
         reviewed = None
+
+    if reviewed is None:
+        status = DECISION_TO_STATUS[decision]
+    else:
+        status = "confirmed" if _same_values(reviewed, model) else "corrected"
 
     before = previous["after"] if previous else model
     return {
         "ocr_result_id": ocr_result["ocr_result_id"],
         "model_version": ocr_result["model_version"],
         "decision": decision,
-        "review_status": DECISION_TO_STATUS[decision],
+        "review_status": status,
         "quality_status": "needs_recapture" if decision == "request_recapture" else ocr_result["data"].get(
             "quality_status"),
         "corrections": cleaned,
@@ -144,12 +168,30 @@ def build_review(*, ocr_result: dict[str, Any], decision: str, corrections: dict
         "before": before,
         "after": reviewed,
         "request_id": request_id,
+        "idempotency_key": idempotency_key,
+        "request_fingerprint": fingerprint,
     }
+
+
+def find_by_idempotency_key(record: dict[str, Any], reviewer_id: str, idempotency_key: str,
+                            fingerprint: str) -> dict[str, Any] | None:
+    """
+    同一個人用同一個 Idempotency-Key 送過的那一筆覆核；沒有就回 None。
+    不管中間有沒有別人覆核過，都回傳原本那一筆，不會再新增、也不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。
+    同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
+    """
+    for saved in record.get("reviews") or []:
+        if saved.get("reviewer_id") == reviewer_id and saved.get("idempotency_key") == idempotency_key:
+            if saved.get("request_fingerprint") != fingerprint:
+                raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "這個 Idempotency-Key 已經用在不同的覆核內容上",
+                               module=MODULE)
+            return saved
+    return None
 
 
 def find_repeat(record: dict[str, Any], new_review: dict[str, Any]) -> dict[str, Any] | None:
     """
-    這次的覆核，是不是剛剛那一筆的重送（同一個人、同一次辨識、同樣的決定、修正值和理由）？
+    沒帶 Idempotency-Key 時：這次的覆核，是不是剛剛那一筆的重送（同一個人、同一次辨識、同樣的決定、修正值和理由）？
     是的話回傳上一筆，不再新增（docs/02 第 5.5 節：同一請求重送須具冪等性）。
     只比對「最新的一筆」：如果中間有別人改過，就不算重送。
     """

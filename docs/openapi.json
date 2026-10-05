@@ -346,7 +346,7 @@
         "type": "object"
       },
       "EvidenceReviewRequest": {
-        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值，decision 為 correct 時必填，格式：\n    {\"alarm_code\": \"E07\" 或 null（畫面上沒有警報碼）, \"readings\": [{\"name\": \"SAT\", \"value\": 18.4, \"unit\": \"C\"}]}\n理由（reason）必填，不能只有空白。",
+        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值，decision 為 correct 時必填，格式：\n    {\"alarm_code\": \"E07\" 或 null（畫面上沒有警報碼）, \"readings\": [{\"name\": \"SAT\", \"value\": 18.4, \"unit\": \"C\"}]}\n理由（reason）必填，不能只有空白。\nexpected_version 選填：送出的人看到的版本（GET 回應 data.version）；跟現在的版本不一樣回 409 VERSION_CONFLICT，\n避免開著舊頁面的人蓋掉別人後來的判斷。",
         "properties": {
           "corrections": {
             "additionalProperties": true,
@@ -362,6 +362,19 @@
             ],
             "title": "Decision",
             "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "選填。送出前看到的版本（GET /evidence/{evidence_id} 的 data.version）；中間有人重新辨識或覆核過就回 409 VERSION_CONFLICT，請重新載入再覆核。",
+            "title": "Expected Version"
           },
           "reason": {
             "title": "Reason",
@@ -1299,7 +1312,7 @@
     },
     "/api/v1/cases/{case_id}/evidence": {
       "get": {
-        "description": "列出案件的所有證據（依上傳時間），供後續模組依 evidence_id 引用。\n每筆附上最新一次 OCR 的品質狀態、警報碼與現在的覆核狀態；還沒辨識的是空值。\n權限：報修者、主管、技師、稽核，而且要能存取這個案件（看不到一律 404）；Demo 管理 403。\nGolden Case 的假資料案件會多列出假資料那一筆。",
+        "description": "列出案件的所有證據（依上傳時間），供後續模組依 evidence_id 引用。\n每筆附上最新一次 OCR 的品質狀態、警報碼與現在的覆核狀態；還沒辨識的是空值。\nalarm_code 是模型讀到的，reviewed_alarm_code 是人工確認或修正後的（沒有就是 null），value_source 說明要用哪一個；\nneeds_human_review 是這一筆還要不要人工覆核（confirmed、corrected 以外都要）。\n權限：報修者、主管、技師、稽核，而且要能存取這個案件（看不到一律 404）；Demo 管理 403。\nGolden Case 的假資料案件會多列出假資料那一筆。",
         "operationId": "list_case_evidence_api_v1_cases__case_id__evidence_get",
         "parameters": [
           {
@@ -2127,7 +2140,7 @@
     },
     "/api/v1/evidence/{evidence_id}": {
       "get": {
-        "description": "取得原圖中繼資料、最新一次的 OCR 結果、信心與覆核狀態。還沒做過 OCR 時，辨識欄位是空值。\n\nreview_status 是「最新一次辨識結果」現在的覆核狀態；模型讀到的值不會因為人工修正而改變（docs/02 第 5.5 節）。\n還沒經過人工確認或修正時，needs_human_review 一律是 true（docs/02 第 5.5 節：後續模組要收到警示）。\n權限：報修者、主管、技師、稽核，而且要能存取這張照片的案件（看不到一律 404）；Demo 管理 403。",
+        "description": "取得原圖中繼資料、最新一次的 OCR 結果、信心與覆核狀態。還沒做過 OCR 時，辨識欄位是空值。\n\nreview_status 是「最新一次辨識結果」現在的覆核狀態；模型讀到的值不會因為人工修正而改變（docs/02 第 5.5 節）。\nalarm_code、readings 等辨識欄位照契約第 4.2 節，一律是模型的輸出；另外附上 model_result（模型讀到的）、\nreviewed_result（人工確認或修正後的，沒有就是 null）、value_source（\"human_review\" 表示要用 reviewed_result）。\nversion 是現在的版本，覆核時當 expected_version 送回來。\n還沒經過人工確認或修正時，needs_human_review 一律是 true（docs/02 第 5.5 節：後續模組要收到警示）。\n權限：報修者、主管、技師、稽核，而且要能存取這張照片的案件（看不到一律 404）；Demo 管理 403。",
         "operationId": "get_evidence_api_v1_evidence__evidence_id__get",
         "parameters": [
           {
@@ -2404,7 +2417,7 @@
     },
     "/api/v1/evidence/{evidence_id}/review": {
       "patch": {
-        "description": "人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。\n\nmodel_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。\n權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」\n（不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。\n還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；\n選了修正但值跟模型一樣回 400 CORRECTIONS_UNCHANGED。\n同一個人對同一次辨識結果重送一模一樣的覆核，回傳原本那一筆，不會多記一次。",
+        "description": "人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。\n\nmodel_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。\n修正以目前的有效值為基底：沒填的欄位沿用上一次確認或修正後的值，不會被還原成模型的值。\n權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」\n（不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。\n還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；\n選了修正但值跟目前的值一樣回 400 CORRECTIONS_UNCHANGED。\n有帶 expected_version 而且跟現在的版本不一樣，回 409 VERSION_CONFLICT（有人先重新辨識或覆核過了）。\n重送：同一個人用同一個 Idempotency-Key 重送，回傳原本那一筆（中間有別人覆核過也一樣，不會蓋掉）；\n同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。沒帶 key 時，跟最新一筆一模一樣才算重送。\n從讀取到存檔整段鎖住這筆證據：兩個人同時覆核，兩筆都會留下（或其中一個因為版本不符被擋下）。",
         "operationId": "review_evidence_api_v1_evidence__evidence_id__review_patch",
         "parameters": [
           {
@@ -2414,6 +2427,26 @@
             "schema": {
               "title": "Evidence Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。",
+              "title": "Idempotency-Key"
             }
           }
         ],

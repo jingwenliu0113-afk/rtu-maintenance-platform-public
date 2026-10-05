@@ -242,7 +242,8 @@
   confirmButton.addEventListener('click', () => {
     closePanel();
     if (!confirmButtonCheck()) return;
-    submit({ reviewer_id: config.reviewerId, decision: 'confirm', corrections: {}, reason: config.defaultReason },
+    submit({ reviewer_id: config.reviewerId, decision: 'confirm', corrections: {}, reason: config.defaultReason,
+             expected_version: config.expectedVersion },
            '確認無誤', confirmButton);
   });
 
@@ -332,12 +333,13 @@
       readings.push({ name: field.key, value, unit: row.querySelector('[data-m2-input="unit"]').value });
     });
 
-    const modelAlarm = config.fields.find((field) => field.key === 'alarm_code').value;
-    const modelReadings = config.fields.filter((field) => field.kind === 'reading' && field.value !== null);
-    const sameReadings = readings.length === modelReadings.length && modelReadings.every((field) =>
-      readings.some((item) => item.name === field.key && item.value === Number(field.value) && item.unit === field.unit));
-    if (problems.length === 0 && modelAlarm === code && sameReadings) {
-      problems.push('值都跟模型讀到的一樣；如果都正確，請按「確認無誤」');
+    // 跟「目前的值」比（有人修正過就是修正後的值）：完全沒改就不是修正
+    const currentAlarm = config.fields.find((field) => field.key === 'alarm_code').currentValue;
+    const currentReadings = config.fields.filter((field) => field.kind === 'reading' && field.currentValue !== null);
+    const sameReadings = readings.length === currentReadings.length && currentReadings.every((field) =>
+      readings.some((item) => item.name === field.key && item.value === Number(field.currentValue) && item.unit === field.currentUnit));
+    if (problems.length === 0 && currentAlarm === code && sameReadings) {
+      problems.push('值都跟目前的一樣；如果都正確，請按「確認無誤」');
     }
     return { corrections: { alarm_code: code, readings }, problems };
   }
@@ -355,7 +357,8 @@
   panelSubmit.addEventListener('click', () => {
     const info = MODES[mode];
     const reason = fullReason();
-    const body = { reviewer_id: config.reviewerId, decision: info.api, corrections: {}, reason };
+    const body = { reviewer_id: config.reviewerId, decision: info.api, corrections: {}, reason,
+                   expected_version: config.expectedVersion };
     if (mode === 'correct') {
       if (imageFailed) { panelError.textContent = '原圖載入失敗，沒辦法對照，不能修正。'; return; }
       const { corrections, problems } = collectCorrections();
@@ -423,6 +426,8 @@
       const error = json && json.error;
       if (response.status === 403 && error && error.code === 'ACTOR_MISMATCH') {
         showSubmitError(button, '登入的帳號已經切換，請重新整理後再覆核。', true);
+      } else if (response.status === 409 && error && error.code === 'VERSION_CONFLICT') {
+        showSubmitError(button, '有人剛剛更新了這張照片的辨識或覆核結果，請重新整理看過最新的內容再覆核。', true);
       } else {
         showSubmitError(button, `覆核沒有成功：${error ? error.message : `伺服器回應 ${response.status}`}`);  // 填好的內容保留（R17）
       }

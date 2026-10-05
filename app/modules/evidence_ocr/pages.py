@@ -419,11 +419,15 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
             "width": view["width"],
             "height": view["height"],
             "stateToken": view["state_token"],
+            "expectedVersion": view["version"],
             "canReview": can_review,
             # 每一格：警報碼和 SAT、RAT、OAD（模型沒讀到的 value 是 null，一樣要核對）
+            # value 是模型讀到的；currentValue、currentUnit 是目前的有效值（修正時以這個為基底）
             "fields": [{"key": f["key"], "label": f["label"], "kind": f["kind"], "value": f["model_value"],
-                        "unit": f["unit"], "box": f["box"], "boxIsHint": f.get("box_is_hint", False),
-                        "needsCheck": f["needs_check"]} for f in view["fields"]],
+                        "unit": f["unit"], "currentValue": f["final_value"],
+                        "currentUnit": f.get("final_unit") or f["unit"], "box": f["box"],
+                        "boxIsHint": f.get("box_is_hint", False), "needsCheck": f["needs_check"]}
+                       for f in view["fields"]],
             "defaultReason": views.REASON_OPTIONS["confirm"][0],
             "screenRegion": view["overlays"]["screen_region"],
             "textBlocks": view["overlays"]["text_blocks"],
