@@ -17,9 +17,12 @@ from fastapi.testclient import TestClient
 from app.common import db
 from app.common.auth import DEMO_ACCOUNTS, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
+from app.modules.fault_analysis.model import MODEL_PATH, clear_cache
 from app.modules.fault_analysis.router import router
 
 EASTERN = timezone(timedelta(hours=-4))
+
+needs_model = pytest.mark.skipif(not MODEL_PATH.exists(), reason="沒有模型檔（*.pkl 不進 Git，先執行 pipeline.train）")
 
 m3_app = FastAPI()
 register_error_handlers(m3_app)
@@ -29,7 +32,9 @@ m3_app.include_router(router)
 
 @pytest.fixture(autouse=True)
 def _clean_state():
+    clear_cache()
     yield
+    clear_cache()
     m3_app.dependency_overrides.clear()
 
 
