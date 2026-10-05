@@ -60,7 +60,10 @@ LINE_CHANNEL_ACCESS_TOKEN=剛剛的 Channel access token
 
 每個事件送回 LINE 的結果，寫在 webhook 回應每個事件的 `delivery`：
 `sent`（送到了）、`not_configured`（沒設定 access token）、`failed`（LINE 回錯誤或連不上，附 HTTP 狀態碼）、
-`skipped`（模擬器、重送的事件、沒有要回的）。
+`skipped`（模擬器、已經送到過的重送事件、沒有要回的）。
+
+「案件已建立」和「回覆已送到」分開記：同一個事件重送時案件不會重建；上次沒送到的會再送一次，
+replyToken 已經不能用時改主動推播給同一個人（`delivery` 是 `sent`、detail 是 `push`）。
 
 ### 給第 8 步：主動送訊息給報修者
 

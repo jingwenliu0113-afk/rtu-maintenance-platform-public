@@ -2,7 +2,8 @@
 M1 第 5 步後半：把回覆真的送回 LINE（line_api.py；docs/01 第 3 節第 6–8 點、第 5.5 節）。
 
 用假的連線，不會真的連到 LINE：
-- webhook 收到事件後，用 replyToken 把白名單回覆送回 LINE；同一個事件重送不再回一次
+- webhook 收到事件後，用 replyToken 把白名單回覆送回 LINE；同一個事件重送時，已經送到就不再回，
+  上次沒送到就再送一次（replyToken 不能用就改主動推播），案件不會重建
 - 「送一則訊息給某個案件的報修者」（push）可以重複用，第 8 步送 M5 的狀態通知
 - access token 只從環境變數讀，不會出現在回應裡；沒設定就不送，webhook 照樣回 200
 - LINE 回錯誤或連不上，記下 HTTP 狀態碼，webhook 不跟著失敗
@@ -159,6 +160,50 @@ def test_redelivered_event_is_not_replied_twice(fake, monkeypatch):
     assert second["duplicate"] is True
     assert second["delivery"] == {"status": "skipped", "detail": "duplicate"}
     assert len(fake.calls) == 1
+
+
+def test_failed_reply_is_sent_again_when_line_redelivers_the_event(monkeypatch):
+    """第一次送訊失敗：LINE 重送同一個事件時要再送一次，而且不能重建案件（組長審查 #30）。"""
+    monkeypatch.setenv("LINE_CHANNEL_SECRET", SECRET)
+    fake = use(monkeypatch, FakeLine(status=500))
+    body = event("開始報修")
+    first = post_signed(body).json()["data"]["results"][0]
+    assert first["delivery"] == {"status": "failed", "detail": "HTTP 500"}
+    cases = len(store.recent(limit=10_000))
+
+    fake.status = 200
+    second = post_signed(body).json()["data"]["results"][0]
+    assert second["duplicate"] is True
+    assert second["delivery"] == {"status": "sent", "detail": None}
+    assert second["replies"] == first["replies"], "重送拿到的是同一個案件代碼"
+    assert len(store.recent(limit=10_000)) == cases, "不能重建案件"
+
+    third = post_signed(body).json()["data"]["results"][0]
+    assert third["delivery"] == {"status": "skipped", "detail": "duplicate"}, "送成功之後再重送就不再送"
+    assert len(fake.calls) == 2
+
+
+class ExpiredReplyToken(FakeLine):
+    """replyToken 已經過期或用過：reply 回 400，push 照常。LINE 晚一點才重送的事件常常是這樣。"""
+
+    def post(self, url: str, payload: dict, token: str, timeout: float) -> int:
+        self.calls.append({"url": url, "payload": payload, "token": token, "timeout": timeout})
+        return 400 if url.endswith("/reply") else 200
+
+
+def test_redelivered_event_falls_back_to_push_when_the_reply_token_no_longer_works(monkeypatch):
+    monkeypatch.setenv("LINE_CHANNEL_SECRET", SECRET)
+    use(monkeypatch, FakeLine(error=OSError("連不上")))
+    body = event("開始報修")
+    post_signed(body)
+
+    fake = use(monkeypatch, ExpiredReplyToken())
+    response = post_signed(body)
+    second = response.json()["data"]["results"][0]
+    assert second["delivery"] == {"status": "sent", "detail": "push"}
+    assert [call["url"].rsplit("/", 1)[1] for call in fake.calls] == ["reply", "push"]
+    assert fake.calls[1]["payload"] == {"to": USER_1, "messages": second["replies"]}
+    assert USER_1 not in response.text, "回應裡不能有 LINE 使用者識別值"
 
 
 def test_webhook_without_access_token_still_answers_line(monkeypatch):

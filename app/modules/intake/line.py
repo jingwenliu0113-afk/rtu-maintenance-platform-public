@@ -10,6 +10,7 @@ LINE 上只能做這幾件事（docs/01 第 3 節第 7–8 點、第 5.5 節）�
 不會出現設備、地點、故障描述或任何報修內容。LINE 使用者識別值只存在案件紀錄裡（之後送通知要用），
 不放進回應、畫面或一般日誌；要辨認時用 user_tag（雜湊後的前 8 碼）。
 同一個 LINE 事件（webhookEventId）重送，回傳第一次的結果，不會開出兩個案件。
+回覆有沒有送到另外記（reply_sent／mark_reply_sent）：上次沒送到的事件重送時，回覆要再送一次。
 """
 
 import hashlib
@@ -133,3 +134,14 @@ def handle(item: LineInput) -> dict[str, Any]:
                   "replies": build_replies(action, record), "user": user_tag(item.line_user_id)}
         store.line_events[item.event_id] = result
         return result
+
+
+def reply_sent(event_id: str) -> bool:
+    """這個事件的回覆是不是已經送到 LINE。"""
+    with store.lock:
+        return event_id in store.line_replies_sent
+
+
+def mark_reply_sent(event_id: str) -> None:
+    with store.lock:
+        store.line_replies_sent.add(event_id)

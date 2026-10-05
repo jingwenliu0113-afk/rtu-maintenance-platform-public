@@ -230,16 +230,26 @@ def _handle_line_events(body: LineWebhookBody, channel: Literal["line", "line_si
 
 def _deliver(event: LineEvent, result: dict[str, Any], channel: str) -> line_api.Delivery:
     """
-    把一個事件的回覆送回 LINE。模擬器不送；重送的事件不再送（第一次已經回過，replyToken 也只能用一次）；
-    沒有要回的（封鎖、已讀……）或沒有 replyToken 也不送。
+    把一個事件的回覆送回 LINE，送到了就記下來。模擬器不送；沒有要回的（封鎖、已讀……）或沒有 replyToken 也不送。
+
+    「案件已建立」和「回覆已送到」分開記：LINE 重送同一個事件時，案件不會重建（line.handle 去重）；
+    上次已經送到就不再送，上次沒送到就再送一次。replyToken 只能用一次、而且會過期，
+    所以重送的事件用 replyToken 送不出去時，改主動推播給同一個 LINE 使用者。
     """
     if channel != "line":
         return line_api.Delivery("skipped", "simulator")
-    if result["duplicate"]:
+    if line.reply_sent(result["event_id"]):
         return line_api.Delivery("skipped", "duplicate")
     if not result["replies"] or not event.replyToken:
         return line_api.Delivery("skipped", "nothing_to_send")
-    return line_api.reply(event.replyToken, result["replies"])
+    delivery = line_api.reply(event.replyToken, result["replies"])
+    line_user_id = event.source.userId if event.source else None
+    if delivery.status == "failed" and result["duplicate"] and line_user_id:
+        pushed = line_api.push(line_user_id, result["replies"])
+        delivery = line_api.Delivery("sent", "push") if pushed.status == "sent" else pushed
+    if delivery.status == "sent":
+        line.mark_reply_sent(result["event_id"])
+    return delivery
 
 
 def _verify_line_signature(body: bytes, signature: str | None) -> None:
