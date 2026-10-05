@@ -407,3 +407,9 @@ def test_refusal_stats_leave_out_fallback_questions(indexed):
     summary = evaluate.evaluate(questions, "rag", "development", "test")["summary"]  # conftest：語言模型連不上
     assert summary["fallback"] == 1 and summary["fallback_by_type"] == {"insufficient_evidence": 1}
     assert (summary["refusal_stats_questions"], summary["refusal_recall"]) == (1, 1.0)  # 只算 Q2（門檻擋下）
+
+
+def test_default_llm_settings_are_the_chosen_variant():
+    """正式設定是組長 10/01 Mac 比較後選的 C：3 段、每段 600 字、答案 300 字、提示詞 v2、沒引用的句子拿掉。"""
+    assert rag.DEFAULT_LLM_SETTINGS == rag.LLMSettings(passages=3, prompt="v2", max_answer_chars=300,
+                                                       citation_mode="drop", passage_chars=600)

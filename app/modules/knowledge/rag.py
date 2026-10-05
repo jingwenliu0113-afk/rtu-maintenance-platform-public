@@ -155,8 +155,12 @@ class LLMSettings:
     passage_chars: int | None = None
 
 
-# 正式的設定。Mac 上用 development 題目比較後決定，第 3 週凍結（docs/04 第 12 節）
-DEFAULT_LLM_SETTINGS = LLMSettings()
+# 正式的設定：組長 10/01 在 Mac 上用 development 30 題比較四組後選 C（第 3 週凍結，docs/04 第 12 節）
+#   A 5 段整段：整條 p95 28.1 秒（超過 20 秒）    B 3 段、每段 600 字：17.0 秒
+#   C 3 段、每段 600 字、答案 300 字：14.7 秒     D 5 段、每段 400 字：17.1 秒
+# C 最快，可回答卻拒答最少（2/21）、拿掉句子最少、沒有 fallback。代價：縮短段落和答案會漏掉一些要點
+# （例如 Q-021 涵蓋 8 個要點中的 6 個、Q-025 縮短後找不到答案），要看組長的 AI 核對三項的結果。
+DEFAULT_LLM_SETTINGS = LLMSettings(passages=3, passage_chars=600, max_answer_chars=300)
 
 # 選型時（docs/11 第 8 節）凍結的 M4 提示詞（v1），拿掉評測專用的識別碼
 _RULES_V1 = [

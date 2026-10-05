@@ -3,8 +3,8 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
 
     python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl），規則版
     python -m app.modules.knowledge.evaluate --method rag             同一批題目跑 AI 版（整條流程：檢索＋重新排序＋Gemma 4）
-    python -m app.modules.knowledge.evaluate --method rag --llm-passages 3 --max-answer-chars 300
-                                                                      換交給 Gemma 的方式比較（見 rag.LLMSettings）
+    python -m app.modules.knowledge.evaluate --method rag --llm-passages 5 --passage-chars 0 --max-answer-chars 0
+                                                                      換交給 Gemma 的方式比較（見 rag.LLMSettings；0＝不限）
     python -m app.modules.knowledge.evaluate --sheet 題目表.csv        用 development 題目表先試跑（還沒核對的草稿也行）
     python -m app.modules.knowledge.evaluate --split holdout --official   鎖定測試：只給組長跑正式分數
 
@@ -325,9 +325,9 @@ def main() -> int:
     parser.add_argument("--prompt", choices=("v1", "v2"), default=defaults.prompt,
                         help="AI 版：v1＝選型時的提示詞；v2＝每一句都要標引用")
     parser.add_argument("--max-answer-chars", type=int, default=defaults.max_answer_chars,
-                        help="AI 版：答案最多幾個字（不加＝不限）")
+                        help="AI 版：答案最多幾個字（0＝不限；不加＝正式設定）")
     parser.add_argument("--passage-chars", type=int, default=defaults.passage_chars,
-                        help="AI 版：每段最多給 Gemma 幾個字（不加＝整段）")
+                        help="AI 版：每段最多給 Gemma 幾個字（0＝整段；不加＝正式設定）")
     parser.add_argument("--citation-mode", choices=("drop", "block"), default=defaults.citation_mode,
                         help="AI 版：drop＝沒有引用的句子拿掉；block＝有一句沒引用就整段不顯示")
     args = parser.parse_args()
@@ -343,8 +343,8 @@ def main() -> int:
         if not 1 <= args.llm_passages <= 5:
             raise EvaluationError("--llm-passages 要是 1～5")
         settings = rag.LLMSettings(passages=args.llm_passages, prompt=args.prompt,
-                                   max_answer_chars=args.max_answer_chars, citation_mode=args.citation_mode,
-                                   passage_chars=args.passage_chars)
+                                   max_answer_chars=args.max_answer_chars or None, citation_mode=args.citation_mode,
+                                   passage_chars=args.passage_chars or None)
         report = evaluate(questions, args.method, args.split, source, settings)
     except (EvaluationError, RuntimeError) as error:
         print(f"沒有完成：{error}", file=sys.stderr)
