@@ -1,0 +1,117 @@
+"""
+展示頁 /demo/fault-analysis（docs/03 第 7 節；共用版型與權限照 app/web/README.md）。
+
+要登入、要讀資料庫的測試用主程式和真的 Demo 登入；本機沒啟動資料庫時會跳過。
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+from .conftest import analysis_request, make_window, needs_model, new_case
+
+SAMPLES_PATH = Path(__file__).resolve().parents[1] / "samples" / "demo_windows.json"
+
+
+@pytest.fixture
+def browser(use_test_database) -> TestClient:
+    return TestClient(app)
+
+
+def log_in(browser: TestClient, account_id: str) -> None:
+    assert browser.post("/api/v1/demo/session", json={"account_id": account_id}).status_code == 200
+
+
+# ---------- 不需要資料庫 ----------
+
+def test_page_is_not_in_openapi():
+    assert not any(path.startswith("/demo") for path in app.openapi()["paths"])
+
+
+def test_static_route_only_serves_listed_files():
+    client = TestClient(app)
+    assert client.get("/demo/fault-analysis/static/chart.umd.min.js").status_code == 200
+    for name in ("../router.py", "router.py", "secret.txt", "bootstrap.min.css"):
+        assert client.get(f"/demo/fault-analysis/static/{name}").status_code == 404
+    assert client.get("/static/vendor/bootstrap/bootstrap.min.css").status_code == 200, "Bootstrap 用共用的那份"
+
+
+# ---------- 要登入、要資料庫 ----------
+
+def test_page_without_permission_shows_only_the_shell():
+    """沒登入也打得開（共用版型範例頁），但不讀資料庫、不顯示任何案件資料。"""
+    html = TestClient(app).get("/demo/fault-analysis").text
+    assert "請在上方切換成" in html
+    assert "執行分析" not in html and "seriesChart" not in html and "samplesData" not in html
+
+
+def test_reporter_and_technician_see_no_case_data(browser):
+    for account in ("reporter_a", "technician_a"):
+        log_in(browser, account)
+        html = browser.get(f"/demo/fault-analysis?case_id={new_case()}").text
+        assert "請在上方切換成" in html
+        assert "四類機率" not in html and "recentCases" not in html
+
+
+def test_supervisor_page_has_run_and_review_controls_without_cdn(browser):
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses", json=analysis_request(make_window()))
+    assert created.status_code == 201
+    fault_analysis_id = created.json()["data"]["fault_analysis_id"]
+
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={fault_analysis_id}").text
+    for text in ("執行分析", "四類機率", "主要判斷依據", "不是故障的因果證明", "主管人工覆核", "稽核紀錄",
+                 "送交 M4", "整合頁", "seriesChart", fault_analysis_id, 'class="api-form'):
+        assert text in html, f"頁面缺少：{text}"
+    assert "cdn." not in html and "https://" not in html, "只能載入 repo 裡的檔案（Mac 斷網展示）"
+    assert "目前登入：主管 A" in html, "要套共用版型"
+
+
+def test_auditor_sees_results_but_no_write_controls(browser):
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    fault_analysis_id = browser.post(f"/api/v1/cases/{case_id}/fault-analyses",
+                                     json=analysis_request(make_window())).json()["data"]["fault_analysis_id"]
+    log_in(browser, "auditor")
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={fault_analysis_id}").text
+    assert "四類機率" in html
+    for control in ('id="analyzeBtn"', 'class="api-form', 'id="toM4Btn"', 'id="sampleSelect"'):
+        assert control not in html, f"稽核不應該看到：{control}"
+
+
+def test_case_without_analysis_shows_message(browser):
+    log_in(browser, "supervisor_a")
+    html = browser.get(f"/demo/fault-analysis?case_id={new_case()}").text
+    assert "還沒有故障分析" in html
+    assert "找不到這筆故障分析" in browser.get("/demo/fault-analysis?fault_analysis_id=not-a-uuid").text
+
+
+def test_sample_options_point_to_the_right_sample(browser):
+    """選單每個選項的 value 必須對應到同一個範例（曾經因為用了分組內的序號而送錯資料）。"""
+    if not SAMPLES_PATH.exists():
+        pytest.skip("沒有範例檔")
+    samples = json.loads(SAMPLES_PATH.read_text(encoding="utf-8"))
+    log_in(browser, "supervisor_a")
+    html = browser.get("/demo/fault-analysis").text
+    options = re.findall(r'<option value="(\d+)" data-id="([^"]+)"', html)
+    assert len(options) == len(samples)
+    for value, sample_id in options:
+        assert samples[int(value)]["sample_id"] == sample_id
+
+
+@needs_model
+def test_page_says_evidence_comes_from_the_uncalibrated_model(browser):
+    """組長 10/5：依據是校準前模型的特徵貢獻，畫面上的信心是校準後的，要寫清楚。"""
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses", json=analysis_request(make_window()))
+    assert created.status_code == 201
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={created.json()['data']['fault_analysis_id']}").text
+    for text in ("依據來自<strong>校準前</strong>的 Random Forest", "是<strong>校準後</strong>的機率", "貢獻加總也不等於信心"):
+        assert text in html, f"頁面缺少：{text}"
