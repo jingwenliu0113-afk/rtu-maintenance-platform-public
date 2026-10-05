@@ -11,8 +11,9 @@ M4 AI 版（RAG）：混合檢索＋重新排序＋本機語言模型整理答�
    最高分低於 RERANK_MIN_SCORE 就是手冊裡沒有相關內容：直接回證據不足，不叫語言模型。
 4. 語言模型：只把前幾段交給 app/common/llm.py（Gemma 4，選型時的 M4 提示詞與 JSON Schema；設定見 LLMSettings），
    問題和手冊內容都標成不受信任的資料。模型沒有任何工具，只能讀。
-5. 引用檢查：每個引用編號都要是這次給的段落，不是就整段不顯示；可回答時沒有引用的句子拿掉不顯示
-   （citation_mode=block 時整段不顯示），一句有引用的都沒有就不顯示答案（docs/04 第 9 節）。
+5. 引用檢查：每個引用編號都要是這次給的段落，不是就整段不顯示；可回答時，沒有引用、或 reranker 判斷引用的原文
+   不支持的句子拿掉不顯示（citation_mode=block 時整段不顯示）；只有標題、編號不用引用；
+   沒有任何一句有引用又被原文支持，就不顯示答案（docs/04 第 9 節）。
 6. 降級：語言模型沒開或輸出不合格（重寫一次還是不行）→ insufficient_evidence，answer 是 null，前 5 段原文照樣放在 evidence；
    embedding／reranker 不能用 → 由 router 退回規則版。都會標示 fallback 並寫進稽核紀錄。
 """
@@ -34,6 +35,11 @@ RRF_K = 60
 RERANK_CANDIDATES = 20     # 交給 reranker 的候選段數（越多越準也越慢；Windows CPU 上 20 段約 10 秒）
 # 重新排序後最高分低於這個值，就當作手冊裡沒有相關內容。用 development 題目調整；第 3 週凍結（docs/04 第 12 節）
 RERANK_MIN_SCORE = 0.02
+# 引用的段落原文支不支持那一句：reranker（中英文都看得懂）給「這句 vs 它引用的段落」的最高分低於這個值，就當作不支持，
+# 跟沒有引用的句子一樣處理（10/05 檢查意見）。用組長 Mac 四組的逐句資料校準（development）：
+#   Gemma 實際寫的 231 句 vs 它引用的段落：只有 1 句低於 0.02（0.05 以下 3 句，看起來都是被切短、其實原文有的句子）
+#   故意配上別題段落的 54 句：50 句低於 0.02（其餘 4 句剛好配到相關段落）
+SUPPORT_MIN_SCORE = 0.02
 
 # M3 的故障標籤（docs/03）→ 那種故障在手冊裡的英文說法。只幫忙找段落，不交給語言模型。
 LABEL_HINTS = {
@@ -292,10 +298,28 @@ def _units(answer: str) -> list[dict[str, Any]]:
     units = []
     for raw, separator in pieces:
         sentence = raw.strip()
-        content = _CITATION.sub("", sentence).strip(" \t-•*·、.)）0123456789")
         units.append({"raw": raw, "separator": separator, "sentence": sentence, "citation_ids": cited_ids(sentence),
-                      "needs_citation": bool(sentence) and len(content) >= 6 and not sentence.endswith(("：", ":"))})
+                      "needs_citation": bool(sentence) and not is_heading_or_numbering(sentence)})
     return units
+
+
+_LIST_MARKER = re.compile(r"^\s*(?:[-•*·]|\(?\d{1,2}[.)、]|[一二三四五六七八九十]{1,2}、)\s*")
+
+
+def is_heading_or_numbering(sentence: str) -> bool:
+    """
+    不用附引用的只有真正的標題和編號（10/05 檢查意見：短的操作指示也是主張，不能因為字少就不附引用）：
+    - 只有編號或標點（「1.」「-」「。」）；
+    - 很短的小標題：冒號結尾、不超過 12 個字、沒有數字（「安全注意事項：」「檢查步驟：」）；Markdown 標題（# 開頭）。
+    其他句子，不論多短（「先斷電。」），都要有引用。
+    """
+    content = _LIST_MARKER.sub("", _CITATION.sub("", sentence)).strip()
+    if not re.search(r"[0-9A-Za-z一-鿿]", content):
+        return True
+    if content.startswith("#"):
+        return True
+    title = content.rstrip("：:").strip()
+    return content.endswith(("：", ":")) and len(title) <= 12 and not re.search(r"\d", title)
 
 
 def sentences(answer: str) -> list[dict[str, Any]]:
@@ -309,30 +333,54 @@ def uncited_sentences(answer: str) -> list[str]:
     return [item["sentence"] for item in sentences(answer) if item["needs_citation"] and not item["citation_ids"]]
 
 
-def check_citations(output: dict[str, Any], pack: list[dict[str, Any]], mode: str = "drop") -> dict[str, Any]:
+def check_citations(output: dict[str, Any], pack: list[dict[str, Any]], mode: str = "drop",
+                    scorer: models.Reranker | None = None, min_support: float | None = None) -> dict[str, Any]:
     """
-    引用檢查。回傳：
-    - problems：要擋下整段答案的問題（引用了不存在的編號；可回答卻沒有任何有引用的句子；block 模式下有句子沒引用）
-    - removed：drop 模式拿掉的句子（沒有引用的句子不顯示，其他照常顯示）
+    引用檢查。scorer 有給時，另外用 reranker 核對「引用的段落原文支不支持這句」：
+    這句和它引用的段落（模型看到的版本）的最高分低於 min_support，就當作原文不支持（10/05 檢查意見）。
+    回傳：
+    - problems：要擋下整段答案的問題（引用了不存在的編號；沒有任何一句有引用且被原文支持；
+      block 模式下有句子沒引用或原文不支持）
+    - removed：drop 模式拿掉的句子（沒有引用、或原文不支持的句子不顯示，其他照常顯示）
+    - unsupported：有引用、但原文不支持的句子和分數
+    - support：每句的支持分數（核對、校準用）
     - answer：拿掉那些句子之後要顯示的答案
     - would_block：如果用 block 模式，這題會不會整段被擋（比較兩種模式用）
     """
-    known = {item["citation_id"] for item in pack}
+    min_support = SUPPORT_MIN_SCORE if min_support is None else min_support
+    known = {item["citation_id"]: item["text"] for item in pack}
     text = output.get("answer") or ""
     used = list(dict.fromkeys(output.get("citation_ids", []) + cited_ids(text)))
     problems = [f"引用了不存在的編號 {citation_id}" for citation_id in used if citation_id not in known]
     removed: list[str] = []
+    unsupported: list[dict[str, Any]] = []
+    support: list[dict[str, Any]] = []
     shown = text
     uncited: list[str] = []
     if output["answer_status"] == "grounded":
         units = _units(text)
-        uncited = [unit["sentence"] for unit in units if unit["needs_citation"] and not unit["citation_ids"]]
+        bad = set()
+        for number, unit in enumerate(units):
+            if not unit["needs_citation"]:
+                continue
+            ids = [citation_id for citation_id in unit["citation_ids"] if citation_id in known]
+            if not unit["citation_ids"]:
+                uncited.append(unit["sentence"])
+                bad.add(number)
+            elif scorer is not None and ids:
+                claim = _CITATION.sub("", unit["sentence"]).strip()
+                score = round(max(scorer.score(claim, [known[citation_id] for citation_id in ids])), 4)
+                support.append({"sentence": unit["sentence"], "score": score})
+                if score < min_support:
+                    unsupported.append({"sentence": unit["sentence"], "score": score})
+                    bad.add(number)
         if mode == "block":
             problems += [f"這句沒有引用：{sentence[:40]}" for sentence in uncited]
+            problems += [f"引用的原文不支持這句：{item['sentence'][:40]}" for item in unsupported]
         else:
             kept, skip_blank = [], False
-            for unit in units:
-                if unit["needs_citation"] and not unit["citation_ids"]:
+            for number, unit in enumerate(units):
+                if number in bad:
                     skip_blank = True  # 拿掉這句；它後面那個空的換行也一起拿掉，才不會多一行空白
                     continue
                 if skip_blank and not unit["sentence"]:
@@ -340,13 +388,13 @@ def check_citations(output: dict[str, Any], pack: list[dict[str, Any]], mode: st
                     continue
                 skip_blank = False
                 kept.append(unit)
-            removed = uncited
+            removed = [unit["sentence"] for number, unit in enumerate(units) if number in bad]
             shown = re.sub(r"\n{3,}", "\n\n", "".join(unit["raw"] + unit["separator"] for unit in kept)).strip()
             units = kept
-        if not any(unit["citation_ids"] for unit in units):
-            problems.append("答案裡沒有任何有引用的句子")
-    return {"problems": problems, "removed": removed, "answer": shown,
-            "would_block": bool(problems) or bool(uncited)}
+        if not any(unit["citation_ids"] and unit["needs_citation"] for unit in units):
+            problems.append("答案裡沒有任何有引用、而且被原文支持的句子")
+    return {"problems": problems, "removed": removed, "unsupported": unsupported, "support": support,
+            "answer": shown, "would_block": bool(problems) or bool(uncited) or bool(unsupported)}
 
 
 def validate(output: dict[str, Any], pack: list[dict[str, Any]], mode: str = "block") -> list[str]:
@@ -406,13 +454,19 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
                 "index_version": index_version, "evidence": citations, "data": data}
 
     output = result.data
-    checked = check_citations(output, pack, settings.citation_mode)
+    try:  # reranker 剛才檢索時已經載入；萬一不能用，就不做支持核對、改成要人工複核
+        support_scorer = models.reranker()
+    except models.ModelUnavailable:
+        support_scorer = None
+    checked = check_citations(output, pack, settings.citation_mode, support_scorer)
     llm_info = {"model_version": result.model_version, "processing_ms": result.processing_ms, "attempts": attempts,
                 "repaired": result.repaired, "prompt_tokens": result.prompt_tokens, "output_tokens": result.output_tokens,
                 "raw_output": result.raw_output, "model_answer": output.get("answer"),
                 "model_warnings": output.get("warnings", []), "settings": llm_settings, "passages": len(pack)}
     validation = {"passed": not checked["problems"], "problems": checked["problems"], "llm_called": True,
                   "mode": settings.citation_mode, "removed_sentences": checked["removed"],
+                  "unsupported_sentences": checked["unsupported"], "support_scores": checked["support"],
+                  "support_checked": support_scorer is not None, "support_min_score": SUPPORT_MIN_SCORE,
                   "would_block": checked["would_block"]}
 
     if checked["problems"]:
@@ -429,9 +483,12 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
     status = output["answer_status"]
     grounded = status == "grounded"
     removed = checked["removed"]
-    warnings = ([f"有 {len(removed)} 句沒有附引用，已經拿掉不顯示；請打開原文確認有沒有遺漏"] if removed else [])
+    warnings = ([f"有 {len(removed)} 句沒有附引用、或引用的原文不支持，已經拿掉不顯示；請打開原文確認有沒有遺漏"]
+                if removed else [])
+    if support_scorer is None:
+        warnings.append("這次沒有核對引用的原文是否支持每一句（reranker 不能用），請人工確認")
     warnings += ([GROUNDED_WARNING] if grounded else []) + hint_warning
-    needs_review = not grounded or bool(removed)
+    needs_review = not grounded or bool(removed) or support_scorer is None
     data = _data(retrieved, index_version, "needs_review" if needs_review else "success", needs_review, warnings,
                  validation=validation, llm=llm_info)
     data["models"]["llm"] = result.model_version

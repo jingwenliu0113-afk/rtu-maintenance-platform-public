@@ -43,6 +43,8 @@ DAMPER_CHUNK = f"{GUIDE}-p010-c01"
 def fake_models(monkeypatch):
     monkeypatch.setattr(models, "embedder", FakeEmbedder)
     monkeypatch.setattr(models, "reranker", FakeReranker)
+    # 假的 reranker 判斷不了中文句子和英文原文的語意，一般測試先不擋；原文支持的核對另外測（test_unsupported_…）
+    monkeypatch.setattr(rag, "SUPPORT_MIN_SCORE", 0.0)
 
 
 @pytest.fixture
@@ -181,7 +183,7 @@ def test_answer_with_no_cited_sentence_is_not_shown(indexed, monkeypatch):
     ollama(monkeypatch, model_output("外氣風門的故障偵測會比對命令與回授。", citation_ids=[]))
     data = ask(new_case()[0])["data"]
     assert data["answer_status"] == "insufficient_evidence" and data["answer"] is None
-    assert "答案裡沒有任何有引用的句子" in data["validation"]["problems"]
+    assert "答案裡沒有任何有引用、而且被原文支持的句子" in data["validation"]["problems"]
 
 
 def test_block_mode_hides_the_whole_answer(indexed, monkeypatch):
@@ -295,12 +297,42 @@ def test_fault_analysis_of_another_case_is_ignored(indexed, monkeypatch):
 
 # ---------- 引用檢查（不需要資料庫） ----------
 
+def test_short_instructions_need_citations_only_headings_and_numbering_do_not():
+    """短的操作指示也是主張，要有引用；只有真正的標題、編號不用（10/05 檢查意見）。"""
+    assert rag.uncited_sentences("先斷電。") == ["先斷電。"]
+    assert rag.uncited_sentences("關閉瓦斯。比對位置 [C1]。") == ["關閉瓦斯。"]
+    for heading in ("安全注意事項：", "1.", "- ", "（", "## 檢查步驟", "檢查步驟："):
+        assert rag.is_heading_or_numbering(heading), heading
+    for claim in ("先斷電。", "依手冊，風門命令是 2-10 Vdc：", "當壓縮機不運轉且控制器沒有顯示任何診斷時，可能原因包括："):
+        assert not rag.is_heading_or_numbering(claim), claim
+
+
+def test_unsupported_sentence_is_removed(indexed, monkeypatch):
+    """引用的原文不支持那一句（reranker 分數太低），跟沒有引用一樣拿掉，避免無依據的建議被放行。"""
+    monkeypatch.setattr(rag, "SUPPORT_MIN_SCORE", 0.5)
+    ollama(monkeypatch, model_output("外氣風門卡住時，風門的命令位置與回授位置會不一致 [C1]。壓縮機要每週更換冷媒 [C1]。",
+                                     citation_ids=["C1"]))
+    data = ask(new_case()[0])["data"]
+    assert data["answer_status"] == "grounded", (data["refusal_reason"], data["validation"])
+    assert "冷媒" not in data["answer"]
+    assert [item["sentence"] for item in data["validation"]["unsupported_sentences"]] == ["壓縮機要每週更換冷媒 [C1]。"]
+    assert data["validation"]["support_checked"] is True
+    assert "壓縮機要每週更換冷媒 [C1]。" in data["validation"]["removed_sentences"]
+
+
+def test_unsupported_sentence_blocks_in_block_mode():
+    pack = [{"citation_id": "C1", "text": "Outdoor Air Damper Fault Detection"}]
+    output = model_output("壓縮機要每週更換冷媒 [C1]。")
+    checked = rag.check_citations(output, pack, "block", FakeReranker(), min_support=0.5)
+    assert any("原文不支持" in problem for problem in checked["problems"])
+
+
 def test_citation_after_the_full_stop_counts():
     assert rag.uncited_sentences("先比對命令與回授位置。[C1] 再確認致動器連桿有沒有卡住。[C2][C3]") == []
 
 
-def test_lead_in_sentence_does_not_need_a_citation():
-    assert rag.uncited_sentences("依手冊，可以檢查下面兩項：\n1. 比對命令與回授位置 [C1]\n2. 確認致動器連桿 [C2]") == []
+def test_short_heading_does_not_need_a_citation():
+    assert rag.uncited_sentences("檢查項目：\n1. 比對命令與回授位置 [C1]\n2. 確認致動器連桿 [C2]") == []
 
 
 def test_grouped_citations_are_read():
@@ -384,7 +416,7 @@ def test_committed_manifest_records_the_pinned_models():
 
 def test_evaluate_rag_outputs_sentences_with_cited_passages_for_review(indexed, monkeypatch):
     """契約第 8 節的引用正確率、引證完整率、重點涵蓋率要逐題核對：逐題結果有每一句＋它引用的段落原文、必要要點。"""
-    ollama(monkeypatch, model_output("依手冊：\n先比對命令與回授位置 [C1]。再檢查空氣濾網 [C2]。"))
+    ollama(monkeypatch, model_output("檢查項目：\n先比對命令與回授位置 [C1]。再檢查空氣濾網 [C2]。"))
     questions = [{"question_id": "Q1", "question_type": "answerable_direct", "split": "development",
                   "question": DAMPER_QUESTION, "expected_pages": [(GUIDE, 10)], "annotation_status": "approved",
                   "required_answer_points": ["比對命令與回授位置"], "expected_status": "grounded"}]
