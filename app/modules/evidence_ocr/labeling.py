@@ -33,6 +33,12 @@ QUALITY_STATUSES = ("readable", "needs_recapture", "unrelated")
 CORNER_NAMES = ("左上", "右上", "右下", "左下")
 REAL_NEGATIVE_ORIGIN = "手機實拍負例（自行拍攝，無第三方版權）"
 
+# 組長 10/5 定案的負例替換：合成的模糊、過曝、截斷，換成實拍的「失焦或晃動」「嚴重反光」「嚴重傾斜」。
+# 標註頁存檔時選這張是哪一種，negative_kind 和 quality_issues 跟著改（品質都是 needs_recapture）。
+REPLACEMENT_KINDS = {"blur": "失焦或晃動（模糊）", "glare": "嚴重反光（亮斑遮住關鍵文字）", "skew": "嚴重傾斜（文字壓縮讀不出來）"}
+# 原本合成負例的種類 → 換成實拍時預設選哪一種（還是可以在標註頁改）
+SUGGESTED_REPLACEMENT = {"blur": "blur", "overexposed": "glare", "glare": "glare", "cropped": "skew", "skew": "skew"}
+
 
 def load_rows(labels: Path = LABELS) -> list[dict[str, Any]]:
     return read_jsonl(labels)
@@ -118,6 +124,11 @@ def is_labeled(row: dict[str, Any]) -> bool:
     if row["kind"] == "phone_recapture":
         return row.get("file_status") == "ready" and row["ground_truth"].get("bbox_pending_human_label") is False
     return row.get("synthetic") is False and row.get("file_status") == "ready"
+
+
+def chooses_replacement_kind(row: dict[str, Any]) -> bool:
+    """這一筆負例要不要在標註頁選「模糊／反光／傾斜」：空白螢幕、非設備畫面不用，其他負例都要。"""
+    return row["kind"] == "negative" and row.get("negative_kind") not in ("blank", "unrelated")
 
 
 def needs_corners(row: dict[str, Any]) -> bool:
@@ -237,7 +248,8 @@ def check_box_overrides(overrides: Any, texts: list[str], width: int, height: in
 def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[list[float]] | None,
                       width: int, height: int, quality_status: str | None = None,
                       quality_issues: list[str] | None = None,
-                      box_overrides: dict[str, list[float]] | None = None) -> tuple[dict[str, Any], list[str]]:
+                      box_overrides: dict[str, list[float]] | None = None,
+                      negative_kind: str | None = None) -> tuple[dict[str, Any], list[str]]:
     """
     把網頁上點的 4 個角存回這一筆。回傳 (更新後的資料, 問題)；有問題就不套用。
 
@@ -245,6 +257,7 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     負例實拍：screen_region（非設備畫面為 null）、來源改成實拍。
     兩種都不動 manual_review：確認要在 Excel 核對表自己填。
 
+    negative_kind：替換成實拍的負例是哪一種（blur／glare／skew，組長 10/5 定案）；空白螢幕、非設備畫面不用給。
     box_overrides：使用者在網頁上手動拖過的文字框（只有手機實拍有）。
     透視轉換假設螢幕是平的，對著曲面螢幕拍、或鏡頭有廣角變形時，自動算出的框會偏，所以允許逐個調整。
     調整過的那一段會多一個 "bbox_adjusted": true，看得出哪些框是人調的、哪些是自動算的。
@@ -269,6 +282,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
         problems += check_box_overrides(overrides, texts, width, height)
     elif overrides:
         problems.append("負例沒有文字框，不能手動調整")
+    if chooses_replacement_kind(row) and negative_kind not in REPLACEMENT_KINDS:
+        problems.append(f"請選這張負例是哪一種：{'、'.join(REPLACEMENT_KINDS.values())}")
     if problems:
         return row, problems
 
@@ -306,7 +321,12 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
         updated["origin"] = REAL_NEGATIVE_ORIGIN
         updated["augmentation"] = None
         updated["capture_batch"] = "holdout" if row["split"] == "holdout" else "development"
-        if issues:
+        if chooses_replacement_kind(row):
+            # 模糊／反光／傾斜：種類和品質問題都照選的改；都是人也讀不出關鍵文字，所以要重拍
+            updated["negative_kind"] = negative_kind
+            updated["quality_status"] = "needs_recapture"
+            updated["quality_issues"] = [negative_kind]
+        elif issues:
             updated["quality_issues"] = list(dict.fromkeys(updated["quality_issues"] + issues))
     return updated, []
 

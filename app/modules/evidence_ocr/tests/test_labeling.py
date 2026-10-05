@@ -167,3 +167,45 @@ def test_negative_cannot_have_manual_boxes():
     _, problems = labeling.apply_photo_label(negative_row(19, "blank"), "x.jpg", PHOTO_CORNERS, *PHOTO_SIZE,
                                              box_overrides={"SAT 12.4 C": [1, 1, 10, 10]})
     assert any("負例沒有文字框" in p for p in problems)
+
+
+# ---------- 負例替換：合成的模糊、過曝、截斷 → 實拍的模糊、反光、傾斜（組長 10/5 定案） ----------
+
+def synthetic_negative(number: int, kind: str, split: str = "development") -> dict:
+    """還沒換成實拍的合成負例（模糊、過曝、截斷都是 needs_recapture）。"""
+    row = negative_row(number, "unrelated", split)
+    row.update({"negative_kind": kind, "quality_status": "needs_recapture", "quality_issues": [kind]})
+    return row
+
+
+@pytest.mark.parametrize("old_kind, new_kind", [("blur", "blur"), ("overexposed", "glare"), ("cropped", "skew")])
+def test_replacement_negative_takes_the_chosen_kind(old_kind, new_kind):
+    """選了哪一種，negative_kind 和 quality_issues 就改成那一種；品質是 needs_recapture；改成實拍。"""
+    updated, problems = labeling.apply_photo_label(
+        synthetic_negative(7, old_kind), "images/negative/m2_negative_007.jpeg", PHOTO_CORNERS, *PHOTO_SIZE,
+        negative_kind=new_kind)
+    assert problems == []
+    assert (updated["negative_kind"], updated["quality_status"], updated["quality_issues"]) == (
+        new_kind, "needs_recapture", [new_kind])
+    assert updated["synthetic"] is False and updated["file_path"].endswith(".jpeg")
+    assert updated["ground_truth"]["screen_region"] == [[round(x), round(y)] for x, y in PHOTO_CORNERS]
+    assert updated["manual_review"] == synthetic_negative(7, old_kind)["manual_review"], "不會自動改成已確認"
+
+
+def test_replacement_negative_must_choose_a_kind():
+    for choice in (None, "overexposed", "blank"):
+        _, problems = labeling.apply_photo_label(synthetic_negative(8, "cropped"), "x.jpeg", PHOTO_CORNERS,
+                                                 *PHOTO_SIZE, negative_kind=choice)
+        assert any("哪一種" in problem for problem in problems), choice
+
+
+def test_suggested_replacement_matches_the_leaders_plan():
+    assert labeling.SUGGESTED_REPLACEMENT["blur"] == "blur"
+    assert labeling.SUGGESTED_REPLACEMENT["overexposed"] == "glare"
+    assert labeling.SUGGESTED_REPLACEMENT["cropped"] == "skew"
+
+
+def test_blank_and_unrelated_do_not_choose_a_kind():
+    assert not labeling.chooses_replacement_kind(negative_row(19, "blank"))
+    assert not labeling.chooses_replacement_kind(negative_row(25, "unrelated"))
+    assert labeling.chooses_replacement_kind(synthetic_negative(1, "blur"))

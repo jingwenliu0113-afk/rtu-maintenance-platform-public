@@ -21,7 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.modules.evidence_ocr.labeling import (CORNER_NAMES, LABELS, MAX_PHOTO_BYTES, QUALITY_ISSUES,
-                                               apply_photo_label, display_target, duplicates, exif_has_gps,
+                                               REPLACEMENT_KINDS, SUGGESTED_REPLACEMENT, apply_photo_label,
+                                               chooses_replacement_kind, display_target, duplicates, exif_has_gps,
                                                find_photo, is_labeled, is_labeling_target, load_rows, needs_corners,
                                                misnamed_photo, save_rows, screen_frame, unsupported_photo)
 
@@ -31,7 +32,8 @@ STATIC = Path(__file__).resolve().parents[2] / "web" / "static"
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 KIND_LABELS = {"phone_recapture": "手機實拍", "negative": "負例實拍"}
-NEGATIVE_LABELS = {"blank": "空白螢幕", "unrelated": "非設備畫面"}
+NEGATIVE_LABELS = {"blank": "空白螢幕", "unrelated": "非設備畫面", "blur": "模糊", "glare": "反光", "skew": "傾斜",
+                   "overexposed": "過曝（合成，待換實拍）", "cropped": "截斷（合成，待換實拍）"}
 
 
 def _item(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> dict[str, Any]:
@@ -110,6 +112,9 @@ def create_app(labels: Path = LABELS) -> FastAPI:
             "previous": ids[index - 1] if index else None, "next": ids[index + 1] if index + 1 < len(ids) else None,
             "quality_issues": QUALITY_ISSUES,
             "checked_issues": (form or {}).get("quality_issues", row.get("quality_issues") or []),
+            # 負例替換：選模糊／反光／傾斜（預設照原本的合成種類對應）
+            "replacement_kinds": REPLACEMENT_KINDS if chooses_replacement_kind(row) else None,
+            "chosen_kind": (form or {}).get("negative_kind") or SUGGESTED_REPLACEMENT.get(row.get("negative_kind")),
         }, status_code)
 
     @app.get("/", response_class=HTMLResponse)
@@ -143,11 +148,12 @@ def create_app(labels: Path = LABELS) -> FastAPI:
         issues = form.getlist("quality_issues")
         updated, row_problems = apply_photo_label(
             item["row"], item["photo"].relative_to(labels.parent).as_posix(), corners, width, height,
-            form.get("quality_status"), issues, box_overrides)
+            form.get("quality_status"), issues, box_overrides, form.get("negative_kind"))
         problems += row_problems
         if problems:
             return photo_page(request, item, problems,
-                              {"corners": corners, "quality_issues": issues, "box_overrides": box_overrides}, 422)
+                              {"corners": corners, "quality_issues": issues, "box_overrides": box_overrides,
+                               "negative_kind": form.get("negative_kind")}, 422)
         rows = [updated if row["image_id"] == image_id else row for row in load_rows(labels)]
         save_rows(labels, rows)
         # 下一張要去哪：
