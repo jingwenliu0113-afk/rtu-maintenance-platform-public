@@ -13,7 +13,7 @@ from data_factory.common import read_jsonl, write_jsonl
 
 from app.modules.intake import review_app
 from app.modules.intake.review_sheet import to_sheet_row
-from app.modules.intake.tests.test_review_sheet import make_case
+from app.modules.intake.tests.test_review_sheet import FULL_EVIDENCE, make_case
 
 
 @pytest.fixture
@@ -59,7 +59,8 @@ def test_case_from_another_split_cannot_be_opened(client):
 
 
 def test_confirming_writes_approved_and_goes_to_the_next_pending_case(client, cases):
-    response = client.post("/case/M1-002", data=form_for(cases, "M1-002", 已確認="V", 核對者="士軒"),
+    response = client.post("/case/M1-002", data=form_for(cases, "M1-002", 已確認="V", 核對者="士軒",
+                                                         證據片段=FULL_EVIDENCE),
                            follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/case/M1-003"
     review = row_of(cases, "M1-002")["manual_review"]
