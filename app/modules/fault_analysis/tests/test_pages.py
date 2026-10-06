@@ -6,7 +6,9 @@
 
 import json
 import re
+from html import unescape
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,6 +73,21 @@ def test_supervisor_page_has_run_and_review_controls_without_cdn(browser):
         assert text in html, f"頁面缺少：{text}"
     assert "cdn." not in html and "https://" not in html, "只能載入 repo 裡的檔案（Mac 斷網展示）"
     assert "目前登入：主管 A" in html, "要套共用版型"
+
+
+def test_m5_button_hands_over_case_and_fault_analysis_ids(browser):
+    """docs/03 第 7 節：一鍵把 fault_analysis_id 交給模組 05（組長 10/6 審查 #35）。"""
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses", json=analysis_request(make_window()))
+    assert created.status_code == 201
+    fault_analysis_id = created.json()["data"]["fault_analysis_id"]
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={fault_analysis_id}").text
+    match = re.search(r'id="toM5Link"[^>]*href="([^"]+)"', html)
+    assert match, "頁面缺少前往 M5 的按鈕"
+    url = urlsplit(unescape(match.group(1)))
+    assert url.path == "/demo/supervisor/work-orders"
+    assert parse_qs(url.query) == {"case_id": [case_id], "fault_analysis_id": [fault_analysis_id]}
 
 
 def test_auditor_sees_results_but_no_write_controls(browser):

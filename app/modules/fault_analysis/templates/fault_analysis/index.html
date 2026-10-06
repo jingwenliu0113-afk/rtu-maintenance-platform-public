@@ -233,7 +233,8 @@
             data-query="{{ label_names[data.label] }}時，手冊建議先檢查哪些項目？">送交 M4 查維修手冊</button>
     {% endif %}
     <a class="btn btn-outline-dark" href="/demo/cases/{{ analysis.case_id }}">在整合頁看這個案件</a>
-    <a class="btn btn-outline-dark" href="/demo/supervisor/work-orders">前往 M5 主管工單</a>
+    <a id="toM5Link" class="btn btn-outline-dark"
+       href="/demo/supervisor/work-orders?case_id={{ analysis.case_id }}&fault_analysis_id={{ data.fault_analysis_id }}">前往 M5 主管工單</a>
     <span id="handoffResult" class="small"></span>
   </div>
 </div>
