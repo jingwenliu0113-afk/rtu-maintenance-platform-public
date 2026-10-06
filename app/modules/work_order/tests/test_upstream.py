@@ -15,25 +15,19 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from psycopg.types.json import Jsonb
 
 from app.common import db
 from app.common.auth import DEMO_ACCOUNTS, current_actor, install_demo_login
 from app.common.errors import ApiError, register_error_handlers
 from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
+from app.modules.work_order.tests.conftest import M3_VERSION, M4_INDEX, m1_intake, m3_analysis, m4_answer
 
 m5_app = FastAPI()
 register_error_handlers(m5_app)
 install_demo_login(m5_app)
 m5_app.include_router(router)
 client = TestClient(m5_app)
-
-# M1 報修資料齊全時的樣子（docs/01 第 4.2 節）
-INTAKE = {"site_code": "TPE-01", "asset_id": "RTU-03", "asset_description": None,
-          "symptom_summary": "二樓辦公室很悶，出風口的風是熱的", "impact_level": "medium", "safety_concern": False}
-M3_VERSION = "rtu-fault-rf-v1"
-M4_INDEX = "rtu-kb-v2-8b27bab2"
 
 
 @pytest.fixture(autouse=True)
@@ -48,41 +42,6 @@ def new_case():
     case_id = str(uuid4())
     store.set_case_state(case_id, "PENDING_ANALYSIS")
     return case_id
-
-
-def m1_intake(case_id):
-    """M1 寫進共用資料表的報修紀錄。"""
-    record_id = str(uuid4())
-    with db.connect() as conn:
-        conn.execute("INSERT INTO case_inputs (case_input_id, case_id, version, data) VALUES (%s, %s, 1, %s)",
-                     (record_id, case_id, Jsonb(INTAKE)))
-    return record_id
-
-
-def m3_analysis(case_id, label="oa_damper_stuck", confidence=0.87, low_confidence=False):
-    """M3 寫進共用資料表的故障分析（欄位跟 app/modules/fault_analysis/store.insert_analysis 一樣）。"""
-    record_id = str(uuid4())
-    record = {"fault_analysis_id": record_id, "case_id": case_id, "label": label, "confidence": confidence,
-              "low_confidence": low_confidence, "model_version": M3_VERSION, "status": "success"}
-    with db.connect() as conn:
-        conn.execute("INSERT INTO fault_analyses (fault_analysis_id, case_id, label, confidence, low_confidence, "
-                     "model_version, data) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                     (record_id, case_id, label, confidence, low_confidence, M3_VERSION, Jsonb(record)))
-    return record_id
-
-
-def m4_answer(case_id, answer_status="grounded"):
-    """M4 寫進共用資料表的查手冊回答（欄位跟 app/modules/knowledge/store.py 一樣）。"""
-    record_id = str(uuid4())
-    grounded = answer_status == "grounded"
-    with db.connect() as conn:
-        conn.execute("INSERT INTO knowledge_answers (knowledge_answer_id, case_id, query, answer, answer_status, "
-                     "refusal_reason, model_version, index_version, data) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                     (record_id, case_id, "外氣風門卡住時，依手冊要檢查哪些項目？",
-                      "依核准文件，先比對風門命令與回授。" if grounded else None, answer_status,
-                      None if grounded else "手冊沒有足夠依據", "rule-baseline-v1", M4_INDEX,
-                      Jsonb({"method": "baseline", "evidence": []})))
-    return record_id
 
 
 def not_found(record_type, record_id, case_id):
