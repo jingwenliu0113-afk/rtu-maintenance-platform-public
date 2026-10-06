@@ -125,6 +125,9 @@ def build_input(intake: dict[str, Any], fault_analysis: dict[str, Any],
             },
             "fault_analysis": {
                 "id": fault_analysis["id"], "version": fault_analysis["version"],
+                # status 是「M3 有沒有產出分析結果」，不是「有沒有確定的故障」：M3 判斷不出來（拒答）時 label 是 "unknown"、
+                # status 仍是 success——選型 18 題裡 M5 的 unknown 題就是這樣寫，維持同一個格式；
+                # 判斷不出來靠 label 和 low_confidence 表達，規則版的低信心警告一定保留（test_agent 有測）
                 "status": "success" if fault_data.get("label") else "unknown",
                 "label": fault_data.get("label"),
                 "confidence": fault_data.get("confidence"),

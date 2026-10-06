@@ -170,6 +170,7 @@ def create_work_order_draft(case_id: str, body: WorkOrderDraftRequest, response:
     """
     建立等待主管核准的工單草稿。這不是核准。
     有引用決策建議時，建議的警告和證據引用一起帶進草稿，主管看得到（docs/05 第 10 節）。
+    引用的上游紀錄查不到或屬於別的案件，回 404、留安全紀錄（docs/06 第 5.2 節）。
     """
     draft = body.model_dump(exclude={"evidence_refs"})
     evidence_refs = [ref.model_dump(exclude_none=True) for ref in body.evidence_refs]

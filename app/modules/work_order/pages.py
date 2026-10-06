@@ -117,7 +117,9 @@ templates.env.filters.update(
     record_label=lambda record_type: RECORD_LABELS.get(record_type, record_type or ""),
     origin_label=origin_label,
     confidence_label=confidence_label,
-    fault_name=lambda label: FAULT_RULES.get(label or "", {}).get("name", label or "無法判定（unknown）"),
+    # M3 判斷不出來時存 label="unknown"（拒答），跟沒有 label 一樣顯示「無法判定」
+    fault_name=lambda label: FAULT_RULES.get(label or "", {}).get(
+        "name", "無法判定（unknown）" if label in (None, "", "unknown") else label),
 )
 templates.env.globals.update(
     priority_labels=PRIORITY_LABELS,
