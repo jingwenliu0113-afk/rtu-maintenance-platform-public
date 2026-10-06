@@ -4,6 +4,8 @@ M1 審查頁（review_app.py）：用自己做的小資料，不碰真的 cases.
     pytest app/modules/intake/tests/test_review_app.py -q
 """
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -12,7 +14,7 @@ from fastapi.testclient import TestClient
 from data_factory.common import read_jsonl, write_jsonl
 
 from app.modules.intake import review_app
-from app.modules.intake.review_sheet import to_sheet_row
+from app.modules.intake.review_sheet import FIELD_LABELS, LABEL_FIELDS, to_sheet_row
 from app.modules.intake.tests.test_review_sheet import FULL_EVIDENCE, make_case
 
 
@@ -95,6 +97,41 @@ def test_saving_without_confirming_keeps_it_pending(client, cases):
     row = row_of(cases, "M1-002")
     assert row["ground_truth"]["fields"]["impact_level"] == "medium"
     assert row["manual_review"]["status"] == "pending"
+
+
+def test_reporter_words_can_be_picked_without_the_role_label(client):
+    """
+    證據要逐字是報修人講的話：報修人那幾句另外包起來給「選取 → 加入證據」用，
+    「報修人：」這幾個字不在裡面（選整句也不會被選進去）；客服講的不能選。
+    """
+    page = client.get("/case/M1-002").text
+    assert '<span class="said" data-said>一廠 RTU-01 送風不冷，今天早上開始的，還可以忍受</span>' in page
+    assert "data-said>現場有焦味嗎？" not in page, "客服講的不能當證據"
+
+
+def test_every_evidence_field_has_a_pick_button(client):
+    page = client.get("/case/M1-002").text
+    for label in FIELD_LABELS.values():
+        assert f'data-evidence-label="{label}"' in page
+
+
+def test_page_checks_evidence_with_the_same_field_names_as_saving(client):
+    """頁面上的即時檢查認得的欄位名稱，要跟存檔時（review_sheet.LABEL_FIELDS）一樣，不然會說對卻存不進去。"""
+    page = client.get("/case/M1-002").text
+    raw = re.search(r'<script type="application/json" id="evidence-labels">(.*?)</script>', page, re.S).group(1)
+    assert json.loads(raw) == sorted(LABEL_FIELDS)
+
+
+def test_lines_made_by_the_pick_buttons_are_accepted(client, cases):
+    """按鈕加的一行是「欄位：選取的字」：選報修人一句裡的一段，存檔時要過得了證據檢查。"""
+    said = make_case()["generation"]["conversation"][0]["text"]
+    picks = {"地點": "一廠", "設備編號": "RTU-01", "症狀": "送風不冷", "影響程度": "還可以忍受"}
+    assert all(text in said for text in picks.values())
+    evidence = "\n".join(f"{label}：{text}" for label, text in picks.items())
+    response = client.post("/case/M1-002", data=form_for(cases, "M1-002", 已確認="V", 核對者="士軒", 證據片段=evidence),
+                           follow_redirects=False)
+    assert response.status_code == 303
+    assert row_of(cases, "M1-002")["ground_truth"]["evidence"]["symptom_summary"] == ["送風不冷"]
 
 
 def test_listens_only_on_this_computer():

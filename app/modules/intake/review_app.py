@@ -25,8 +25,8 @@ from fastapi.templating import Jinja2Templates
 from data_factory.common import read_jsonl, write_jsonl
 
 from app.modules.intake.draft import IMPACT_DEFINITIONS
-from app.modules.intake.review_sheet import (CASES, COLUMNS, FIELD_LABELS, IMPACT_LEVELS, PROVENANCE_LABELS, SPLITS,
-                                             TAG_LABELS, apply_sheet_row, to_sheet_row)
+from app.modules.intake.review_sheet import (CASES, COLUMNS, FIELD_LABELS, IMPACT_LEVELS, LABEL_FIELDS,
+                                             PROVENANCE_LABELS, SPLITS, TAG_LABELS, apply_sheet_row, to_sheet_row)
 from app.modules.intake.roster import ASSETS, SITES
 
 HOST = "127.0.0.1"
@@ -89,7 +89,8 @@ def create_app(cases: Path = CASES, split: str = "validation") -> FastAPI:
             "has_conversation": bool(row["generation"].get("conversation")),
             "sites": SITES, "assets": sorted(set().union(*ASSETS.values())),
             "impact_levels": IMPACT_LEVELS, "impact_definitions": IMPACT_DEFINITIONS,
-            "field_labels": FIELD_LABELS, "provenances": list(PROVENANCE_LABELS.values()),
+            "field_labels": FIELD_LABELS, "evidence_labels": sorted(LABEL_FIELDS),
+            "provenances": list(PROVENANCE_LABELS.values()),
             "conventions": CONVENTIONS, "last_reviewer": last_reviewer["name"],
         }, status_code)
 
