@@ -615,7 +615,7 @@
     }
   ],
   "reference_metrics": {
-    "note": "參考指標（2026-10-07 跑 test 之前登記）：只供簡報說明，不用來選正式方法、不和契約門檻比、不調整任何東西；正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。",
+    "note": "參考指標（2026-10-07 跑 test 之前登記）：只供簡報說明，不用來選正式方法、不和契約門檻比、不調整任何東西；正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。排除類與不算錯類的指標，AI 用的是校準後、不拒答的輸出（跟正式 macro-F1 一樣）。",
     "answered_only": {
       "definition": "只看 AI 有回答（沒被信心門檻或「看不出來」規則拒答）的時窗；規則版在同一批時窗上比。這批時窗是 AI 自己挑的（有把握的才回答），對規則版不是公平比較",
       "ai": {
@@ -763,6 +763,46 @@
           "oa_damper_stuck": 0.6666666666666666,
           "supply_air_temperature_sensor_bias": 0.5714285714285714
         }
+      }
+    },
+    "warm_normal_econ_forgiven": {
+      "definition": "（組長 10/7 提議）時窗全部保留；只在暖天時窗（整段外氣都高於切換點＋1.5°C、風門也沒有異常打開，和不看真實類別的排除用同一個條件）裡，「正常」與「Economizer 設定異常」互相判錯不算錯，其他照算。暖天時窗的風門卡住、感測偏移照常計分（它們在暖天還看得出一部分）",
+      "warm_windows": 106,
+      "ai": {
+        "windows": 118,
+        "windows_by_label": {
+          "normal": 55,
+          "oa_damper_stuck": 21,
+          "incorrect_economizer_setpoint": 21,
+          "supply_air_temperature_sensor_bias": 21
+        },
+        "accuracy": 0.8389830508474576,
+        "macro_f1": 0.8183710561786788,
+        "recall": {
+          "normal": 1.0,
+          "oa_damper_stuck": 0.6666666666666666,
+          "incorrect_economizer_setpoint": 0.9523809523809523,
+          "supply_air_temperature_sensor_bias": 0.47619047619047616
+        },
+        "forgiven_windows": 20
+      },
+      "baseline": {
+        "windows": 118,
+        "windows_by_label": {
+          "normal": 55,
+          "oa_damper_stuck": 21,
+          "incorrect_economizer_setpoint": 21,
+          "supply_air_temperature_sensor_bias": 21
+        },
+        "accuracy": 0.5254237288135594,
+        "macro_f1": 0.561711399174169,
+        "recall": {
+          "normal": 0.4909090909090909,
+          "oa_damper_stuck": 0.6666666666666666,
+          "incorrect_economizer_setpoint": 0.42857142857142855,
+          "supply_air_temperature_sensor_bias": 0.5714285714285714
+        },
+        "forgiven_windows": 19
       }
     },
     "excluding_unobservable_label_free": {

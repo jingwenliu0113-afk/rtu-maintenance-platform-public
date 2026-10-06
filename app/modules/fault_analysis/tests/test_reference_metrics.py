@@ -46,7 +46,7 @@ def test_committed_validation_reference_metrics_are_consistent():
     ref = metrics["reference_metrics"]
     assert "不用來選正式方法" in ref["note"]
     for key in ("answered_only", "uncalibrated_random_forest", "top2", "excluding_unobservable",
-                "excluding_unobservable_label_free"):
+                "excluding_unobservable_label_free", "warm_normal_econ_forgiven"):
         assert ref[key]["definition"]
     # 有回答的時窗數＝主要指標的 coverage × 時窗數
     assert ref["answered_only"]["ai"]["windows"] == round(metrics["ai_with_abstention"]["coverage"] * metrics["windows"])
@@ -56,3 +56,22 @@ def test_committed_validation_reference_metrics_are_consistent():
     assert ref["excluding_unobservable"]["excluded_windows"] == 21
     assert ref["excluding_unobservable"]["economizer_windows_kept"] == 0
 
+
+
+def test_warm_normal_econ_confusion_is_forgiven_only_in_warm_windows():
+    """組長 10/7：時窗全保留，只在暖天時窗裡「正常」與「Economizer 設定異常」互相判錯不算錯，其他照算。"""
+    y_true = np.array(["normal", "incorrect_economizer_setpoint", "normal", "oa_damper_stuck", "oa_damper_stuck"])
+    y_pred = np.array(["incorrect_economizer_setpoint", "normal", "incorrect_economizer_setpoint", "normal",
+                       "incorrect_economizer_setpoint"])
+    warm = np.array([True, True, False, True, True])
+    adjusted, forgiven = evaluate.forgive_normal_econ(y_true, y_pred, warm)
+    assert forgiven.tolist() == [True, True, False, False, False]      # 冷天的、風門卡住的都照算
+    assert adjusted.tolist() == ["normal", "incorrect_economizer_setpoint", "incorrect_economizer_setpoint",
+                                 "normal", "incorrect_economizer_setpoint"]
+
+
+def test_forgiven_version_keeps_all_windows():
+    metrics = json.loads(VALIDATION_METRICS.read_text(encoding="utf-8"))
+    block = metrics["reference_metrics"]["warm_normal_econ_forgiven"]
+    assert block["ai"]["windows"] == block["baseline"]["windows"] == metrics["windows"]
+    assert "校準後、不拒答" in metrics["reference_metrics"]["note"]
