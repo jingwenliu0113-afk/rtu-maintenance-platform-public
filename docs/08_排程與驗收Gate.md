@@ -58,9 +58,9 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 每位 owner（對應步驟清單第 1 步）：
 
-- [ ] 契約列出的端點都有 API mock（回傳假資料），並通過自動檢查。
+- [x] 契約列出的端點都有 API mock（回傳假資料），並通過自動檢查。
 
-證據連結／備註：正式 Mac 啟動、Mac 檢查全部通過（`python -m app.common.smoke`，`3fdad54`）；API 規格檔 `docs/openapi.json`（`1267d51`）；migration 001～004 與 seed（`0ac0f3e`、`c93284e`）；Demo 帳號（`102474c`）、狀態機測試（PR #2）；GitHub Actions 每次都跑契約測試。免費的私人 repo 不能設 branch protection，改在 `tasks/README.md` 寫明一律開 PR、不直接推 main。Docker Compose 只啟動資料庫（`docker-compose.yml`），網站和模型在 Mac 上直接跑（組長 9/29 決定）。
+證據連結／備註：正式 Mac 啟動、Mac 檢查全部通過（`python -m app.common.smoke`，`3fdad54`）；API 規格檔 `docs/openapi.json`（`1267d51`）；migration 001～004 與 seed（`0ac0f3e`、`c93284e`）；Demo 帳號（`102474c`）、狀態機測試（PR #2）；GitHub Actions 每次都跑契約測試。免費的私人 repo 不能設 branch protection，改在 `tasks/README.md` 寫明一律開 PR、不直接推 main。Docker Compose 只啟動資料庫（`docker-compose.yml`），網站和模型在 Mac 上直接跑（組長 9/29 決定）。各模組第 1 步的 mock：M1 PR #23、M2 PR #19、M3 PR #12、M4 PR #10、M5 PR #1，都已合併、自動檢查通過（10/6 核對後打勾）。
 
 ### G2｜分工後第 1 週：可執行 baseline 與測試集鎖定
 
@@ -71,13 +71,20 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 五個非 AI baseline 均能從 API 執行，不只存在 notebook。
 - [ ] 五個獨立頁面可輸入 fixture、顯示輸出、信心／證據及錯誤。
 - [ ] baseline 測試集、評估腳本與第一版量化結果可重跑。
-- [ ] 成功與錯誤 envelope 全數通過契約測試。
+- [x] 成功與錯誤 envelope 全數通過契約測試。
 - [ ] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。
 - [x] Mac 進行輕量啟動、API、DB、資產路徑檢查。
 - [x] 三模型 bake-off 已於 2026-09-23 在同一正式 Mac、同一凍結測試集完成並記錄於 `11` 第 8 節：active `gemma4:12b-it-q4_K_M`（M4、M5）、備用 `qwen3.5:9b-q4_K_M`、`qwen3:8b` 淘汰、M1 走 deterministic fallback；exact tag 與 digest 已鎖定，不使用 `latest`。同一時間只能有一個 current active model。
 - [x] 組長（可用 AI）完成共用 LLM 介面 `app/common/llm.py`（timeout、schema 驗證、fallback 切換），供 M4、M5 在 G3 使用。
 
 證據連結／備註：Mac 檢查全部通過（9/29，`3fdad54`）；`app/common/llm.py`（`a296fa3`）；Golden Case 流程測試骨架 `tests/e2e/test_golden_case_flow.py`（`26254fd`，M1 先用替身、M2 先略過，等各模組的 baseline 接上）。
+
+10/6 核對：成功／錯誤 envelope 由 `tests/contract` 自動檢查所有掛上主程式的 API，main `2dd134c` 自動檢查 1203 passed → 打勾。其餘沒勾的原因：
+- 測試集鎖定：M1、M3、M4、M5 已鎖定；M2 的照片還在 PR #32（開發組有照片要重拍、holdout 要自查）。
+- schema／timeout／fallback 固定：M2 的失敗處理（第 6 步）還沒做。
+- 三種 fixture 與資料來源、預期失敗案例、風險的說明：M2、M4 的 README 還沒寫失敗案例。
+- 同一個 `case_id` 走到 `CLOSED`、Golden Case 走到主管結案：`tests/e2e` 已能走到結案，但 M1 還是替身（等 M1 第 8 步）、M2 略過。
+- 五個 baseline 從 API 執行、五個獨立頁面、baseline 評估可重跑：M2 的 baseline 和頁面在 PR #32、#34，還沒合併。
 
 ### G3｜分工後第 2 週：AI v1 與真實串接
 
