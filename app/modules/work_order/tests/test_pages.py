@@ -31,7 +31,7 @@ from app.modules.work_order import agent, demo, store, upstream
 from app.modules.work_order.pages import pages
 from app.modules.work_order.router import router
 from app.modules.work_order.state_machine import RULES
-from app.modules.work_order.tests.conftest import agree, m1_intake, m3_analysis, m4_answer
+from app.modules.work_order.tests.conftest import agree, m1_intake, m3_analysis, m4_answer, own_record
 
 # 只掛 M5（API＋頁面）和 Demo 登入的小 app
 m5_app = FastAPI()
@@ -118,8 +118,8 @@ def act(work_order_id, action, account_id, version, **fields):
 def work_order_in(state, title=DRAFT["title"], technician="technician_a"):
     """照正常流程，做出一張停在指定狀態的工單。回傳 (case_id, work_order_id, 目前版本)。"""
     case_id = new_case()
-    response = as_user("supervisor_a").post(f"/api/v1/cases/{case_id}/work-order-drafts",
-                                            json={**DRAFT, "title": title}, headers=key())
+    response = as_user("supervisor_a").post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
+                                            json={**DRAFT, "title": title, "evidence_refs": [own_record(case_id)]})
     assert response.status_code == 201, response.text
     data = response.json()["data"]
     work_order_id, version, current = data["work_order_id"], data["version"], data["case_state"]
@@ -611,6 +611,22 @@ def test_demo_data_creates_drafts_waiting_for_approval():
         assert work_order["created_by"] == "system_agent"
         assert work_order["evidence_refs"]
     assert [bool(work_order["warnings"]) for work_order in samples] == [False, True]
+
+
+def test_demo_drafts_cite_records_saved_in_the_shared_tables():
+    """
+    展示資料引用的 M1、M3、M4 紀錄真的存在共用資料表、屬於同一個案件（不是只登記在記憶體）：
+    伺服器重開也查得到，主管才核准得了（核准前會檢查引用的紀錄）。
+    """
+    for work_order in demo.create_samples():
+        upstream.reset()  # 只看共用資料表，不靠記憶體裡登記的紀錄
+        cited = {ref["record_type"]: ref for ref in work_order["evidence_refs"]}
+        assert set(cited) == {"intake", "fault_analysis", "knowledge_answer"}
+        for record_type, ref in cited.items():
+            record = upstream.get(record_type, ref["id"], work_order["case_id"])
+            assert record["version"] == ref["version"]
+        response = act(work_order["work_order_id"], "approve", "supervisor_a", work_order["version"])
+        assert response.status_code == 200, response.text
 
 
 def test_demo_ai_drafts_match_drafts_made_through_the_api(fake_model):
