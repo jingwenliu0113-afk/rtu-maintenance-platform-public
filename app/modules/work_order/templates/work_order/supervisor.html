@@ -45,7 +45,7 @@
           <dt class="col-sm-3">判斷結果</dt>
           <dd class="col-sm-9">{{ fa.data.label|fault_name }}{% if fa.data.confidence is not none %}，信心 {{ "%.2f"|format(fa.data.confidence) }}{% endif %}</dd>
         </dl>
-        {% if fa.data.low_confidence or not fa.data.label %}
+        {% if fa.data.low_confidence or not fa.data.label or fa.data.label == "unknown" %}
         <div class="alert alert-warning py-2 small" role="alert">M3 信心不足或無法判定：建出來的草稿會帶警告，不能當成已確認的故障。</div>
         {% endif %}
 

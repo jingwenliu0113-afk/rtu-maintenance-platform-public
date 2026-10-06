@@ -665,6 +665,15 @@ def test_m3_handoff_shows_the_analysis_and_what_is_still_missing():
     assert not handoff_forms(page.text, "/decision-suggestions")
 
 
+def test_m3_handoff_of_an_analysis_that_could_not_decide_says_so_in_chinese():
+    """M3 判斷不出來（拒答時存 label="unknown"、低信心）：交接區寫「無法判定」並帶低信心警告，不是只顯示英文 unknown。"""
+    case_id = new_case()
+    analysis_id = m3_analysis(case_id, label="unknown", confidence=0.31, low_confidence=True)
+    panel = section(handoff(case_id, analysis_id).text, "m3-handoff")
+    assert "無法判定，信心 0.31" in panel or "無法判定（unknown），信心 0.31" in panel
+    assert "不能當成已確認的故障" in panel
+
+
 def test_m3_handoff_with_an_analysis_of_another_case_shows_nothing_about_it():
     """分析不屬於網址上的案件：跟找不到一樣（404），不顯示那筆分析的內容，也不透露它在哪個案件。"""
     case_id, other_case = new_case(), new_case()
