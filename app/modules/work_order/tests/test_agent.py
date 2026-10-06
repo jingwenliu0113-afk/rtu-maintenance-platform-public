@@ -141,6 +141,22 @@ def test_rule_warnings_and_safety_notes_are_always_kept(fake_model):
     assert suggestion["safety_notes"] == baseline.SAFETY_NOTES
 
 
+def test_m3_could_not_decide_is_never_a_confirmed_fault(fake_model):
+    """
+    M3 判斷不出來（拒答時存 label="unknown"、低信心）：給模型的輸入照選型格式——status 是「M3 有沒有產出結果」，
+    所以是 success、label 是 unknown（選型 18 題裡 M5 的 unknown 題就是這樣寫）；
+    就算模型沒寫警告，建議也一定帶低信心警告，不會被當成已確認的故障（伯勳 10/6 提醒）。
+    """
+    fake_model(agree)
+    unknown = records(label="unknown", low_confidence=True)
+    fault_input = agent.build_input(*unknown)["upstream"]["fault_analysis"]
+    assert (fault_input["status"], fault_input["label"], fault_input["low_confidence"]) == ("success", "unknown", True)
+    suggestion = agent.suggest(*unknown)
+    assert "low_confidence" in suggestion["warning_codes"]
+    assert baseline.WARNING_MESSAGES["low_confidence"] in suggestion["warnings"]
+    assert suggestion["suggested_priority"] in ("medium", "high", "critical")
+
+
 def test_without_manual_support_the_rule_checklist_is_kept(fake_model):
     """查手冊沒有依據：模型的處置是空的（不能自己寫），草稿改列規則版的通用檢查項目，跟警告說的一樣。"""
     fake_model(agree)

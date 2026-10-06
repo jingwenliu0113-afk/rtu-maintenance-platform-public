@@ -1,0 +1,5 @@
+# 只有重跑三種模型比較（pipeline/compare_models.py）才需要；API、展示、其他測試都不需要。
+# 安裝方式：pip install -r app/modules/fault_analysis/requirements-compare.txt
+lightgbm==4.7.0
+xgboost==3.4.1
+narwhals==2.26.0

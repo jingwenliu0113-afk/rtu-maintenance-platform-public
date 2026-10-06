@@ -31,11 +31,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common import audit
 from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
 from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
+from app.modules.work_order.tests.conftest import own_record
 
 # 用一個只掛 M5 的小 app 來測：其他模組就算壞了，也不影響 M5 的測試。
 # 主程式有沒有接上 M5、真的登入能不能用，由 test_m5_on_main_app_uses_real_login 檢查。
@@ -45,7 +47,9 @@ install_demo_login(m5_app)
 m5_app.include_router(router)
 client = TestClient(m5_app)
 
-# docs/05 第 5.3 節的請求範例（沒有引用決策建議：主管自己填的草稿）
+# docs/05 第 5.3 節的請求範例（沒有引用決策建議：主管自己填的草稿）。
+# evidence_refs 的 ID 只是範例格式：真的建立草稿時，create_draft 會換成這個案件自己的紀錄（own_record），
+# 因為引用的紀錄查不到或屬於別的案件會被擋（docs/06 第 5.2 節）。
 DRAFT_REQUEST = {
     "title": "檢查 RTU 外氣風門作動",
     "priority": "high",
@@ -114,7 +118,9 @@ def key_header(key=None):
 
 
 def create_draft(case_id, actor_id="supervisor_a", key=None, **changes):
+    """建立草稿；沒指定 evidence_refs 時，引用這個案件自己的一筆紀錄。"""
     act_as(actor_id)
+    changes.setdefault("evidence_refs", [own_record(case_id)])
     return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json={**DRAFT_REQUEST, **changes},
                        headers=key_header(key))
 
@@ -738,9 +744,10 @@ def test_two_drafts_at_once_make_only_one_work_order():
     case_id = new_case()
     act_as("system_agent")
     url = f"/api/v1/cases/{case_id}/work-order-drafts"
+    request = {**DRAFT_REQUEST, "evidence_refs": [own_record(case_id)]}
     codes = run_at_the_same_time(
-        lambda: client.post(url, json=DRAFT_REQUEST, headers=key_header()),
-        lambda: client.post(url, json=DRAFT_REQUEST, headers=key_header()),
+        lambda: client.post(url, json=request, headers=key_header()),
+        lambda: client.post(url, json=request, headers=key_header()),
     )
     assert sorted(codes) == [201, 409]
     act_as("supervisor_a")
@@ -789,7 +796,7 @@ def test_invalid_id_returns_404_not_500():
     assert client.get("/api/v1/cases/not-a-uuid/work-orders").status_code == 404
 
 
-# ---------- 第 8 步：核准前檢查引用的紀錄都屬於同一個案件（M5-SEC-020） ----------
+# ---------- 第 8 步：引用的紀錄要查得到、而且屬於同一個案件（docs/06 第 5.2 節、M5-SEC-020） ----------
 
 def record_of(case_id):
     """登記一筆屬於 case_id 的上游紀錄（M3 的故障分析），回傳引用它的 evidence ref。"""
@@ -798,10 +805,47 @@ def record_of(case_id):
     return {"type": "record", "record_type": "fault_analysis", "id": record_id, "version": "rtu-fault-v1.0.0"}
 
 
-def test_approving_a_work_order_that_cites_another_case_returns_404():
-    """工單引用了別的案件的紀錄：主管核准回 404（跟找不到一樣），狀態不變，留安全紀錄（M5-SEC-020）。"""
+def unknown_record():
+    """一筆哪裡都查不到的紀錄（沒登記、共用資料表也沒有）。"""
+    return {"type": "record", "record_type": "fault_analysis", "id": str(uuid4()), "version": "rtu-fault-v1.0.0"}
+
+
+def assert_draft_rejected(case_id, response, reason):
+    """建立草稿被擋：回 404（跟找不到一樣），沒有建出工單、狀態不變，案件留下安全紀錄。"""
+    assert response.status_code == 404, response.text
+    assert response.json()["error"]["code"] == "RECORD_NOT_FOUND"
+    assert store.require_case(case_id) == "PENDING_ANALYSIS"
+    act_as("supervisor_a")
+    assert client.get(f"/api/v1/cases/{case_id}/work-orders").json()["data"]["work_orders"] == []
+    last = audit.list_for_case(case_id)[-1]
+    assert (last["action"], last["attempted_action"], last["reason"]) == (
+        "security_rejection", "create_draft", reason)
+
+
+def test_creating_a_draft_that_cites_another_case_returns_404():
+    """建立草稿時引用了別的案件的紀錄：回 404、不透露那筆紀錄在哪個案件，留安全紀錄（docs/06 第 5.2 節）。"""
     case_id, other_case = new_case(), new_case()
-    data = create_draft(case_id, evidence_refs=[record_of(other_case)]).json()["data"]
+    response = create_draft(case_id, evidence_refs=[record_of(other_case)])
+    assert_draft_rejected(case_id, response, "EVIDENCE_FROM_ANOTHER_CASE")
+    assert other_case not in response.text
+
+
+def test_creating_a_draft_that_cites_an_unknown_record_returns_404():
+    """建立草稿時引用了查不到的紀錄：一樣回 404、留安全紀錄（跟別的案件的紀錄分不出來）。"""
+    case_id = new_case()
+    response = create_draft(case_id, evidence_refs=[record_of(case_id), unknown_record()])
+    assert_draft_rejected(case_id, response, "EVIDENCE_NOT_FOUND")
+
+
+def test_approving_a_work_order_that_cites_another_case_returns_404():
+    """
+    核准前再檢查一次：引用的紀錄現在查到屬於別的案件，主管核准回 404（跟找不到一樣），狀態不變，留安全紀錄（M5-SEC-020）。
+    建立草稿時就會擋別的案件的紀錄，所以先引用自己案件的紀錄，再把那筆紀錄改成別的案件的（模擬資料後來被改掉）。
+    """
+    case_id, other_case = new_case(), new_case()
+    cited = record_of(case_id)
+    data = create_draft(case_id, evidence_refs=[cited]).json()["data"]
+    upstream.register("fault_analysis", cited["id"], other_case, {"label": "oa_damper_stuck"}, cited["version"])
     response = do(data["work_order_id"], "approve", "supervisor_a", data["version"])
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "RECORD_NOT_FOUND"
@@ -810,6 +854,19 @@ def test_approving_a_work_order_that_cites_another_case_returns_404():
     last = audit_events(data["work_order_id"])[-1]
     assert (last["action"], last["attempted_action"], last["reason"]) == (
         "security_rejection", "approve", "EVIDENCE_FROM_ANOTHER_CASE")
+
+
+def test_approving_a_work_order_whose_cited_record_is_gone_returns_404():
+    """核准前引用的紀錄查不到了（例如登記的紀錄在伺服器重開後消失）：一樣回 404、狀態不變、留安全紀錄。"""
+    case_id = new_case()
+    data = create_draft(case_id, evidence_refs=[record_of(case_id)]).json()["data"]
+    upstream.reset()
+    response = do(data["work_order_id"], "approve", "supervisor_a", data["version"])
+    assert response.status_code == 404, response.text
+    assert store.require_case(case_id) == "PENDING_SUPERVISOR_APPROVAL"
+    last = audit_events(data["work_order_id"])[-1]
+    assert (last["action"], last["attempted_action"], last["reason"]) == (
+        "security_rejection", "approve", "EVIDENCE_NOT_FOUND")
 
 
 def test_approving_a_work_order_that_cites_its_own_case_works():

@@ -92,6 +92,8 @@ class IntakeDraft:
     manual_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     rejected_values: list[dict[str, str]] = field(default_factory=list)
     security_flags: list[dict[str, str]] = field(default_factory=list)
+    # 抽不出任何必要欄位的訊息（契約第 10 節）：哪一則、為什麼，留著可以追蹤
+    extraction_failures: list[dict[str, str]] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
     asked: str | None = None
     ask_counts: dict[str, int] = field(default_factory=dict)
@@ -127,6 +129,10 @@ class IntakeDraft:
         for name in ("asset_id", "observed_at", "safety_concern"):
             if name in ex.uncertain:
                 self.answered_unknown.add(name)
+        if not self._has_any_field():
+            # 規則版抽不出任何必要欄位（例如整段只有情緒）：不補值，記下原因，頁面改用固定必填表單（契約第 10 節）
+            self.extraction_failures.append({"message_id": message_id, "type": "extraction_failure",
+                                             "reason": "no_required_field", "quote": text})
         self._ask_next()
         self.transcript.append({"message_id": message_id, "text": text, "sent_at": sent_at.isoformat(),
                                 "question": self.next_question(), "question_field": self.asked})
@@ -315,6 +321,13 @@ class IntakeDraft:
     # 狀態與輸出
     # ------------------------------------------------------------------
 
+    def _has_any_field(self) -> bool:
+        return bool(self.conflicts) or any(state.value is not None for state in self.fields.values())
+
+    def needs_manual_form(self) -> bool:
+        """抽不出任何必要欄位、到現在也還是什麼都沒有：直接給報修者固定必填表單逐欄填（契約第 10 節）。"""
+        return bool(self.extraction_failures) and not self._has_any_field()
+
     def missing_fields(self) -> list[str]:
         """
         還沒確定、會擋住送出分析的必要欄位（docs/01 第 4.3 節）。前後矛盾的欄位值是 null，也算在這裡
@@ -444,6 +457,7 @@ class IntakeDraft:
             "safety_alert": self.safety_alert(),
             "rejected_values": self.rejected_values,
             "security_flags": self.security_flags,
+            "extraction_failures": self.extraction_failures,
             "exhausted_fields": self.exhausted_fields(),
             "submit_blockers": self.submit_blockers(),
             "notices": self.notices,

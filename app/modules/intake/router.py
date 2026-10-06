@@ -10,7 +10,8 @@ M1 報修受理與資料補全 — API 路由
 LINE（第 5 步）：真實 webhook 和本機模擬器都呼叫 line.py 的同一套處理（docs/06 第 7 節）。
 - 真實 webhook 用 .env 的 LINE_CHANNEL_SECRET 驗簽章；沒設定就回 503，展示改用模擬器
 - 用 LINE 事件 ID 去重；「開始報修」建立案件，回案件代碼和內部連結；回覆只用白名單模板
-- 把回覆真的送回 LINE（reply API）在第 5 步後半做，要 channel access token
+- 真實 webhook 用 replyToken 把回覆送回 LINE（line_api.py，要 .env 的 LINE_CHANNEL_ACCESS_TOKEN）；
+  同一個事件重送不再回一次；沒設定 token 或 LINE 回錯誤，照樣回 200，結果寫在每個事件的 delivery
 """
 
 import base64
@@ -28,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.intake import line, roster
+from app.modules.intake import line, line_api, roster
 from app.modules.intake.draft import RULE_VERSION, SCHEMA_VERSION
 from app.modules.intake.store import CaseRecord, store
 
@@ -37,7 +38,8 @@ router = APIRouter(prefix="/api/v1", tags=["M1 報修受理"])
 MODULE = "intake"
 MEMORY_WARNING = "資料目前只存在記憶體，伺服器重開就會消失（第 8 步改存共用資料庫）"
 LINE_VERSION = "line-rules-v1"
-LINE_NOT_SENT_WARNING = "回覆還沒有送回 LINE（reply API 在第 5 步後半做）"
+LINE_NOT_CONFIGURED_WARNING = "沒有設定 LINE_CHANNEL_ACCESS_TOKEN，回覆沒有送回 LINE（展示請用本機 LINE 模擬器）"
+LINE_FAILED_WARNING = "有回覆沒有送到 LINE，原因寫在每個事件的 delivery"
 
 # docs/01 第 4.2 節
 ImpactLevel = Literal["none", "low", "medium", "high", "unknown"]
@@ -205,16 +207,49 @@ def _handle_line_events(body: LineWebhookBody, channel: Literal["line", "line_si
     真實 LINE 和本機模擬器共用：每個事件交給 line.handle（去重、建立案件、白名單回覆）。
     回應裡不放 LINE 使用者識別值和任何報修內容（docs/01 第 5.5 節）。
     """
-    results = [line.handle(line.normalize_event(event)) for event in body.events]
+    results = []
+    for event in body.events:
+        result = line.handle(line.normalize_event(event))
+        results.append({**result, "delivery": _deliver(event, result, channel).to_data()})
+    statuses = {r["delivery"]["status"] for r in results}
+    warnings = [MEMORY_WARNING]
+    if "not_configured" in statuses:
+        warnings.append(LINE_NOT_CONFIGURED_WARNING)
+    if "failed" in statuses:
+        warnings.append(LINE_FAILED_WARNING)
     return SuccessEnvelope(
         module=MODULE,
         status="success",
         data={"channel": channel, "received_events": len(body.events), "results": results},
         confidence=None,
         needs_human_review=False,
-        warnings=[MEMORY_WARNING] + ([LINE_NOT_SENT_WARNING] if channel == "line" else []),
+        warnings=warnings,
         model_version=LINE_VERSION,
     )
+
+
+def _deliver(event: LineEvent, result: dict[str, Any], channel: str) -> line_api.Delivery:
+    """
+    把一個事件的回覆送回 LINE，送到了就記下來。模擬器不送；沒有要回的（封鎖、已讀……）或沒有 replyToken 也不送。
+
+    「案件已建立」和「回覆已送到」分開記：LINE 重送同一個事件時，案件不會重建（line.handle 去重）；
+    上次已經送到就不再送，上次沒送到就再送一次。replyToken 只能用一次、而且會過期，
+    所以重送的事件用 replyToken 送不出去時，改主動推播給同一個 LINE 使用者。
+    """
+    if channel != "line":
+        return line_api.Delivery("skipped", "simulator")
+    if line.reply_sent(result["event_id"]):
+        return line_api.Delivery("skipped", "duplicate")
+    if not result["replies"] or not event.replyToken:
+        return line_api.Delivery("skipped", "nothing_to_send")
+    delivery = line_api.reply(event.replyToken, result["replies"])
+    line_user_id = event.source.userId if event.source else None
+    if delivery.status == "failed" and result["duplicate"] and line_user_id:
+        pushed = line_api.push(line_user_id, result["replies"])
+        delivery = line_api.Delivery("sent", "push") if pushed.status == "sent" else pushed
+    if delivery.status == "sent":
+        line.mark_reply_sent(result["event_id"])
+    return delivery
 
 
 def _verify_line_signature(body: bytes, signature: str | None) -> None:

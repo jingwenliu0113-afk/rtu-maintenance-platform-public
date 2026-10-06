@@ -9,11 +9,13 @@ M5 測試共用的設定：測試一律不連真的模型（Ollama 有沒有開�
 """
 
 import json
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
+from psycopg.types.json import Jsonb
 
-from app.common import llm
-from app.modules.work_order import agent
+from app.common import db, llm
+from app.modules.work_order import agent, upstream
 
 
 def agree(agent_input):
@@ -53,6 +55,16 @@ def model_unavailable_by_default(monkeypatch):
     monkeypatch.setattr(agent, "ask_model", FakeModel(llm.LLMUnavailable("測試不連真的模型", code="LLM_UNAVAILABLE")))
 
 
+def own_record(case_id):
+    """
+    登記一筆屬於 case_id 的上游紀錄（M3 的故障分析），回傳引用它的 evidence ref。
+    建立草稿、核准時，引用的紀錄要查得到而且屬於這個案件；同一個案件每次拿到同一筆，重送的請求內容才會一樣。
+    """
+    record_id = str(uuid5(NAMESPACE_URL, f"fault_analysis:{case_id}"))
+    upstream.register("fault_analysis", record_id, case_id, {"label": "oa_damper_stuck"}, "rtu-fault-v1.0.0")
+    return {"type": "record", "record_type": "fault_analysis", "id": record_id, "version": "rtu-fault-v1.0.0"}
+
+
 @pytest.fixture
 def fake_model(monkeypatch):
     """換成指定回答的假模型，回傳它（可以查它收到了什麼）。"""
@@ -61,3 +73,47 @@ def fake_model(monkeypatch):
         monkeypatch.setattr(agent, "ask_model", model)
         return model
     return install
+
+
+# ---------- 第 8 步：M1、M3、M4 自己寫進共用資料表的紀錄（不是登記的假紀錄） ----------
+
+# M1 報修資料齊全時的樣子（docs/01 第 4.2 節）
+INTAKE = {"site_code": "TPE-01", "asset_id": "RTU-03", "asset_description": None,
+          "symptom_summary": "二樓辦公室很悶，出風口的風是熱的", "impact_level": "medium", "safety_concern": False}
+M3_VERSION = "rtu-fault-rf-v1"
+M4_INDEX = "rtu-kb-v2-8b27bab2"
+
+
+def m1_intake(case_id):
+    """M1 寫進 case_inputs 的報修紀錄，回傳 case_input_id。"""
+    record_id = str(uuid4())
+    with db.connect() as conn:
+        conn.execute("INSERT INTO case_inputs (case_input_id, case_id, version, data) VALUES (%s, %s, 1, %s)",
+                     (record_id, case_id, Jsonb(INTAKE)))
+    return record_id
+
+
+def m3_analysis(case_id, label="oa_damper_stuck", confidence=0.87, low_confidence=False):
+    """M3 寫進 fault_analyses 的故障分析（欄位跟 app/modules/fault_analysis/store.insert_analysis 一樣）。"""
+    record_id = str(uuid4())
+    record = {"fault_analysis_id": record_id, "case_id": case_id, "label": label, "confidence": confidence,
+              "low_confidence": low_confidence, "model_version": M3_VERSION, "status": "success"}
+    with db.connect() as conn:
+        conn.execute("INSERT INTO fault_analyses (fault_analysis_id, case_id, label, confidence, low_confidence, "
+                     "model_version, data) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                     (record_id, case_id, label, confidence, low_confidence, M3_VERSION, Jsonb(record)))
+    return record_id
+
+
+def m4_answer(case_id, answer_status="grounded"):
+    """M4 寫進 knowledge_answers 的查手冊回答（欄位跟 app/modules/knowledge/store.py 一樣）。"""
+    record_id = str(uuid4())
+    grounded = answer_status == "grounded"
+    with db.connect() as conn:
+        conn.execute("INSERT INTO knowledge_answers (knowledge_answer_id, case_id, query, answer, answer_status, "
+                     "refusal_reason, model_version, index_version, data) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (record_id, case_id, "外氣風門卡住時，依手冊要檢查哪些項目？",
+                      "依核准文件，先比對風門命令與回授。" if grounded else None, answer_status,
+                      None if grounded else "手冊沒有足夠依據", "rule-baseline-v1", M4_INDEX,
+                      Jsonb({"method": "baseline", "evidence": []})))
+    return record_id
