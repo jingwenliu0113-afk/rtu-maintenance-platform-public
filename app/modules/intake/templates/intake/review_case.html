@@ -37,9 +37,22 @@
     <h2 class="h6">對話</h2>
     <div class="vstack gap-2 mb-3">
       {% for line in sheet["對話"].splitlines() if line.strip() %}
-      {% set reporter = line.startswith("報修人") %}
-      <div class="turn ps-2 {{ 'turn-reporter' if reporter else 'turn-assistant' }}">{{ line }}</div>
+      {% set role, sep, words = line.partition("：") %}
+      {% if role == "報修人" %}
+      <div class="turn ps-2 turn-reporter"><span class="role">報修人：</span><span class="said" data-said>{{ words }}</span></div>
+      {% else %}
+      <div class="turn ps-2 turn-assistant">{{ line }}</div>
+      {% endif %}
       {% endfor %}
+    </div>
+    <div class="border rounded p-2 mb-3 small" id="evidence-pick">
+      <div class="mb-2">加入證據片段：先用滑鼠在上面<strong>報修人</strong>講的話裡選取幾個字，再按要放進哪個欄位</div>
+      <div class="d-flex flex-wrap gap-1">
+        {% for label in field_labels.values() %}
+        <button class="btn btn-sm btn-outline-primary" type="button" data-evidence-label="{{ label }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <div class="mt-2" id="evidence-pick-status" role="status" aria-live="polite"></div>
     </div>
     <details class="mb-3">
       <summary class="small">修改對話（一行一句，開頭寫「報修人：」或「客服：」）</summary>
@@ -141,6 +154,7 @@
       <div class="col-12">
         <label class="form-label small" for="evidence">證據片段（一行一個，「欄位：報修人的原話」）</label>
         <textarea class="form-control form-control-sm" id="evidence" name="證據片段" rows="4">{{ sheet["證據片段"] }}</textarea>
+        <div class="small mt-1" id="evidence-check" aria-live="polite"></div>
       </div>
       <div class="col-md-6">
         <label class="form-label small" for="provenance">來源</label>
@@ -166,4 +180,92 @@
     </div>
   </section>
 </form>
+<script type="application/json" id="evidence-labels">{{ evidence_labels | tojson }}</script>
+<script>
+// 證據片段：選取報修人講的字 → 按欄位按鈕加一行「欄位：選取的字」；底下即時檢查（規則跟存檔時 review_sheet.evidence_problems 一樣）
+(() => {
+  const form = document.querySelector("form");
+  const box = document.getElementById("evidence");
+  const status = document.getElementById("evidence-pick-status");
+  const check = document.getElementById("evidence-check");
+  const labels = new Set(JSON.parse(document.getElementById("evidence-labels").textContent));
+  const said = [...document.querySelectorAll("[data-said]")].map((el) => el.textContent);
+  const shown = [...document.querySelectorAll("[data-evidence-label]")].map((b) => b.dataset.evidenceLabel);
+  const empty = new Set(["", "未知", "unknown", "不確定"]);  // 這些不用附證據
+  // 按下去的當下才讀選取的字（不沿用之前選的，免得加到舊的那段）
+  const owner = (node) => (node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
+  function currentPick() {
+    const sel = window.getSelection();
+    const text = sel ? sel.toString().trim() : "";
+    if (!sel || sel.isCollapsed || !text) return { error: "先在上面報修人講的話裡，用滑鼠選取幾個字" };
+    const start = owner(sel.anchorNode)?.closest(".turn");
+    const end = owner(sel.focusNode)?.closest(".turn");
+    if (!start || !end) return { error: "要選對話裡報修人講的字" };
+    if (start !== end) return { error: "一次只選一句裡的字，不要跨到別句" };
+    if (!start.querySelector("[data-said]")) return { error: "這句是客服講的，不能當證據" };
+    return { text };
+  }
+
+  const say = (message, ok) => {
+    status.textContent = message;
+    status.className = "mt-2 " + (ok ? "text-success" : "text-danger");
+  };
+  document.querySelectorAll("[data-evidence-label]").forEach((button) => {
+    button.addEventListener("mousedown", (event) => event.preventDefault());  // 按按鈕不要把選取取消
+    button.addEventListener("click", () => {
+      const picked = currentPick();
+      if (picked.error) return say(picked.error, false);
+      const line = `${button.dataset.evidenceLabel}：${picked.text}`;
+      const lines = box.value.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.includes(line)) return say(`已經有這一行了：${line}`, false);
+      box.value = [...lines, line].join("\n");
+      say(`已加入：${line}`, true);
+      window.getSelection()?.removeAllRanges();
+      run();
+    });
+  });
+
+  // 有值的欄位：表單上的欄位名稱跟證據的欄位名稱一樣（地點、設備編號……）
+  const hasValue = (label) => {
+    const field = form.elements[label];
+    return field !== undefined && !empty.has((field.value || "").trim());
+  };
+  const canonical = { 設備: "設備編號", 時間: "開始時間", 影響: "影響程度", 安全: "安全疑慮" };
+  function run() {
+    const problems = [];
+    const covered = new Set();
+    box.value.split("\n").forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      const at = line.indexOf("：");
+      if (at < 0) {
+        problems.push(`第 ${i + 1} 行：` + (line.includes(":") ? "冒號要用全形「：」" : "要寫成「欄位：報修人的原話」"));
+        return;
+      }
+      const label = line.slice(0, at).trim();
+      const quote = line.slice(at + 1).trim();
+      if (!labels.has(label)) problems.push(`第 ${i + 1} 行：「${label}」不是欄位名稱，可以用：${shown.join("、")}`);
+      else if (!quote) problems.push(`第 ${i + 1} 行：冒號後面是空的`);
+      else if (!said.some((s) => s.includes(quote))) problems.push(`第 ${i + 1} 行：報修人沒有一字不差講過這段（客服的話不算、不能跨兩句）`);
+      else covered.add(canonical[label] || label);
+    });
+    shown.filter((label) => hasValue(label) && !covered.has(label))
+      .forEach((label) => problems.push(`「${label}」有值，還沒有證據`));
+    check.className = "small mt-1 " + (problems.length ? "text-danger" : "text-success");
+    check.innerHTML = "";
+    if (!problems.length) {
+      check.textContent = box.value.trim() ? "✓ 每一行都對得上報修人的話，有值的欄位都有證據" : "";
+      return;
+    }
+    const list = document.createElement("ul");
+    list.className = "mb-0 ps-3";
+    problems.forEach((p) => { const li = document.createElement("li"); li.textContent = p; list.append(li); });
+    check.append(list);
+  }
+  form.addEventListener("input", run);
+  form.addEventListener("change", run);
+  form.addEventListener("click", () => setTimeout(run));  // 「未知」按鈕是用程式改值，不會觸發 input
+  run();
+})();
+</script>
 {% endblock %}
