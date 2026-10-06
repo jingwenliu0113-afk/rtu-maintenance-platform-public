@@ -106,11 +106,12 @@ def _constant(relpath: str, name: str) -> str | None:
 
 
 def _version_line(output: str | None) -> str | None:
-    """工具印出的版本：有寫 version 的那一行，沒有就第一行。"""
+    """工具印出的版本：有寫 version 的那一行，沒有就第一行；前面的 Warning: 拿掉（Ollama 沒開時會這樣印）。"""
     if not output:
         return None
     lines = [line.strip() for line in output.splitlines() if line.strip()]
-    return next((line for line in lines if "version" in line.lower()), lines[0])
+    line = next((line for line in lines if "version" in line.lower()), lines[0])
+    return re.sub(r"^warning:\s*", "", line, flags=re.IGNORECASE)
 
 
 def _git(run: Run) -> dict[str, Any]:

@@ -98,6 +98,15 @@ def test_dataset_hash_changes_when_any_file_changes(tmp_path):
 
 # ---------- 沒裝的工具、要人填的 ----------
 
+def test_tool_versions_are_read_from_their_output():
+    """Ollama 沒開時只印得出用戶端版本，前面還有 Warning：只留版本那一句。"""
+    ollama_off = "Warning: could not connect to a running Ollama instance\nWarning: client version is 0.35.0"
+    assert release_manifest._version_line(ollama_off) == "client version is 0.35.0"
+    assert release_manifest._version_line("ollama version is 0.35.0") == "ollama version is 0.35.0"
+    assert release_manifest._version_line("tesseract 5.5.3\n leptonica-1.85.0") == "tesseract 5.5.3"
+    assert release_manifest._version_line(None) is None
+
+
 def test_missing_tools_are_marked_instead_of_crashing(manifest):
     assert manifest["database"]["image_digest"].startswith("待補")
     assert manifest["environment"]["mac_model"].startswith("待補")
