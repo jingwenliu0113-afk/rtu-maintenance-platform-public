@@ -51,6 +51,15 @@ def write_fixture_input(relative: str, window: str, observations: list[dict]) ->
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def ensure_golden_case_not_final(path: Path | None = None) -> None:
+    """golden_case.json 已定稿（status=final）就擋下來，什麼檔都不寫（組長 10/7）。"""
+    path = path or FIXTURE_DIR / "golden_case.json"
+    status = json.loads(path.read_text(encoding="utf-8")).get("status")
+    if status == "final":
+        raise SystemExit(f"{path} 已定稿（status=final），不能再重新產生 M3 的片段；"
+                         "要換片段請另開 golden_case_002 並記在決策紀錄（docs/06 第 9 節）。沒有寫入任何檔案。")
+
+
 def update_golden_case(fragments: list[dict]) -> None:
     """把 M3 的素材填進 golden_case.json（其他模組的內容原樣保留；整份是否定稿由組長決定）。"""
     path = FIXTURE_DIR / "golden_case.json"
@@ -92,6 +101,7 @@ def sample(group: str, title: str, window: str, observations: list[dict], note: 
 
 
 def main() -> None:
+    ensure_golden_case_not_final()            # 先檢查，定稿就不寫任何檔案（範例檔也不寫）
     table = build_feature_table("validation").sort_values("window_id").reset_index(drop=True)
     bundle = load_model(MODEL_PATH)
     proba = bundle.calibrator.predict_proba(table[FEATURE_NAMES].to_numpy(np.float32))

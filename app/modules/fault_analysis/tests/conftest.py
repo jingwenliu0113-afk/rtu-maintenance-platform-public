@@ -22,7 +22,7 @@ from app.modules.fault_analysis.router import router
 
 EASTERN = timezone(timedelta(hours=-4))
 
-needs_model = pytest.mark.skipif(not MODEL_PATH.exists(), reason="沒有模型檔（*.pkl 不進 Git，先執行 pipeline.train）")
+needs_model = pytest.mark.skipif(not MODEL_PATH.exists(), reason="沒有模型檔：凍結的 artifacts/rf_model.pkl 在 repo 裡（git pull 取得）；不要為了測試重新訓練，訓練會覆蓋凍結的模型檔")
 
 m3_app = FastAPI()
 register_error_handlers(m3_app)
