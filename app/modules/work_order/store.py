@@ -341,6 +341,16 @@ def get_suggestion(case_id: str, decision_suggestion_id: str) -> dict[str, Any]:
     return row[1]
 
 
+def latest_suggestion(case_id: str, fault_analysis_id: str) -> dict[str, Any] | None:
+    """這個案件引用這筆 M3 故障分析的最新一份決策建議（主管頁的 M3 交接區用）；沒有就回 None。"""
+    cited = [{"record_type": "fault_analysis", "id": fault_analysis_id}]
+    with db.connect() as conn:
+        row = conn.execute("SELECT data FROM decision_suggestions WHERE case_id = %s AND data->'evidence_refs' @> %s "
+                           "ORDER BY created_at DESC LIMIT 1",
+                           (_uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件"), Jsonb(cited))).fetchone()
+    return row[0] if row else None
+
+
 # ---------- 會改資料的操作 ----------
 
 def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: list[dict[str, Any]],

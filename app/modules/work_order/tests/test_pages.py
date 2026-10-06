@@ -31,7 +31,7 @@ from app.modules.work_order import agent, demo, store, upstream
 from app.modules.work_order.pages import pages
 from app.modules.work_order.router import router
 from app.modules.work_order.state_machine import RULES
-from app.modules.work_order.tests.conftest import agree
+from app.modules.work_order.tests.conftest import agree, m1_intake, m3_analysis, m4_answer
 
 # 只掛 M5（API＋頁面）和 Demo 登入的小 app
 m5_app = FastAPI()
@@ -621,3 +621,66 @@ def test_demo_ai_drafts_match_drafts_made_through_the_api(fake_model):
                                     "changed_fields": []}
     assert work_order["model_warnings"] == ["模型自己的提醒"]
     assert "模型自己的提醒" in section(detail(work_order["work_order_id"]).text, "model-warnings")
+
+
+# ---------- 第 8 步：從 M3 頁面一鍵交接過來（docs/03 第 7 節：一鍵把 fault_analysis_id 交給 M5） ----------
+
+def handoff(case_id, fault_analysis_id, account_id="supervisor_a"):
+    """M3 頁面的「前往 M5 主管工單」：帶著案件和故障分析的編號打開主管頁。"""
+    return as_user(account_id).get(SUPERVISOR_PAGE, params={"case_id": case_id, "fault_analysis_id": fault_analysis_id})
+
+
+def handoff_forms(html, path):
+    """交接區裡呼叫某個 API 的表單。"""
+    return [form for form in forms(section(html, "m3-handoff")) if form["attrs"]["data-url"].endswith(path)]
+
+
+def test_m3_handoff_shows_the_analysis_and_what_is_still_missing():
+    """交接過來看得到這筆分析（類別、信心、低信心警告）；M1 報修、M4 回答還沒有時，寫明缺什麼、去哪裡補，也還不能產生建議。"""
+    case_id = new_case()
+    analysis_id = m3_analysis(case_id, confidence=0.45, low_confidence=True)
+    page = handoff(case_id, analysis_id)
+    assert page.status_code == 200
+    panel = section(page.text, "m3-handoff")
+    assert analysis_id in panel and case_id in panel and "外氣風門卡住" in panel and "0.45" in panel
+    assert "不能當成已確認的故障" in panel
+    assert "還沒有 M1 報修紀錄" in panel and 'href="/demo/intake"' in panel
+    assert "還沒有 M4 查手冊的回答" in panel and f'href="/demo/knowledge?case_id={case_id}"' in panel
+    assert not handoff_forms(page.text, "/decision-suggestions")
+
+
+def test_m3_handoff_with_an_analysis_of_another_case_shows_nothing_about_it():
+    """分析不屬於網址上的案件：跟找不到一樣（404），不顯示那筆分析的內容，也不透露它在哪個案件。"""
+    case_id, other_case = new_case(), new_case()
+    page = handoff(case_id, m3_analysis(other_case))
+    assert page.status_code == 404
+    panel = section(page.text, "m3-handoff")
+    assert "找不到這筆故障分析" in panel and "外氣風門卡住" not in panel
+    assert other_case not in page.text
+
+
+def test_m3_handoff_becomes_a_draft_waiting_for_approval():
+    """M1、M4 都有資料：主管在交接區產生建議（選用哪一筆 M4 回答），再照建議建立草稿；草稿引用這筆分析、等主管核准。"""
+    case_id = new_case()
+    analysis_id, intake_id, answer_id = m3_analysis(case_id), m1_intake(case_id), m4_answer(case_id)
+    supervisor = as_user("supervisor_a")
+    [suggest] = handoff_forms(handoff(case_id, analysis_id).text, f"/api/v1/cases/{case_id}/decision-suggestions")
+    assert (suggest["hidden"]["intake_id"], suggest["hidden"]["fault_analysis_id"]) == (intake_id, analysis_id)
+    assert suggest["options"]["knowledge_answer_id"] == [answer_id]
+    assert submit(supervisor, suggest, knowledge_answer_id=answer_id).status_code == 200
+
+    page = handoff(case_id, analysis_id)
+    assert "固定模板" in section(page.text, "m3-handoff")  # 測試不連真的模型：用了備援要標出來
+    [draft] = handoff_forms(page.text, f"/api/v1/cases/{case_id}/work-order-drafts")
+    assert {"title", "priority", "description", "recommended_actions", "safety_notes"} <= set(draft["fields"])
+    created = submit(supervisor, draft, title="檢查 RTU 外氣風門作動", priority="high")
+    assert created.status_code == 201, created.text
+    work_order = created.json()["data"]
+    assert work_order["case_state"] == "PENDING_SUPERVISOR_APPROVAL"
+    assert ("fault_analysis", analysis_id) in {(ref["record_type"], ref["id"]) for ref in created.json()["evidence"]}
+
+    page = handoff(case_id, analysis_id)
+    assert f'href="?work_order_id={work_order["work_order_id"]}"' in section(page.text, "m3-handoff")
+    assert not handoff_forms(page.text, "/work-order-drafts")  # 一個案件只有一張工單：不再給建立草稿的表單
+    assert work_order["work_order_id"] in queue(page.text, "pending_approval")
+
