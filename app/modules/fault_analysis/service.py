@@ -4,15 +4,18 @@ M3 分析流程（docs/03 第 4.2、9 節）：
   1. 資料品質檢查 → 不合格：unknown，說明原因（失敗類型 1）
   2. 風機沒運轉／運轉資料不足 → unknown
   3. AI 模型（Random Forest＋校準）
-       模型檔不存在、損毀或 scikit-learn 版本不符 → 改用規則版，method=fallback_rule_based
+       模型檔不存在、損毀或 scikit-learn 版本不符 → 改用規則版，method=fallback_rule_based（失敗類型 3）
+       規則版也無法使用 → unknown，停止自動判斷
   4. 信心低於門檻或前兩名太接近 → unknown，needs_human_review=true（失敗類型 2）
   5. 傾向「正常／Economizer 設定異常」但兩者在這段時間物理上無法區分 → unknown（AI 與規則版都適用）
 
 每一次 fallback 或拒答都寫 audit log，不會靜默切換。
 """
 
+import os
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -57,6 +60,19 @@ def unobservable_reason(features: dict[str, float], label: str) -> str | None:
         return ("這段時間外氣都高於 Economizer 切換點、風門也沒有異常打開，"
                 "無法區分「正常」與「Economizer 設定異常」，需換外氣較冷的時段或人工確認")
     return None
+
+
+def model_path() -> Path:
+    """
+    展示「模型不可用」時，可用環境變數 M3_MODEL_PATH 指向不存在的檔案。
+    空值（照 .env.example 複製、沒填）當作沒設定，用 repo 裡的模型；不然會被當成「模型不見」而默默改用規則版。
+    """
+    return Path(os.environ.get("M3_MODEL_PATH") or MODEL_PATH)
+
+
+def rules_path() -> Path:
+    """同上，M3_RULES_PATH 可指定規則門檻檔（測試「規則版也壞掉」用）；空值當作沒設定。"""
+    return Path(os.environ.get("M3_RULES_PATH") or baseline.RULES_PATH)
 
 
 def _round_features(features: dict[str, float]) -> dict[str, float]:
@@ -169,8 +185,13 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
             features = None
         if features is not None:
             record["features"] = _round_features(features)
-            rule_result = baseline.classify(features, baseline.load_rules())
-            record["baseline"] = {"label": rule_result.label, "rule": rule_result.rule, "version": rule_result.version}
+            try:
+                rule_result = baseline.classify(features, baseline.load_rules(rules_path()))
+                record["baseline"] = {"label": rule_result.label, "rule": rule_result.rule, "version": rule_result.version}
+            except baseline.RulesUnavailable as exc:
+                rule_result = None
+                record["warnings"].append(f"規則版無法使用（{exc}）")
+                record["decision_trail"].append({"event": "baseline_unavailable", "reason": str(exc)})
             _predict(record, features, rule_result, abstain)
 
     record["model_label"] = record["label"]   # 模型原判；之後的人工覆核不會改這個欄位
@@ -179,15 +200,20 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
     return record
 
 
-def _predict(record: dict[str, Any], features: dict[str, float], rule_result: baseline.BaselineResult,
+def _predict(record: dict[str, Any], features: dict[str, float], rule_result: baseline.BaselineResult | None,
              abstain) -> None:
     fault_analysis_id = record["fault_analysis_id"]
     try:
-        bundle = load_model(MODEL_PATH)
+        bundle = load_model(model_path())
         if bundle.feature_names != FEATURE_NAMES:
             raise ModelUnavailable("模型的特徵版本與程式不符")
     except ModelUnavailable as exc:
-        # 退回版本化規則，標示 fallback_rule_based，並記在 decision_trail（寫進稽核紀錄）
+        if rule_result is None:
+            # 模型與規則版都不能用：停止自動判斷（docs/03 第 9 節）
+            record["decision_trail"].append({"event": "automatic_judgement_stopped", "reason": str(exc)})
+            abstain(f"AI 模型與規則版都無法使用（{exc}），已停止自動判斷，請人工判斷", "none", "unavailable")
+            return
+        # 失敗類型 3：退回版本化規則，畫面標示 fallback_rule_based，並寫 audit
         record["warnings"].append(f"AI 模型無法使用（{exc}），已改用規則版 {rule_result.version} 判斷，請人工確認")
         record["evidence"] = _rule_evidence(fault_analysis_id, rule_result)
         record["explanation"] = {"method": "rule_thresholds", "explains": "rule_baseline", "explained_label": rule_result.label,
