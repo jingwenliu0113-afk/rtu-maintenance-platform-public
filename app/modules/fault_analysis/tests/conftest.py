@@ -31,7 +31,9 @@ m3_app.include_router(router)
 
 
 @pytest.fixture(autouse=True)
-def _clean_state():
+def _clean_state(monkeypatch):
+    monkeypatch.delenv("M3_MODEL_PATH", raising=False)
+    monkeypatch.delenv("M3_RULES_PATH", raising=False)
     clear_cache()
     yield
     clear_cache()
