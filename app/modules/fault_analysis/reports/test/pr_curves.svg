@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="480" font-family="sans-serif" font-size="12">
+<rect width="100%" height="100%" fill="white"/>
+<text x="260.0" y="20" text-anchor="middle" font-size="14">PR 曲線（test，one-vs-rest）</text>
+<rect x="50" y="50" width="420" height="280" fill="none" stroke="#999"/>
+<text x="260.0" y="368" text-anchor="middle">Recall</text>
+<text x="14" y="190.0" text-anchor="middle" transform="rotate(-90 14 190.0)">Precision</text>
+<text x="50" y="346" text-anchor="middle">0</text>
+<text x="44" y="334" text-anchor="end">0</text>
+<text x="155.0" y="346" text-anchor="middle">0.25</text>
+<text x="44" y="264.0" text-anchor="end">0.25</text>
+<text x="260.0" y="346" text-anchor="middle">0.5</text>
+<text x="44" y="194.0" text-anchor="end">0.5</text>
+<text x="365.0" y="346" text-anchor="middle">0.75</text>
+<text x="44" y="124.0" text-anchor="end">0.75</text>
+<text x="470.0" y="346" text-anchor="middle">1</text>
+<text x="44" y="54.0" text-anchor="end">1</text>
+<polyline points="470.0,249.2 365.0,240.9 350.0,242.5 350.0,241.1 335.0,241.3 335.0,239.8 335.0,236.7 275.0,244.3 245.0,247.3 230.0,250.0 155.0,268.8 155.0,260.0 155.0,254.6 80.0,295.0 80.0,292.7 80.0,279.1 65.0,274.0 50.0,50.0" fill="none" stroke="#0d6efd" stroke-width="2"/>
+<polyline points="470.0,289.6 470.0,289.2 470.0,288.7 470.0,286.4 470.0,286.0 470.0,274.8 470.0,274.0 440.0,276.5 410.0,279.1 350.0,284.1 320.0,282.5 260.0,289.2 260.0,288.3 260.0,286.4 230.0,290.9 230.0,286.9 230.0,272.1 140.0,293.5 80.0,315.3 80.0,314.4 50.0,330.0 50.0,330.0 50.0,330.0 50.0,330.0 50.0,330.0 50.0,330.0 50.0,50.0" fill="none" stroke="#198754" stroke-width="2"/>
+<polyline points="470.0,252.1 407.8,220.8 407.8,219.0 407.8,208.5 407.8,206.2 407.8,203.7 392.2,204.3 392.2,201.7 392.2,196.1 376.7,175.3 361.1,160.3 314.4,123.0 252.2,138.4 221.1,148.8 205.6,155.0 174.4,157.7 174.4,143.3 158.9,151.8 50.0,50.0" fill="none" stroke="#dc3545" stroke-width="2"/>
+<polyline points="470.0,249.2 335.0,186.2 335.0,163.8 305.0,131.7 305.0,113.6 305.0,103.3 305.0,79.5 305.0,50.0 290.0,50.0 275.0,50.0 200.0,50.0 185.0,50.0 80.0,50.0 65.0,50.0 50.0,50.0" fill="none" stroke="#fd7e14" stroke-width="2"/>
+<rect x="50" y="381" width="12" height="12" fill="#0d6efd"/>
+<text x="68" y="391">incorrect_economizer_setpoint（AP 0.29）</text>
+<rect x="50" y="399" width="12" height="12" fill="#198754"/>
+<text x="68" y="409">normal（AP 0.17）</text>
+<rect x="50" y="417" width="12" height="12" fill="#dc3545"/>
+<text x="68" y="427">oa_damper_stuck（AP 0.58）</text>
+<rect x="50" y="435" width="12" height="12" fill="#fd7e14"/>
+<text x="68" y="445">supply_air_temperature_sensor_bias（AP 0.74）</text>
+</svg>
