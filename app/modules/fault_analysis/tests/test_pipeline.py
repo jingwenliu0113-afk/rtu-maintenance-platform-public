@@ -1,11 +1,13 @@
 """離線 pipeline 的單元測試：用自己造的小型 LBNL 格式 CSV，不需要真實資料。"""
 
+import sys
+
 import numpy as np
 import pytest
 
 pd = pytest.importorskip("pandas")
 
-from app.modules.fault_analysis.pipeline import adapter, compare_models  # noqa: E402
+from app.modules.fault_analysis.pipeline import adapter, compare_models, svg  # noqa: E402
 from app.modules.fault_analysis.pipeline.build_manifest import describe  # noqa: E402
 from app.modules.fault_analysis.pipeline.train import abstain_mask, choose_thresholds  # noqa: E402
 
@@ -91,6 +93,21 @@ def test_choose_thresholds_prefers_coverage_when_accuracy_is_met():
     kept = ~abstain_mask(proba, found["confidence"], found["margin"])
     assert kept.tolist() == [True, True, False, False]
     assert found["selective_accuracy"] == 1.0
+
+
+def test_svg_chart_escapes_text():
+    chart = svg.line_chart("<標題>", "x", "y", {"a&b": [(0, 0), (1, 1)]}, diagonal=True)
+    assert chart.startswith("<svg") and chart.endswith("</svg>")
+    assert "&lt;標題&gt;" in chart and "a&amp;b" in chart
+
+
+def test_evaluate_refuses_locked_test_without_confirmation(monkeypatch):
+    from app.modules.fault_analysis.pipeline import evaluate
+
+    monkeypatch.setattr(sys, "argv", ["evaluate", "--split", "test"])
+    with pytest.raises(SystemExit) as exit_info:
+        evaluate.main()
+    assert exit_info.value.code == 2
 
 
 # --- compare_models（三種模型比較，_m3_notes/09_三種模型比較的事先規則.md 規則 2） ---
