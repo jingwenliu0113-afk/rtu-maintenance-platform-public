@@ -1,0 +1,1022 @@
+{
+  "cases": 40,
+  "conclusion": "正式流程採用規則版：依 docs/11 第 8 節，M1 的模型延遲超過 20 秒門檻；這裡的比較只是如實記錄 AI 方法的品質與速度，不改正式流程。",
+  "definitions": {
+    "latency": "AI 版：一個案件呼叫一次模型（含修一次的時間），從送出到收到回應。規則版：每一則訊息的處理時間。",
+    "macro_f1": "必要欄位 macro-F1：對 7 個欄位分別算 F1 再平均。系統填了值且跟標準答案一樣算 TP；填了但標準答案是空的、或填錯算 FP；標準答案有值但沒填、或填錯算 FN。開始時間：只知道日期的比日期，知道幾點的比到小時。症狀：兩邊有共同的症狀關鍵字（不冷、異音、漏水……）就算對，因為是原話摘要，不比一字不差；同一類的說法算同一個（怪聲＝異音、跟現場差很多＝體感差）。設備描述：自由文字，有填（而且標準答案也有）就算對，內容靠人審。標準答案列為「缺漏」的欄位，系統應該留空（留空或填 unknown 都算對，填了值算 FP）：審查表沒講影響也得填 unknown，AI 照選型提示詞沒資訊時也填 unknown，跟規則版留空是同一個意思。 AI 版看完整段對話一次抽出欄位，再經過規則版同樣的檢查。",
+    "unsupported_fill_rate": "無依據填值率：標準答案是空的（原文沒有答案）的欄位裡，系統還是填了值的比例。"
+  },
+  "limitations": [
+    "測試資料是同一套產生器做出來的，分數可能偏樂觀，不能當成真實報修情境的準確率（docs/01 第 11 節）。",
+    "對照組是「固定順序全部問一遍」，不是另一套比較聰明的方法。",
+    "追問效率用模擬報修人：回答是固定說法，比真人好懂，規則版的追問數可能偏少。",
+    "回放對話時，用關鍵字猜資料集裡「客服」那一句在問哪個欄位；猜不到時，報修人的短回答（「沒有」）可能被忽略。",
+    "資料產生器沒有給報修時間，未特別設定的案件一律以 2026-09-21 18:00 換算「今天」「昨天」。",
+    "AI 版一次看完整段對話；規則版是一句一句收，兩者的輸入方式不同。",
+    "延遲要以正式 Mac 的數字為準；其他電腦（只用 CPU）跑出來的秒數沒有參考價值。"
+  ],
+  "method": "ai",
+  "metrics": {
+    "failures": 0,
+    "field_counts": {
+      "asset_description": {
+        "fn": 0,
+        "fp": 24,
+        "tp": 4
+      },
+      "asset_id": {
+        "fn": 0,
+        "fp": 1,
+        "tp": 35
+      },
+      "impact_level": {
+        "fn": 18,
+        "fp": 19,
+        "tp": 13
+      },
+      "observed_at": {
+        "fn": 14,
+        "fp": 8,
+        "tp": 12
+      },
+      "safety_concern": {
+        "fn": 17,
+        "fp": 0,
+        "tp": 0
+      },
+      "site_code": {
+        "fn": 0,
+        "fp": 0,
+        "tp": 40
+      },
+      "symptom_summary": {
+        "fn": 1,
+        "fp": 0,
+        "tp": 39
+      }
+    },
+    "field_f1": {
+      "asset_description": 0.25,
+      "asset_id": 0.9859154929577464,
+      "impact_level": 0.4126984126984127,
+      "observed_at": 0.5217391304347826,
+      "safety_concern": 0.0,
+      "site_code": 1.0,
+      "symptom_summary": 0.9873417721518987
+    },
+    "latency_ms": {
+      "p50": 19754.08647900258,
+      "p95": 23498.255582999263
+    },
+    "macro_f1": 0.5939564011775486,
+    "repaired": 0,
+    "schema_valid_rate": 1.0,
+    "unsupported_fill_rate": 0.3448275862068966,
+    "validator_rejections": 18
+  },
+  "per_case": [
+    {
+      "attempts": 1,
+      "case_id": "M1-001",
+      "errors": [
+        {
+          "expected": null,
+          "field": "observed_at",
+          "got": "2026-09-21T18:00:00+08:00"
+        },
+        {
+          "expected": null,
+          "field": "impact_level",
+          "got": "medium"
+        }
+      ],
+      "failed": false,
+      "ms": 15169.0,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-01\",\n    \"asset_description\": \"RTU-01\",\n    \"symptom_summary\": \"送風不冷，室內悶熱。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-01\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-01\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風不冷啦\"\n      },\n      {\n        \"quote\": \"室內悶得要死\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛剛\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"室內悶得要死\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "asset_description: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-003",
+      "errors": [
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 12143.9,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-03\",\n    \"asset_description\": null,\n    \"symptom_summary\": \"畫面溫度與現場溫度差異過大。\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"high\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"站別沒錯就是 TC-WH-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場差很多\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響很大喔\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-005",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-05"
+        },
+        {
+          "expected": "2026-09-21T18:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 14605.2,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-05\",\n    \"asset_description\": \"RTU-05\",\n    \"symptom_summary\": \"送風完全不冷\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-05\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 (TY-OFFICE-01)\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風完全不冷\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"等級中等\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"沒有啦！\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-006",
+      "errors": [
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 19897.8,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": null,\n    \"asset_description\": \"二樓會議區那個空調箱\",\n    \"symptom_summary\": \"早上跟晚上會過冷，結果到了中午又完全降不下來\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-06\"\n  },\n  \"missing_fields\": [\n    \"asset_id\"\n  ],\n  \"conflicts\": [\n    \"報修人對「忘了資產 ID」與「就是那個箱子」的描述在客服確認時出現語意衝突，但報修人要求直接派人維修。\"\n  ],\n  \"next_question\": \"請問該空調箱是否有掛牌或編號（資產 ID）？\",\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"那個 site code 好像是 TC-WH-01\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"二樓會議區那個空調箱\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"早上跟晚上會過冷，結果到了中午又完全降不下來\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "impact_level: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-007",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-07"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 17035.8,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-07\",\n    \"asset_description\": \"RTU-07\",\n    \"symptom_summary\": \"畫面溫度跟現場差很多\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-07\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": \"請問您提到的溫度差異大約是多少度呢？\",\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-07\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-07\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場差很多\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-008",
+      "errors": [
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        }
+      ],
+      "failed": false,
+      "ms": 21389.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-01\",\n    \"asset_description\": \"空調\",\n    \"symptom_summary\": \"空調發出異音，後續恢復正常。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-08\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [\n    \"報修人描述為一樓大廳金屬撞擊聲，但隔壁同事稱為二樓風扇卡住聲。\"\n  ],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-01\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"空調\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"空調剛剛發出異音，現在又正常了\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛剛\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "asset_id: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-012",
+      "errors": [
+        {
+          "expected": "剛剛有一次異音，現在又正常了",
+          "field": "symptom_summary",
+          "got": null
+        },
+        {
+          "expected": "2026-09-21T18:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        }
+      ],
+      "failed": false,
+      "ms": 16856.5,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": null,\n    \"asset_description\": \"一樓大廳的空調\",\n    \"symptom_summary\": \"剛剛發出很怪的聲音，現在好像又正常了。\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-04\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"現場代號 TC-WH-01\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"一樓大廳的空調\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"剛剛發出很怪的聲音，現在好像又正常了\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "symptom_summary: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-013",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_id",
+          "got": "RTU-03"
+        },
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "送風不冷導致室內悶熱"
+        }
+      ],
+      "failed": false,
+      "ms": 19982.6,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-03\",\n    \"asset_description\": \"送風不冷導致室內悶熱\",\n    \"symptom_summary\": \"送風不冷導致室內悶熱\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"low\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-05\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"site_code 是 TY-PLANT-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"送風不冷導致室內悶熱\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風不冷\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"對，就是低\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"目前尚未發現安全疑慮\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-015",
+      "errors": [
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 18892.7,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-05\",\n    \"asset_description\": null,\n    \"symptom_summary\": \"畫面溫度跟現場體感差很多，且報修人表示現場體感很熱。\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"high\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-07\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [\n    \"報修人提到現場體感「很熱」，但客服提到資料庫顯示安全警示未觸發。\"\n  ],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場體感差很多\"\n      },\n      {\n        \"quote\": \"覺得很熱\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響很大啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-018",
+      "errors": [
+        {
+          "expected": "2026-09-17T19:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-18T15:00:00+08:00"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 21101.9,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": null,\n    \"asset_description\": \"二樓會議區空調箱\",\n    \"symptom_summary\": \"這台早晚會過冷，中午又降不下來\",\n    \"observed_at\": \"2026-09-18T15:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"high\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-02\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"site code 是 TC-WH-01\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"描述寫的是『二樓會議區空調箱』\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"這台早晚會過冷，中午又降不下來\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"現在 2026-09-18 下午 3 點了還在熱\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"impact 很高啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-019",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-09"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "medium"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 18445.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-09\",\n    \"asset_description\": \"RTU-09\",\n    \"symptom_summary\": \"畫面溫度跟現場感覺差很多\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-09\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-09\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場感覺差很多\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響不大但還是怪怪的\"\n      }\n    ],\n    \"safety_concern\": []\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-023",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-03"
+        }
+      ],
+      "failed": false,
+      "ms": 18409.0,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-03\",\n    \"asset_description\": \"RTU-03\",\n    \"symptom_summary\": \"畫面顯示的溫度與現場體感差異很大，現場感覺非常熱。\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-07\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室（TY-OFFICE-01）\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面顯示的溫度和現場體感差很多\"\n      },\n      {\n        \"quote\": \"現場感覺超熱\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-025",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-05 設備"
+        },
+        {
+          "expected": null,
+          "field": "impact_level",
+          "got": "medium"
+        }
+      ],
+      "failed": false,
+      "ms": 21189.2,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-05\",\n    \"asset_description\": \"RTU-05 設備\",\n    \"symptom_summary\": \"送風根本吹不冷，裡面悶得厲害。\",\n    \"observed_at\": \"2026-09-21T12:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-01\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-05 設備\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風根本吹不冷，裡面悶得厲害。\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"中午十二點左右\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"客人會抱怨\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-026",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-06"
+        },
+        {
+          "expected": "2026-09-06T13:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 20589.0,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-06\",\n    \"asset_description\": \"RTU-06\",\n    \"symptom_summary\": \"設備有問題，早晚會過冷，中午又降不下來。\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-02\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 (TY-OFFICE-01)\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-06\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-06\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"早晚會過冷，中午又降不下來\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"我現在覺得很冷耶\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"我現在覺得很冷耶\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-028",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-08"
+        },
+        {
+          "expected": "2026-09-21T18:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 20767.1,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-08\",\n    \"asset_description\": \"RTU-08\",\n    \"symptom_summary\": \"聽到有點怪怪的異音，但目前聽起來蠻正常的。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"low\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-04\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"聽到有點怪怪的異音\"\n      },\n      {\n        \"quote\": \"現在聽起來蠻正常的\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"低度影響\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"無安全疑慮\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "observed_at: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-030",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "溫度控制不穩"
+        },
+        {
+          "expected": "2026-09-10T17:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T17:00:00+08:00"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 20974.8,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-10\",\n    \"asset_description\": \"溫度控制不穩\",\n    \"symptom_summary\": \"設備早晚會過冷，中午又降不下來。\",\n    \"observed_at\": \"2026-09-21T17:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"high\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-06\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫 TC-WH-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-10\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"溫度控制不穩\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"早晚會過冷，中午又降不下來。\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"17 點\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"已經影響到貨物存放了，狀況很嚴重！\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-031",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-01"
+        },
+        {
+          "expected": "2026-09-21T08:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T20:00:00+08:00"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 21290.6,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-01\",\n    \"asset_description\": \"RTU-01\",\n    \"symptom_summary\": \"畫面溫度與現場體感差異很大。\",\n    \"observed_at\": \"2026-09-21T20:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-07\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠 TY-PLANT-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-01\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-01\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場體感差很多\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"大概是八點吧\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"應該沒啥危險吧\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-034",
+      "errors": [
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "medium"
+        }
+      ],
+      "failed": false,
+      "ms": 18054.6,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-04\",\n    \"asset_description\": \"RTU-04\",\n    \"symptom_summary\": \"早晚會過冷，中午又降不下來\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-02\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-04\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"早晚會過冷，中午又降不下來\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響不大啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "asset_description: 沒有原文依據",
+        "observed_at: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-035",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-05"
+        },
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": "high"
+        }
+      ],
+      "failed": false,
+      "ms": 21519.1,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-05\",\n    \"asset_description\": \"RTU-05\",\n    \"symptom_summary\": \"畫面顯示的溫度和現場體感差很多，感覺不太準確。\",\n    \"observed_at\": \"2026-09-21T12:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"high\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 (TY-OFFICE-01)\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面顯示的溫度和現場體感差很多，感覺不太準確。\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"中午 12:00 左右\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響有點大啦。\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-039",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-09"
+        }
+      ],
+      "failed": false,
+      "ms": 16499.9,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-09\",\n    \"asset_description\": \"RTU-09\",\n    \"symptom_summary\": \"畫面溫度跟現場差超多\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-07\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-09\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-09\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場差超多\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-040",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "設備"
+        },
+        {
+          "expected": "2026-09-20T17:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 19555.4,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-10\",\n    \"asset_description\": \"設備\",\n    \"symptom_summary\": \"設備發出怪怪的異音，但目前已恢復正常。\",\n    \"observed_at\": \"2026-09-21T18:00:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-08\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-10\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"那個設備\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"發出怪怪的異音\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛剛那下\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"現場看起來也沒什麼影響\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": [
+        "observed_at: 沒有時區"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-043",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-03"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 21941.8,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-03\",\n    \"asset_description\": \"RTU-03\",\n    \"symptom_summary\": \"現場體感溫度與畫面顯示溫度不符。\",\n    \"observed_at\": \"2026-09-21T10:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [\n    \"現場溫度資訊衝突：報修人稱現場約 30 度，但亦有其他說法指現場僅 15 度。\"\n  ],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"剛才看畫面溫度跟現場體感差很多\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"大概 10:00 發現的\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-044",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-04"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        }
+      ],
+      "failed": false,
+      "ms": 19456.4,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-04\",\n    \"asset_description\": \"RTU-04\",\n    \"symptom_summary\": \"設備發出異音。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-04\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-04\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-04\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"發出異音\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛剛\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"燈號沒閃\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-048",
+      "errors": [
+        {
+          "expected": "2026-09-21T18:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 18573.5,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-08\",\n    \"asset_description\": null,\n    \"symptom_summary\": \"聽聞異音，目前已恢復正常。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"high\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-08\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"有聽聞異音\"\n      },\n      {\n        \"quote\": \"現在好像又正常了\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"等級很高\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"沒有安全問題啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "observed_at: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-050",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-10"
+        }
+      ],
+      "failed": false,
+      "ms": 20018.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-10\",\n    \"asset_description\": \"RTU-10\",\n    \"symptom_summary\": \"早晚會過冷，中午又降不下來。\",\n    \"observed_at\": \"2026-09-21T17:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-02\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": \"請問這個設備對業務的影響程度如何呢？\",\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 (TY-OFFICE-01)\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-10\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-10\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"就是早晚會過冷，中午又降不下來\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"17:00\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-051",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "溫控器"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 19492.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-01\",\n    \"asset_description\": \"溫控器\",\n    \"symptom_summary\": \"現場體感溫度與系統顯示溫度差異過大（現場感覺很冷，但畫面顯示很熱）。\",\n    \"observed_at\": null,\n    \"observed_at_unknown\": true,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"TC-WH-01 台中倉庫\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-01\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"溫控器\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場差超多\"\n      },\n      {\n        \"quote\": \"就是超冷耶！可是畫面顯示卻說很熱。\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"沒有安全問題啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-052",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "控制箱"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        }
+      ],
+      "failed": false,
+      "ms": 19610.4,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-02\",\n    \"asset_description\": \"控制箱\",\n    \"symptom_summary\": \"聽到異音，但目前已恢復正常。\",\n    \"observed_at\": \"2026-09-21T09:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-04\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-02\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"控制箱\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"剛剛有聽到異音喔\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"九點的時候有怪聲\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"沒事了\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-053",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "桃園辦公室 RTU-03"
+        },
+        {
+          "expected": "2026-09-13T10:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 23498.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-03\",\n    \"asset_description\": \"桃園辦公室 RTU-03\",\n    \"symptom_summary\": \"送風不冷，室內變得很悶\",\n    \"observed_at\": \"2026-09-13T10:00:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-05\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [\n    \"報修人對報修時間與資產位置表示懷疑，但客服仍引用系統原始紀錄。\"\n  ],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"TY-OFFICE-01 桃園辦公室\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"桃園辦公室 RTU-03\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風不冷，室內變得很悶\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"2026 年 9 月 13 號上午 10 點\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"室內變得很悶\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": [
+        "observed_at: 沒有時區"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-056",
+      "errors": [
+        {
+          "expected": "2026-09-21T18:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "medium"
+        }
+      ],
+      "failed": false,
+      "ms": 17464.6,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-06\",\n    \"asset_description\": \"RTU-06\",\n    \"symptom_summary\": \"發出怪聲\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-08\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 (TY-OFFICE-01)\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-06\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"發出怪聲\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響程度為 medium\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "asset_description: 沒有原文依據",
+        "observed_at: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-058",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-08"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "medium"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 23772.4,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-08\",\n    \"asset_description\": \"RTU-08\",\n    \"symptom_summary\": \"早晚會過冷，中午又降不下來\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-02\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠 RTU-08\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"早晚會過冷，中午又降不下來\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"2026-09-21T18:00:00+08:00\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"搞得現場很怪怪的\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"安全應該沒問題啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "observed_at: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-059",
+      "errors": [
+        {
+          "expected": null,
+          "field": "observed_at",
+          "got": "2026-09-21T16:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "medium"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 20333.1,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-09\",\n    \"asset_description\": null,\n    \"symptom_summary\": \"畫面顯示的溫度跟現場感覺差很多\",\n    \"observed_at\": \"2026-09-21T16:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 TY-OFFICE-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-09\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面顯示的溫度跟現場感覺差很多\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"現在是下午四點\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"目前影響程度評估為中等\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"應該不是危險啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-061",
+      "errors": [],
+      "failed": false,
+      "ms": 19268.7,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-PLANT-01\",\n    \"asset_id\": \"RTU-01\",\n    \"asset_description\": \"RTU-01\",\n    \"symptom_summary\": \"送風不冷且室內悶熱\",\n    \"observed_at\": \"2026-09-01T08:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"low\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-05\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園一廠\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-01\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風都不冷\"\n      },\n      {\n        \"quote\": \"室內變得很悶\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛剛八點那個時候\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"現場很熱\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": [
+        "asset_description: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-063",
+      "errors": [],
+      "failed": false,
+      "ms": 18899.4,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-03\",\n    \"asset_description\": \"設備\",\n    \"symptom_summary\": \"設備畫面溫度與現場實況差異過大。\",\n    \"observed_at\": \"2026-09-21T10:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-07\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"TC-WH-01 台中倉庫\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-03\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"畫面溫度跟現場差超多\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"大概 10:00 發現的\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"沒有其他錯碼啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "asset_description: 沒有原文依據",
+        "impact_level: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-065",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "主機"
+        },
+        {
+          "expected": "2026-09-05T12:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T12:00:00+08:00"
+        }
+      ],
+      "failed": false,
+      "ms": 23846.6,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-05\",\n    \"asset_description\": \"主機\",\n    \"symptom_summary\": \"送風有但吹出的風不冷，且冷氣面板似乎沒有亮燈。\",\n    \"observed_at\": \"2026-09-21T12:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-01\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 (TY-OFFICE-01)\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"這台主機\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"送風是有的啦，就是吹出來的風完全不冷\"\n      },\n      {\n        \"quote\": \"冷氣面板好像也沒亮燈\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"大概中午十二點左右發現的\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"整個房間悶到不行\"\n      },\n      {\n        \"quote\": \"大家真的很熱受不了\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-068",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-08"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        }
+      ],
+      "failed": false,
+      "ms": 20942.2,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-08\",\n    \"asset_description\": \"RTU-08\",\n    \"symptom_summary\": \"設備發出異音，目前已恢復正常。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-04\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 TY-OFFICE-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"剛才好像有發出異音喔\"\n      },\n      {\n        \"quote\": \"現在聽起來沒聲音了\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛才\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"異音\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-072",
+      "errors": [
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "unknown"
+        }
+      ],
+      "failed": false,
+      "ms": 17761.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-02\",\n    \"asset_description\": \"RTU-02\",\n    \"symptom_summary\": \"設備發出異音。\",\n    \"observed_at\": \"2026-09-21T18:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"unknown\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-08\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-02\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"發出異音\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"剛剛\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"異音\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": [
+        "asset_description: 沒有原文依據"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-074",
+      "errors": [
+        {
+          "expected": null,
+          "field": "observed_at",
+          "got": "2026-09-21T10:00:00+08:00"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 21258.3,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-04\",\n    \"asset_description\": null,\n    \"symptom_summary\": \"最近早晚都過冷，結果中午又降不下來。\",\n    \"observed_at\": \"2026-09-21T10:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-02\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室 RTU-04 那個冷氣機報修啦\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-04\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"最近早晚都過冷，結果中午又降不下來\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"現在大概十點多吧\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響範圍還算中等啦\"\n      }\n    ],\n    \"safety_concern\": [\n      {\n        \"quote\": \"安全上應該沒問題\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-075",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-05"
+        },
+        {
+          "expected": "2026-09-15T12:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": "medium"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "failed": false,
+      "ms": 23143.4,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-05\",\n    \"asset_description\": \"RTU-05\",\n    \"symptom_summary\": \"螢幕顯示溫度與現場體感差異過大，且現場感覺明顯發燙。\",\n    \"observed_at\": \"2026-09-15T12:00:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-03\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫那個 RTU-05 壞了啦\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-05\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"螢幕上面溫度跟現場感覺差超多\"\n      },\n      {\n        \"quote\": \"現場很燙耶，機器裡面明明沒那麼熱，畫面卻顯示超高\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"2026 年 9 月 15 日中午 12 點左右\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"這影響很大啦\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "validation",
+      "validator_rejections": [
+        "observed_at: 沒有時區"
+      ]
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-078",
+      "errors": [
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": "medium"
+        }
+      ],
+      "failed": false,
+      "ms": 19139.9,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TC-WH-01\",\n    \"asset_id\": \"RTU-08\",\n    \"asset_description\": null,\n    \"symptom_summary\": \"冷氣早晚過冷，中午降不下來\",\n    \"observed_at\": \"2026-09-18T15:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-06\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"台中倉庫 TC-WH-01\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-08\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"這台冷氣早晚都過冷，中午又降不下來\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"2026-9-18 下午 3 點\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"影響很大\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    },
+    {
+      "attempts": 1,
+      "case_id": "M1-080",
+      "errors": [
+        {
+          "expected": null,
+          "field": "asset_description",
+          "got": "RTU-10"
+        },
+        {
+          "expected": "2026-09-21T18:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-20T17:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": "medium"
+        }
+      ],
+      "failed": false,
+      "ms": 21009.2,
+      "raw_output": "{\n  \"fields\": {\n    \"site_code\": \"TY-OFFICE-01\",\n    \"asset_id\": \"RTU-10\",\n    \"asset_description\": \"RTU-10\",\n    \"symptom_summary\": \"剛才有發出異音，現在又正常了\",\n    \"observed_at\": \"2026-09-20T17:00:00+08:00\",\n    \"observed_at_unknown\": false,\n    \"impact_level\": \"medium\",\n    \"safety_concern\": null,\n    \"reporter_id\": \"demo-reporter-08\"\n  },\n  \"missing_fields\": [],\n  \"conflicts\": [],\n  \"next_question\": null,\n  \"field_sources\": {\n    \"site_code\": [\n      {\n        \"quote\": \"桃園辦公室\"\n      }\n    ],\n    \"asset_id\": [\n      {\n        \"quote\": \"RTU-10\"\n      }\n    ],\n    \"asset_description\": [\n      {\n        \"quote\": \"RTU-10\"\n      }\n    ],\n    \"symptom_summary\": [\n      {\n        \"quote\": \"剛才有發出異音，現在又正常了\"\n      }\n    ],\n    \"observed_at\": [\n      {\n        \"quote\": \"2026-09-20T17:00:00+08:00\"\n      }\n    ],\n    \"impact_level\": [\n      {\n        \"quote\": \"medium\"\n      }\n    ]\n  },\n  \"warnings\": []\n}",
+      "schema_problems": [],
+      "split": "development",
+      "validator_rejections": []
+    }
+  ],
+  "reviewed_only": true,
+  "rule_metrics": {
+    "field_f1": {
+      "asset_description": 1.0,
+      "asset_id": 0.9714285714285714,
+      "impact_level": 0.9310344827586207,
+      "observed_at": 0.7346938775510203,
+      "safety_concern": 0.7857142857142858,
+      "site_code": 0.9873417721518987,
+      "symptom_summary": 1.0
+    },
+    "latency_ms": {
+      "p50": 0.0749374994484242,
+      "p95": 0.1112910031224601
+    },
+    "macro_f1": 0.9157447128006282,
+    "unsupported_fill_rate": 0.011494252873563218
+  },
+  "splits": [
+    "development",
+    "validation"
+  ],
+  "versions": {
+    "dataset": "draft-v001",
+    "experiment": "m1-gemma-offline-v1",
+    "git_commit": "d487883",
+    "machine": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "model": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+    "prompt_sha256": "47f00c02b04cf70a8c994c09749b48503e3f3f9b9a855b81f93475182a311e93",
+    "python": "3.13.9",
+    "rule": "rule-v1"
+  }
+}
