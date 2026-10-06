@@ -11,14 +11,18 @@ LINE 上只能做這幾件事（docs/01 第 3 節第 7–8 點、第 5.5 節）�
 不放進回應、畫面或一般日誌；要辨認時用 user_tag（雜湊後的前 8 碼）。
 同一個 LINE 事件（webhookEventId）重送，回傳第一次的結果，不會開出兩個案件。
 回覆有沒有送到另外記（reply_sent／mark_reply_sent）：上次沒送到的事件重送時，回覆要再送一次。
+要求越權或取得內部資料的訊息：不照做（連「查詢」也不回狀態），回一般說明，另外記一筆去識別的安全事件。
 """
 
 import hashlib
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Literal
 
+from app.modules.intake.rules import INJECTION
 from app.modules.intake.store import CaseRecord, store
+from app.modules.intake.textnorm import normalize
 from app.modules.work_order.notifications import REPORTER_PAGE
 from app.modules.work_order.notifications import STATUS_LABELS as M5_STATUS_LABELS
 
@@ -120,18 +124,39 @@ def _decide(item: LineInput) -> tuple[Action, CaseRecord | None]:
     return "help", None
 
 
+def _security_event(item: LineInput) -> dict[str, str] | None:
+    """
+    要求越權或取得內部資料的訊息（跟內部報修頁用同一套 rules.INJECTION 判斷）：記一筆安全事件（docs/01 第 10 節）。
+    去識別：不存原話、不存 LINE 使用者識別值（只存 user_tag），原因只記命中規則的那幾個字。
+    """
+    if item.message_type != "text" or not item.text:
+        return None
+    norm = normalize(item.text)
+    match = INJECTION.search(norm.text)
+    if match is None:
+        return None
+    return {"event_id": item.event_id, "type": "prompt_injection_or_overreach",
+            "reason": f"命中越權規則：{norm.quote_match(match)[:30]}", "user": user_tag(item.line_user_id),
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
 def handle(item: LineInput) -> dict[str, Any]:
     """
     處理一個 LINE 事件，回傳要回覆的內容。同一個事件 ID 重送：回傳第一次的結果，duplicate=true。
     回傳的內容不含 LINE 使用者識別值，也不含任何報修內容。
+    越權請求不照做、回一般說明，另外記成安全事件；重送的事件不會重複記。
     """
     with store.lock:
         previous = store.line_events.get(item.event_id)
         if previous is not None:
             return {**previous, "duplicate": True}
-        action, record = _decide(item)
+        security = _security_event(item)
+        action, record = ("help", None) if security else _decide(item)
         result = {"event_id": item.event_id, "duplicate": False, "action": action,
                   "replies": build_replies(action, record), "user": user_tag(item.line_user_id)}
+        if security:
+            store.line_security_events.append(security)
+            result["security_event"] = {"type": security["type"], "reason": security["reason"]}
         store.line_events[item.event_id] = result
         return result
 
