@@ -85,7 +85,8 @@ def _find(record_type: str, record_id: str) -> dict[str, Any] | None:
     return _as_record(record_type, row) if row else None
 
 
-def _same_case(a: str, b: str) -> bool:
+def same_case(a: str, b: str) -> bool:
+    """兩個案件編號是不是同一個（UUID 大小寫、寫法不同也算同一個）。"""
     return (_uuid(a) or a) == (_uuid(b) or b)
 
 
@@ -98,7 +99,7 @@ def case_of(record_type: str, record_id: str) -> str | None:
 def get(record_type: str, record_id: str, case_id: str) -> dict[str, Any]:
     """讀一筆上游紀錄。找不到、或屬於別的案件，都回 404。"""
     record = _find(record_type, record_id)
-    if record is None or not _same_case(record["case_id"], case_id):
+    if record is None or not same_case(record["case_id"], case_id):
         raise ApiError(404, "RECORD_NOT_FOUND", "找不到這筆上游紀錄", module=MODULE,
                        details={"record_type": record_type})
     return record
@@ -108,7 +109,7 @@ def list_for_case(record_type: str, case_id: str) -> list[dict[str, Any]]:
     """這個案件的某一種上游紀錄（交接時列出 M1 報修、M4 回答）：真的紀錄最新的在前面，再加上登記過的。"""
     with _lock:
         registered = [copy.deepcopy(record) for (kind, _), record in _records.items()
-                      if kind == record_type and _same_case(record["case_id"], case_id)]
+                      if kind == record_type and same_case(record["case_id"], case_id)]
     case_id = _uuid(case_id)
     if record_type not in _TABLES or case_id is None:
         return registered

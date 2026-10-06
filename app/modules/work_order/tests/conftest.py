@@ -9,13 +9,13 @@ M5 測試共用的設定：測試一律不連真的模型（Ollama 有沒有開�
 """
 
 import json
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
 from psycopg.types.json import Jsonb
 
 from app.common import db, llm
-from app.modules.work_order import agent
+from app.modules.work_order import agent, upstream
 
 
 def agree(agent_input):
@@ -53,6 +53,16 @@ class FakeModel:
 def model_unavailable_by_default(monkeypatch):
     """預設模型不能用：測試不會去連真的 Ollama。"""
     monkeypatch.setattr(agent, "ask_model", FakeModel(llm.LLMUnavailable("測試不連真的模型", code="LLM_UNAVAILABLE")))
+
+
+def own_record(case_id):
+    """
+    登記一筆屬於 case_id 的上游紀錄（M3 的故障分析），回傳引用它的 evidence ref。
+    建立草稿、核准時，引用的紀錄要查得到而且屬於這個案件；同一個案件每次拿到同一筆，重送的請求內容才會一樣。
+    """
+    record_id = str(uuid5(NAMESPACE_URL, f"fault_analysis:{case_id}"))
+    upstream.register("fault_analysis", record_id, case_id, {"label": "oa_damper_stuck"}, "rtu-fault-v1.0.0")
+    return {"type": "record", "record_type": "fault_analysis", "id": record_id, "version": "rtu-fault-v1.0.0"}
 
 
 @pytest.fixture
