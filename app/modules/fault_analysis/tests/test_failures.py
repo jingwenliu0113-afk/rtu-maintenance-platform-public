@@ -116,9 +116,12 @@ def test_model_and_rules_both_unavailable_stops_automatic_judgement(client, case
     assert {"baseline_unavailable", "automatic_judgement_stopped"} <= trail(case_id, body)
 
 
+@needs_model
 def test_rules_broken_but_model_ok_still_uses_model(client, case_id, monkeypatch, tmp_path):
+    """規則版壞掉時，AI 模型照常判斷（組長 10/6：要確認真的用了模型，沒有模型檔時不能也通過）。"""
     monkeypatch.setenv("M3_RULES_PATH", str(tmp_path / "missing.json"))
     body = post(client, case_id, make_window())
+    assert body["data"]["method"] == "random_forest"
     assert body["data"]["baseline"] is None
     assert any("規則版無法使用" in w for w in body["warnings"])
 

@@ -14,10 +14,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.modules.fault_analysis import service
+from app.modules.fault_analysis.model import MODEL_PATH
 
 from .conftest import analysis_request, make_window, needs_model, new_case
 
 SAMPLES_PATH = Path(__file__).resolve().parents[1] / "samples" / "demo_windows.json"
+GOLDEN_DIR = Path(__file__).resolve().parents[4] / "fixtures" / "golden_case_001"
 
 
 @pytest.fixture
@@ -41,6 +44,26 @@ def test_static_route_only_serves_listed_files():
     for name in ("../router.py", "router.py", "secret.txt", "bootstrap.min.css"):
         assert client.get(f"/demo/fault-analysis/static/{name}").status_code == 404
     assert client.get("/static/vendor/bootstrap/bootstrap.min.css").status_code == 200, "Bootstrap 用共用的那份"
+
+
+def analyze_fixture(relative: str) -> dict:
+    request = json.loads((GOLDEN_DIR / relative).read_text(encoding="utf-8"))
+    return service.analyze("22222222-2222-4222-8222-222222222222", request["telemetry_dataset_id"],
+                           request["telemetry_window_id"], request["observations"], request["source_evidence_ids"])
+
+
+@pytest.mark.skipif(not MODEL_PATH.exists(), reason="沒有模型檔（*.pkl 不進 Git，先執行 pipeline.train）")
+def test_golden_case_step_4_gives_expected_label():
+    """docs/06 第 9 節 Golden Case 步驟 4：固定感測片段必須輸出 oa_damper_stuck；反例必須回 unknown。"""
+    golden = json.loads((GOLDEN_DIR / "golden_case.json").read_text(encoding="utf-8"))
+    step = next(item for item in golden["steps"] if item["module"] == "M3")
+    record = analyze_fixture(step["input"]["sensor_fragment"])
+    assert record["label"] == step["expected"]["label"] == "oa_damper_stuck"
+    assert record["status"] == "success" and record["confidence"] is not None
+
+    example = next(item for item in golden["counterexamples"] if item["kind"] == "unknown_or_low_confidence")
+    record = analyze_fixture(example["input"]["sensor_fragment"])
+    assert record["label"] == "unknown" and record["low_confidence"] is True
 
 
 # ---------- 要登入、要資料庫 ----------

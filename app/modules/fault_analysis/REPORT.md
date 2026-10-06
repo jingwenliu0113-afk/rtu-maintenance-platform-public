@@ -318,6 +318,16 @@ validation 的 21 個一個都沒有。也就是說，在這個分析條件下�
   - 品質規則容許值改用原本固定的 3°C 時，結果完全相同（估出的 1.5–2.5°C 對品質判斷幾乎沒有影響）
   - 重跑一次，結果逐位元相同
 - 完整數字：[`reports/validation/round3_summary.json`](reports/validation/round3_summary.json)（各組平均、標準差、最小–最大、各 seed、逐折成對差、採用判斷）；每一折：[`reports/validation/round3_folds.jsonl`](reports/validation/round3_folds.jsonl)（含每折使用的檔案、各組常數與來源、校準方法與門檻、混淆矩陣含 unknown 欄、被擋時窗數）。
+- **程式與重現**（組長 10/6 要求放進 repo，讓「等價」「重跑相同」可以驗證）：
+  - 程式：`pipeline/round3_oof.py`（實驗）、`pipeline/round3_summarize.py`（彙整與採用判斷）
+  - 測試：`tests/test_round3_oof.py`
+    - 等價測試有一個用自己造的資料的版本，CI 一定會跑
+    - 其他測試需要 LBNL 原始 case files，本機有資料時才跑
+  - 重跑：依序執行下面三個指令（`OUT_DIR` 建議放在不進 Git 的 `data_factory/work/m3/`）
+    - `python -m app.modules.fault_analysis.pipeline.round3_oof stage1 OUT_DIR`
+    - `python -m app.modules.fault_analysis.pipeline.round3_oof stage2 OUT_DIR`
+    - `python -m app.modules.fault_analysis.pipeline.round3_summarize OUT_DIR`
+  - 驗證：`stage1.jsonl` 接上 `stage2.jsonl`，與 `round3_folds.jsonl` 逐位元組相同（程式搬進 repo 後在本機重跑確認過）
 
 ### 與規則版比較
 
