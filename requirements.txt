@@ -1,13 +1,16 @@
 # 專案套件清單
 # 安裝方式： pip install -r requirements.txt
 # 每個套件的版本寫死在 constraints.txt（下一行會自動套用），大家、GitHub 自動檢查、正式 Mac 才會裝到一樣的版本。
-# 要加新套件或升級版本，先跟組長說：組長裝好、跑完測試後，用 python -m pip freeze > constraints.txt 更新。
+# 要加新套件或升級版本，先跟組長說：組長裝好、跑完測試後，只更新 constraints.txt 裡本次套件與依賴的實際版本。
+# M4 可選模型套件另外管理；不要用整份 pip freeze 把它們混進共用版本清單。
 -c constraints.txt
 
 fastapi[standard]
 itsdangerous        # Demo 登入的 session 用它簽章，防止被竄改
 numpy               # M3 故障分析的數值計算
+opencv-python-headless  # M2 圖片解碼、品質檢查及透視校正；網頁介面不需要 OpenCV 視窗
 pandas              # M3 整理感測資料（離線訓練、評估用）
 psycopg[binary]     # 讓 Python 連上共用的 PostgreSQL 資料庫
+pytesseract         # M2 呼叫本機 Tesseract；系統引擎要另外安裝（見 README）
 pytest
 scikit-learn        # M3 的 Random Forest 模型；模型檔只能在同一版載入，所以版本一定要照 constraints.txt

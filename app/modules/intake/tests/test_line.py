@@ -48,6 +48,12 @@ SIMULATOR = "/api/v1/integrations/line-simulator/events"
 WEBHOOK = "/api/v1/integrations/line/webhook"
 
 
+@pytest.fixture(autouse=True)
+def no_real_line(monkeypatch):
+    """就算這台電腦設了 LINE_CHANNEL_ACCESS_TOKEN，這裡的測試也不會真的把回覆送到 LINE。"""
+    monkeypatch.delenv("LINE_CHANNEL_ACCESS_TOKEN", raising=False)
+
+
 def event(text: str | None = None, user: str = USER_1, event_id: str | None = None, message_type: str = "text",
           event_type: str = "message") -> dict:
     """一個 LINE webhook 事件（LINE Messaging API 的格式）。"""

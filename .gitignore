@@ -258,3 +258,6 @@ __marimo__/
 # 上傳之後就算刪掉，git 歷史裡還是看得到；之後專案公開，別人也看得到
 WORKLOG.md
 _*notes/
+
+# M2 使用者上傳的案件照片只留本機；固定資料集 releases/ 的照片仍須提交。
+/runtime/evidence/

@@ -3,6 +3,8 @@ M5 工單流程 — 展示頁面（docs/05 第 8 節）
 
 - 主管頁 /demo/supervisor/work-orders：左邊依狀態分成佇列（待核准在最上面）；點一張工單看詳細：
   案件摘要、警告、上游證據版本、原始草稿與人工修改的差異、技師的完工回報、可以做的操作、稽核時間線（可篩選）
+  M3 頁面的「前往 M5 主管工單」會帶 ?case_id=…&fault_analysis_id=… 過來：上面多一塊交接區，
+  看得到這筆分析、建立工單還缺哪些上游資料；資料齊了就在交接區產生建議、建立草稿（docs/03 第 7 節、docs/05 第 5.2～5.3 節）
 - 技師頁 /demo/technician/work-orders：只列出指派給登入技師的工單；開始作業、填檢查清單與處理紀錄、送交驗證
 
 寫法（跟 API 用同一套規則，不另外寫一份）：
@@ -19,9 +21,10 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse
 
 from app import web
-from app.common.auth import DEMO_ACCOUNTS
+from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
-from app.modules.work_order import store
+from app.modules.work_order import store, upstream
+from app.modules.work_order.baseline import FAULT_RULES
 from app.modules.work_order.state_machine import RULES
 
 pages = APIRouter(tags=["M5 工單決策（頁面）"])
@@ -114,6 +117,7 @@ templates.env.filters.update(
     record_label=lambda record_type: RECORD_LABELS.get(record_type, record_type or ""),
     origin_label=origin_label,
     confidence_label=confidence_label,
+    fault_name=lambda label: FAULT_RULES.get(label or "", {}).get("name", label or "無法判定（unknown）"),
 )
 templates.env.globals.update(
     priority_labels=PRIORITY_LABELS,
@@ -134,6 +138,28 @@ def allowed_actions(state: str, role: str) -> list[str]:
 def group_queues(work_orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"key": key, "label": label, "orders": [order for order in work_orders if order["case_state"] in states]}
             for key, label, states in QUEUES]
+
+
+def handoff_view(case_id: str, fault_analysis_id: str, actor: Actor) -> dict[str, Any]:
+    """
+    從 M3 頁面一鍵交接過來（?case_id=…&fault_analysis_id=…）。先確認這筆分析屬於這個案件：
+    不是的話跟找不到一樣，不顯示內容、也不透露它在哪個案件（docs/06 第 5.2 節）。
+    再列出建立工單要用的 M1 報修、M4 回答有沒有、這個案件有沒有工單、用這筆分析產生的最新建議。
+    """
+    try:
+        analysis = upstream.get("fault_analysis", fault_analysis_id, case_id)
+    except ApiError:
+        return {"found": False}
+    work_orders = store.list_case_work_orders(analysis["case_id"], actor)
+    return {
+        "found": True,
+        "case_id": analysis["case_id"],
+        "analysis": analysis,
+        "intakes": upstream.list_for_case("intake", analysis["case_id"]),
+        "answers": upstream.list_for_case("knowledge_answer", analysis["case_id"]),
+        "work_order": work_orders[0] if work_orders else None,
+        "suggestion": None if work_orders else store.latest_suggestion(analysis["case_id"], analysis["id"]),
+    }
 
 
 def draft_diff(work_order: dict[str, Any]) -> list[dict[str, Any]]:
@@ -184,18 +210,23 @@ def verification_checklist(work_order: dict[str, Any]) -> list[str]:
 @pages.get("/demo/supervisor/work-orders", response_class=HTMLResponse, include_in_schema=False)
 def supervisor_page(request: Request, work_order_id: str | None = None, confirm: str | None = None,
                     actor_filter: str | None = Query(None, alias="actor"), action: str | None = None,
-                    model: str | None = None) -> HTMLResponse:
+                    model: str | None = None, case_id: str | None = None,
+                    fault_analysis_id: str | None = None) -> HTMLResponse:
     """
     主管頁。?work_order_id= 點開一張工單；?confirm=approve 是核准前的確認畫面；
-    ?actor=、?action=、?model= 篩選稽核時間線。
+    ?actor=、?action=、?model= 篩選稽核時間線；?case_id=&fault_analysis_id= 是從 M3 頁面交接過來（handoff_view）。
     """
     actor = web.page_actor(request)
     if actor is None or actor.role != "supervisor":
         return web.role_required(request, actor, "主管")
 
     context: dict[str, Any] = {"queues": group_queues(store.list_work_orders(actor)), "selected": None,
-                               "not_found": False}
+                               "not_found": False, "handoff": None}
     status_code = 200
+    if case_id and fault_analysis_id:
+        context["handoff"] = handoff_view(case_id, fault_analysis_id, actor)
+        if not context["handoff"]["found"]:
+            status_code = 404
     if work_order_id:
         try:
             selected = store.get_work_order(work_order_id, actor)

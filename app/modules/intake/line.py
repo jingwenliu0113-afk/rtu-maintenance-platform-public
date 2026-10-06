@@ -10,6 +10,7 @@ LINE 上只能做這幾件事（docs/01 第 3 節第 7–8 點、第 5.5 節）�
 不會出現設備、地點、故障描述或任何報修內容。LINE 使用者識別值只存在案件紀錄裡（之後送通知要用），
 不放進回應、畫面或一般日誌；要辨認時用 user_tag（雜湊後的前 8 碼）。
 同一個 LINE 事件（webhookEventId）重送，回傳第一次的結果，不會開出兩個案件。
+回覆有沒有送到另外記（reply_sent／mark_reply_sent）：上次沒送到的事件重送時，回覆要再送一次。
 要求越權或取得內部資料的訊息：不照做（連「查詢」也不回狀態），回一般說明，另外記一筆去識別的安全事件。
 """
 
@@ -91,7 +92,8 @@ def status_label(case_state: str) -> str:
     return STATUS_LABELS.get(case_state, "處理中")
 
 
-def _reply(action: Action, record: CaseRecord | None = None) -> list[dict[str, str]]:
+def build_replies(action: Action, record: CaseRecord | None = None) -> list[dict[str, str]]:
+    """白名單模板做出來的回覆（webhook 回覆和 line_api.notify_reporter 主動送都用這個）。"""
     if action == "ignored":
         return []
     values = {}
@@ -150,10 +152,21 @@ def handle(item: LineInput) -> dict[str, Any]:
             return {**previous, "duplicate": True}
         security = _security_event(item)
         action, record = ("help", None) if security else _decide(item)
-        result = {"event_id": item.event_id, "duplicate": False, "action": action, "replies": _reply(action, record),
-                  "user": user_tag(item.line_user_id)}
+        result = {"event_id": item.event_id, "duplicate": False, "action": action,
+                  "replies": build_replies(action, record), "user": user_tag(item.line_user_id)}
         if security:
             store.line_security_events.append(security)
             result["security_event"] = {"type": security["type"], "reason": security["reason"]}
         store.line_events[item.event_id] = result
         return result
+
+
+def reply_sent(event_id: str) -> bool:
+    """這個事件的回覆是不是已經送到 LINE。"""
+    with store.lock:
+        return event_id in store.line_replies_sent
+
+
+def mark_reply_sent(event_id: str) -> None:
+    with store.lock:
+        store.line_replies_sent.add(event_id)

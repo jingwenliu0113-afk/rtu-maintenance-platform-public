@@ -30,6 +30,72 @@
 
   {# ---------- 右邊：點開的那一張工單 ---------- #}
   <div class="col-lg-8 col-xl-9">
+    {# ---------- M3 頁面「前往 M5 主管工單」帶著案件和故障分析過來（docs/03 第 7 節） ---------- #}
+    {% if handoff %}
+    <section id="m3-handoff" class="card border-primary mb-4">
+      <div class="card-body">
+        <h2 class="h5 card-title">從 M3 故障分析交接過來</h2>
+        {% if not handoff.found %}
+        <p class="mb-0">找不到這筆故障分析（或它不屬於這個案件）。請回 M3 頁面，從那筆分析再按一次「前往 M5 主管工單」。</p>
+        {% else %}
+        {% set fa = handoff.analysis %}
+        <dl class="row small mb-2">
+          <dt class="col-sm-3">案件編號</dt><dd class="col-sm-9"><code>{{ handoff.case_id }}</code></dd>
+          <dt class="col-sm-3">故障分析</dt><dd class="col-sm-9"><code>{{ fa.id }}</code>（{{ fa.version }}）</dd>
+          <dt class="col-sm-3">判斷結果</dt>
+          <dd class="col-sm-9">{{ fa.data.label|fault_name }}{% if fa.data.confidence is not none %}，信心 {{ "%.2f"|format(fa.data.confidence) }}{% endif %}</dd>
+        </dl>
+        {% if fa.data.low_confidence or not fa.data.label %}
+        <div class="alert alert-warning py-2 small" role="alert">M3 信心不足或無法判定：建出來的草稿會帶警告，不能當成已確認的故障。</div>
+        {% endif %}
+
+        <h3 class="h6">建立工單要用的上游資料</h3>
+        <ul class="small">
+          <li>M1 報修：{% if handoff.intakes %}有（{{ handoff.intakes[0].version }}）{% else %}<span class="text-danger fw-semibold">還沒有 M1 報修紀錄</span>，要等 M1 把這個案件的報修存進來（<a href="/demo/intake">M1 報修頁</a>）{% endif %}</li>
+          <li>M3 故障分析：有（就是上面這一筆）</li>
+          <li>M4 查手冊：{% if handoff.answers %}有 {{ handoff.answers|length }} 筆{% else %}<span class="text-danger fw-semibold">還沒有 M4 查手冊的回答</span>，請到 <a href="/demo/knowledge?case_id={{ handoff.case_id }}">M4 查證頁</a>用這個案件查一次{% endif %}</li>
+          <li>M2 照片：可以不附（M2 還沒接上共用資料庫）</li>
+        </ul>
+
+        {% if handoff.work_order %}
+        <p class="mb-0">這個案件已經有工單（一個案件只有一張）：<a href="?work_order_id={{ handoff.work_order.work_order_id }}">{{ handoff.work_order.title }}</a>（{{ handoff.work_order.case_state|state_label }}）</p>
+        {% elif handoff.intakes and handoff.answers %}
+        {% set s = handoff.suggestion %}
+        {% if not s %}
+        {% call parts.api_form("/api/v1/cases/" ~ handoff.case_id ~ "/decision-suggestions", "產生工單建議") %}
+          <input type="hidden" name="intake_id" value="{{ handoff.intakes[0].id }}">
+          <input type="hidden" name="fault_analysis_id" value="{{ fa.id }}">
+          <label class="form-label small" for="handoff-answer">用哪一筆 M4 回答</label>
+          <select class="form-select form-select-sm mb-2" id="handoff-answer" name="knowledge_answer_id">
+            {% for answer in handoff.answers %}<option value="{{ answer.id }}">{{ answer.data.query }}（{{ answer.data.answer_status }}）</option>{% endfor %}
+          </select>
+        {% endcall %}
+        {% else %}
+        <h3 class="h6">工單建議（{{ {"method": s.method, "model_version": s.model_version, "fallback_used": s.get("fallback_used")}|origin_label }}）</h3>
+        {{ parts.warning_box(s.warnings) }}
+        <p class="small text-body-secondary">確認或修改後建立草稿；建立草稿不是核准，之後一樣要在左邊「待核准」核准。</p>
+        {% call parts.api_form("/api/v1/cases/" ~ handoff.case_id ~ "/work-order-drafts", "建立待核准草稿") %}
+          <input type="hidden" name="decision_suggestion_id" value="{{ s.decision_suggestion_id }}">
+          <label class="form-label" for="handoff-title">標題</label>
+          <input class="form-control mb-2" id="handoff-title" name="title" value="{{ s.suggested_title }}" required>
+          <label class="form-label" for="handoff-priority">優先級</label>
+          <select class="form-select mb-2" id="handoff-priority" name="priority">
+            {% for value, label in priority_labels.items() %}<option value="{{ value }}"{% if value == s.suggested_priority %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <label class="form-label" for="handoff-description">說明</label>
+          <textarea class="form-control mb-2" id="handoff-description" name="description" rows="4">{{ s.description }}</textarea>
+          <label class="form-label" for="handoff-actions">建議處置（一行一項）</label>
+          <textarea class="form-control mb-2" id="handoff-actions" name="recommended_actions" rows="3" data-type="lines">{{ s.suggested_actions|join("\n") }}</textarea>
+          <label class="form-label" for="handoff-safety">安全注意事項（一行一項）</label>
+          <textarea class="form-control mb-2" id="handoff-safety" name="safety_notes" rows="2" data-type="lines">{{ s.safety_notes|join("\n") }}</textarea>
+        {% endcall %}
+        {% endif %}
+        {% endif %}
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
+
     {% if not_found %}
     <div class="alert alert-secondary" role="alert">找不到這張工單（可能網址打錯了）。請從左邊重新選一張。</div>
     {% elif selected %}
@@ -325,7 +391,7 @@
     </section>
     {% endif %}
 
-    {% else %}
+    {% elif not handoff %}
     <p class="text-body-secondary">從左邊選一張工單。待核准的工單在最上面。</p>
     {% endif %}
   </div>
