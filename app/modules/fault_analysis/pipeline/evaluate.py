@@ -174,7 +174,8 @@ def failure_cases(table, proba: np.ndarray, pred: np.ndarray, kept: np.ndarray, 
 # ---------------------------------------------------------------------------
 
 REFERENCE_NOTE = ("參考指標（2026-10-07 跑 test 之前登記）：只供簡報說明，不用來選正式方法、不和契約門檻比、不調整任何東西；"
-                  "正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。")
+                  "正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。"
+                  "排除類與不算錯類的指標，AI 用的是校準後、不拒答的輸出（跟正式 macro-F1 一樣）。")
 
 
 def macro_f1_present(y_true: np.ndarray, y_pred: np.ndarray) -> float | None:
@@ -213,6 +214,18 @@ def top2_hits(proba: np.ndarray, y_true: np.ndarray, classes: list[str]) -> dict
             "windows_affected_by_ties": int((conservative != optimistic).sum())}
 
 
+NORMAL_ECON = {("normal", "incorrect_economizer_setpoint"), ("incorrect_economizer_setpoint", "normal")}
+
+
+def forgive_normal_econ(y_true: np.ndarray, y_pred: np.ndarray, warm_idle: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """時窗全部保留；只在暖天時窗（看不出來就不判斷的條件）裡，「正常」與「Economizer 設定異常」互相判錯不算錯
+    （把這種預測改成真實類別再計分），其他照算。"""
+    forgiven = np.array([warm and (t, p) in NORMAL_ECON for t, p, warm in zip(y_true, y_pred, warm_idle)], dtype=bool)
+    adjusted = np.array(y_pred, dtype=object).copy()
+    adjusted[forgiven] = np.asarray(y_true, dtype=object)[forgiven]
+    return adjusted.astype(str), forgiven
+
+
 def econ_observable_mask(table, split: str) -> tuple[np.ndarray, np.ndarray]:
     """REPORT 第 2 節「Economizer 可觀測時窗」的定義套到評估時窗：回傳 (保留與否, 符合條件的分鐘數)。
     非 Economizer 的時窗一律保留（分鐘數 -1）。注意：要知道真實類別與故障設定值才算得出來，只能當參考。"""
@@ -231,6 +244,19 @@ def econ_observable_mask(table, split: str) -> tuple[np.ndarray, np.ndarray]:
             minutes[position] = m
             keep[position] = m >= econ_observability.MIN_MINUTES
     return keep, minutes
+
+
+def forgiven_block(y_true, pred, baseline_pred, warm_idle) -> dict[str, Any]:
+    ai_adjusted, ai_forgiven = forgive_normal_econ(y_true, pred, warm_idle)
+    rule_adjusted, rule_forgiven = forgive_normal_econ(y_true, baseline_pred, warm_idle)
+    return {
+        "definition": "（組長 10/7 提議）時窗全部保留；只在暖天時窗（整段外氣都高於切換點＋1.5°C、風門也沒有異常打開，"
+                      "和不看真實類別的排除用同一個條件）裡，「正常」與「Economizer 設定異常」互相判錯不算錯，其他照算。"
+                      "暖天時窗的風門卡住、感測偏移照常計分（它們在暖天還看得出一部分）",
+        "warm_windows": int(warm_idle.sum()),
+        "ai": subset_scores(y_true, ai_adjusted) | {"forgiven_windows": int(ai_forgiven.sum())},
+        "baseline": subset_scores(y_true, rule_adjusted) | {"forgiven_windows": int(rule_forgiven.sum())},
+    }
 
 
 def reference_metrics(table, split: str, y_true, pred, proba, kept, baseline_pred, x, bundle) -> dict[str, Any]:
@@ -264,6 +290,7 @@ def reference_metrics(table, split: str, y_true, pred, proba, kept, baseline_pre
             "ai": subset_scores(y_true[observable], pred[observable]),
             "baseline": subset_scores(y_true[observable], baseline_pred[observable]),
         },
+        "warm_normal_econ_forgiven": forgiven_block(y_true, pred, baseline_pred, warm_idle),
         "excluding_unobservable_label_free": {
             "definition": "（M3 提議的對照版本）不看真實類別：排除「整段外氣都高於切換點＋1.5°C、風門也沒有異常打開」的時窗，"
                           "也就是系統「看不出來就不判斷」規則的條件；不論真實類別都排除（正常與 Economizer 設定異常在這種時窗資料上相同）。"
@@ -384,6 +411,8 @@ def main() -> None:
         "top2_conservative_optimistic": [r4(ref["top2"]["hit_rate_conservative"]), r4(ref["top2"]["hit_rate_optimistic"])],
         "excluding_unobservable_macro_f1_ai_baseline": [r4(ref["excluding_unobservable"]["ai"]["macro_f1"]),
                                                         r4(ref["excluding_unobservable"]["baseline"]["macro_f1"])],
+        "warm_normal_econ_forgiven_macro_f1_ai_baseline": [r4(ref["warm_normal_econ_forgiven"]["ai"]["macro_f1"]),
+                                                           r4(ref["warm_normal_econ_forgiven"]["baseline"]["macro_f1"])],
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"完整結果：{REPORT_DIR / args.split}")
