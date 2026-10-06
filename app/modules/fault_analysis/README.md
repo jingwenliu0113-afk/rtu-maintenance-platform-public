@@ -129,16 +129,19 @@ python -m app.common.db seed
    不加進根目錄 `requirements.txt`／`constraints.txt`（組長 2026-09-30 回覆：展示用不到，不加進共用清單）。
    沒有這些套件時，`compare_models` 這支程式仍然「import 得進來」，只有真的執行比較才會噴錯；對應的測試也會自動跳過。
 
-4. 產生資料品質案例、展示範例與 Golden Case 素材，並跑 validation 評估：
+4. 產生展示範例與 Golden Case 素材，並跑 validation 評估：
 
    ```
-   python -m app.modules.fault_analysis.pipeline.quality_cases
    python -m app.modules.fault_analysis.pipeline.build_samples
    python -m app.modules.fault_analysis.pipeline.evaluate --split validation
    ```
 
+   **14 個資料品質反例從 9/28 產生後就固定**，已經在 repo 的 `data_factory/releases/draft-v001/m3/quality_cases.jsonl`，
+   **不用重跑** `pipeline.quality_cases`（它是從 test 時窗的複本加工的；案例固定後不再修改，也不再依它們調整品質規則，見 REPORT 第 4 節）。
+
    `build_samples` 會寫 `fixtures/golden_case_001/inputs/m3_sensor_fragment_*.json`，並在 `golden_case.json` 填上來源與 SHA-256。
-   **Golden Case 定稿（status=final）後不可以再重跑它**；要換片段須另開 `golden_case_002`（docs/06 第 9 節）。
+   **Golden Case 定稿（`golden_case.json` 的 status=final）後，`build_samples` 會直接擋下、不寫任何檔案**；
+   要換片段須另開 `golden_case_002`（docs/06 第 9 節）。
 
 5. **正式分數（只有組長跑）**：
 

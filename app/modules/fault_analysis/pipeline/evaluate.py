@@ -7,6 +7,7 @@ M3 評估程式（docs/03 第 8 節）。
 ⚠️ owner 開發時不要跑 test。看過 test 結果就不能再回頭調整模型、特徵、門檻或品質規則。
 
 輸出到 app/modules/fault_analysis/reports/<split>/：metrics.json、pr_curves.svg、calibration.svg。
+metrics.json 的 reference_metrics 是 10/7 跑 test 之前登記的參考指標（REPORT 6.1）：只供簡報說明，不用來選正式方法、不跟門檻比。
 評估時窗一律不重疊（stride 120 分鐘），只含風機運轉中的時窗。
 """
 
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -31,7 +33,7 @@ from app.modules.fault_analysis.service import unobservable_reason
 from app.modules.fault_analysis.domain import KNOWN_LABELS, UNKNOWN
 from app.modules.fault_analysis.features import FEATURE_NAMES, FEATURE_NAMES_ZH, NotEnoughOperation, compute_features
 from app.modules.fault_analysis.model import MODEL_PATH, forest_contributions, load_model
-from app.modules.fault_analysis.pipeline import svg
+from app.modules.fault_analysis.pipeline import econ_observability, svg
 from app.modules.fault_analysis.pipeline.adapter import (
     EVAL_STRIDE_MINUTES,
     RELEASE_DIR,
@@ -166,6 +168,114 @@ def failure_cases(table, proba: np.ndarray, pred: np.ndarray, kept: np.ndarray, 
     return picked
 
 
+# ---------------------------------------------------------------------------
+# 參考指標（組長 10/7 要求，跑 test 之前登記）：簡報說明 AI 的價值用。
+# 不用來選正式方法（正式比較照 REPORT 6.1）、不跟契約門檻比，也不調整任何東西。
+# ---------------------------------------------------------------------------
+
+REFERENCE_NOTE = ("參考指標（2026-10-07 跑 test 之前登記）：只供簡報說明，不用來選正式方法、不和契約門檻比、不調整任何東西；"
+                  "正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。")
+
+
+def macro_f1_present(y_true: np.ndarray, y_pred: np.ndarray) -> float | None:
+    """只對「這批時窗裡真的有出現」的類別取平均（某類被排除或沒出現時，不讓它的 0 分拉低平均）。"""
+    present = [label for label in LABELS if (y_true == label).any()]
+    if not present:
+        return None
+    return float(f1_score(y_true, y_pred, labels=present, average="macro", zero_division=0))
+
+
+def subset_scores(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, Any]:
+    if len(y_true) == 0:
+        return {"windows": 0, "accuracy": None, "macro_f1": None, "recall": {}}
+    return {
+        "windows": int(len(y_true)),
+        "windows_by_label": {label: int((y_true == label).sum()) for label in LABELS if (y_true == label).any()},
+        "accuracy": float((y_true == y_pred).mean()),
+        "macro_f1": macro_f1_present(y_true, y_pred),
+        "recall": {label: float((y_pred[y_true == label] == label).mean()) for label in LABELS if (y_true == label).any()},
+    }
+
+
+def top2_hits(proba: np.ndarray, y_true: np.ndarray, classes: list[str]) -> dict[str, Any]:
+    """真實類別是否在機率最高的兩類之內（不管有沒有拒答）。
+    校準後的機率可能同分（isotonic 是階梯函數），所以分兩種算法並列：
+      保守：同分不論怎麼排，真實類別都在前兩名才算命中
+      寬鬆：同分時只要有可能排進前兩名就算命中"""
+    index = np.array([classes.index(label) for label in y_true])
+    p_true = proba[np.arange(len(y_true)), index]
+    higher = (proba > p_true[:, None]).sum(axis=1)
+    ties = (proba == p_true[:, None]).sum(axis=1) - 1
+    conservative, optimistic = (higher + ties) < 2, higher < 2
+    return {"windows": int(len(y_true)),
+            "hit_rate_conservative": float(conservative.mean()) if len(y_true) else None,
+            "hit_rate_optimistic": float(optimistic.mean()) if len(y_true) else None,
+            "windows_affected_by_ties": int((conservative != optimistic).sum())}
+
+
+def econ_observable_mask(table, split: str) -> tuple[np.ndarray, np.ndarray]:
+    """REPORT 第 2 節「Economizer 可觀測時窗」的定義套到評估時窗：回傳 (保留與否, 符合條件的分鐘數)。
+    非 Economizer 的時窗一律保留（分鐘數 -1）。注意：要知道真實類別與故障設定值才算得出來，只能當參考。"""
+    keep = np.ones(len(table), dtype=bool)
+    minutes = np.full(len(table), -1)
+    rows = {row["archive_member"]: row for row in manifest_rows({split})}
+    econ = table.index[table["label"].to_numpy() == "incorrect_economizer_setpoint"]
+    for member, positions in table.loc[econ].groupby("archive_member").groups.items():
+        frame = econ_observability.load_with_occupancy(RELEASE_DIR / rows[member]["local_path"])
+        number = econ_observability.file_number(Path(member).stem)
+        for position in positions:
+            start = pd.Timestamp(table.at[position, "window_id"].rsplit("_", 1)[1]).tz_localize(
+                frame["timestamp"].dt.tz, ambiguous="NaT", nonexistent="NaT")
+            piece = frame[(frame["timestamp"] >= start) & (frame["timestamp"] < start + pd.Timedelta(minutes=120))]
+            m = econ_observability.minutes_in_band(piece, number)
+            minutes[position] = m
+            keep[position] = m >= econ_observability.MIN_MINUTES
+    return keep, minutes
+
+
+def reference_metrics(table, split: str, y_true, pred, proba, kept, baseline_pred, x, bundle) -> dict[str, Any]:
+    classes = list(bundle.classes)
+    uncalibrated = np.array([str(c) for c in bundle.forest.classes_])[bundle.forest.predict_proba(x).argmax(axis=1)]
+    observable, minutes = econ_observable_mask(table.reset_index(drop=True), split)
+    warm_idle = ((table["econ_should_open_ratio"].to_numpy() == 0)
+                 & (table["damper_open_when_should_close"].to_numpy() == 0))
+    return {
+        "note": REFERENCE_NOTE,
+        "answered_only": {
+            "definition": "只看 AI 有回答（沒被信心門檻或「看不出來」規則拒答）的時窗；規則版在同一批時窗上比。"
+                          "這批時窗是 AI 自己挑的（有把握的才回答），對規則版不是公平比較",
+            "ai": subset_scores(y_true[kept], pred[kept]),
+            "baseline": subset_scores(y_true[kept], baseline_pred[kept]),
+        },
+        "uncalibrated_random_forest": {
+            "definition": "校準前 Random Forest 機率最高的類別（系統輸出仍用校準後的；這個只當參考）",
+            **classification_metrics(y_true, uncalibrated),
+        },
+        "top2": {
+            "definition": "AI 校準後機率最高的兩類裡有沒有正確答案（不管有沒有拒答）；規則版沒有機率，不列",
+            **top2_hits(proba, y_true, classes),
+        },
+        "excluding_unobservable": {
+            "definition": "排除 REPORT 第 2 節定義下「看不出來」的 Economizer 時窗（啟用條件成立且外氣落在正確與故障設定值之間"
+                          "的分鐘少於 15 分鐘）；其他類別的時窗都保留。這個定義要用到真實類別與故障設定值，系統執行時做不到，只能當參考；"
+                          "macro-F1 只對留下來的時窗裡有出現的類別取平均",
+            "excluded_windows": int((~observable).sum()),
+            "economizer_windows_kept": int((observable & (y_true == "incorrect_economizer_setpoint")).sum()),
+            "ai": subset_scores(y_true[observable], pred[observable]),
+            "baseline": subset_scores(y_true[observable], baseline_pred[observable]),
+        },
+        "excluding_unobservable_label_free": {
+            "definition": "（M3 提議的對照版本）不看真實類別：排除「整段外氣都高於切換點＋1.5°C、風門也沒有異常打開」的時窗，"
+                          "也就是系統「看不出來就不判斷」規則的條件；不論真實類別都排除（正常與 Economizer 設定異常在這種時窗資料上相同）。"
+                          "macro-F1 只對留下來的時窗裡有出現的類別取平均",
+            "excluded_windows": int(warm_idle.sum()),
+            "excluded_by_label": {label: int((warm_idle & (y_true == label)).sum()) for label in LABELS},
+            "ai": subset_scores(y_true[~warm_idle], pred[~warm_idle]),
+            "baseline": subset_scores(y_true[~warm_idle], baseline_pred[~warm_idle]),
+        },
+    }
+
+
 def evaluate(split: str) -> dict[str, Any]:
     table = build_feature_table(split)
     y_true = table["label"].to_numpy()
@@ -224,6 +334,7 @@ def evaluate(split: str) -> dict[str, Any]:
         "quality_windows": quality_pass_stats(split),
         "quality_cases": quality_case_results(),
         "failure_cases": failure_cases(table, proba, pred, kept, bundle),
+        "reference_metrics": reference_metrics(table, split, y_true, pred, proba, kept, baseline_pred, x, bundle),
     }
 
     out = REPORT_DIR / split
@@ -261,6 +372,18 @@ def main() -> None:
         "baseline_missed_faults": metrics["baseline"]["missed_faults"],
         "coverage": round(metrics["ai_with_abstention"]["coverage"], 4),
         "quality_case_block_rate": metrics["quality_cases"].get("block_rate"),
+    }
+    ref = metrics["reference_metrics"]
+    r4 = lambda v: None if v is None else round(v, 4)  # noqa: E731
+    summary["reference_only（不用來選方法、不跟門檻比）"] = {
+        "answered_only_ai_accuracy_macro_f1": [ref["answered_only"]["ai"]["windows"], r4(ref["answered_only"]["ai"]["accuracy"]),
+                                               r4(ref["answered_only"]["ai"]["macro_f1"])],
+        "answered_only_baseline_accuracy_macro_f1": [r4(ref["answered_only"]["baseline"]["accuracy"]),
+                                                     r4(ref["answered_only"]["baseline"]["macro_f1"])],
+        "uncalibrated_rf_macro_f1": r4(ref["uncalibrated_random_forest"]["macro_f1"]),
+        "top2_conservative_optimistic": [r4(ref["top2"]["hit_rate_conservative"]), r4(ref["top2"]["hit_rate_optimistic"])],
+        "excluding_unobservable_macro_f1_ai_baseline": [r4(ref["excluding_unobservable"]["ai"]["macro_f1"]),
+                                                        r4(ref["excluding_unobservable"]["baseline"]["macro_f1"])],
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"完整結果：{REPORT_DIR / args.split}")

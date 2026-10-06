@@ -79,6 +79,16 @@ def enabled_minutes(piece: pd.DataFrame) -> pd.Series:
     return ((piece["fan_status"] == 1) & (piece["OCCU_MOD"] == 1) & (piece["mixed_air_temp_c"] > MA_ENABLE_C))
 
 
+def minutes_in_band(piece: pd.DataFrame, number: float, require_cooling: bool = False) -> int:
+    """一個時窗裡，啟用條件成立且外氣落在可觀測區間內的分鐘數（REPORT 第 2 節的定義；evaluate 的參考指標也用這個）。"""
+    low, high = observable_band(number)
+    oat = piece["outdoor_air_temp_c"]
+    in_band = enabled_minutes(piece) & (oat > low) & (oat < high)
+    if require_cooling:
+        in_band &= piece["cooling_call"] == 1
+    return int(in_band.sum())
+
+
 def window_rows(row: dict, frame: pd.DataFrame) -> list[dict]:
     name = Path(row["archive_member"]).stem
     number = file_number(name)
@@ -92,15 +102,13 @@ def window_rows(row: dict, frame: pd.DataFrame) -> list[dict]:
             compute_features(report.series)
         except NotEnoughOperation:
             continue
-        oat = piece["outdoor_air_temp_c"]
-        in_band = enabled_minutes(piece) & (oat > low) & (oat < high)
-        with_cooling = in_band & (piece["cooling_call"] == 1)
+        minutes = minutes_in_band(piece, number)
         out.append({
             "window_id": window_id(row["archive_member"], start), "split": row["split"], "file": name,
             "file_number": number, "fault_setpoint_c": fault_setpoint_c(number),
             "band_low_c": round(low, 2), "band_high_c": round(high, 2),
-            "minutes_in_band": int(in_band.sum()), "minutes_in_band_with_cooling": int(with_cooling.sum()),
-            "observable": bool(in_band.sum() >= MIN_MINUTES),
+            "minutes_in_band": minutes, "minutes_in_band_with_cooling": minutes_in_band(piece, number, require_cooling=True),
+            "observable": bool(minutes >= MIN_MINUTES),
         })
     return out
 

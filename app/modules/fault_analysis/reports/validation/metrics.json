@@ -613,5 +613,197 @@
         }
       ]
     }
-  ]
+  ],
+  "reference_metrics": {
+    "note": "參考指標（2026-10-07 跑 test 之前登記）：只供簡報說明，不用來選正式方法、不和契約門檻比、不調整任何東西；正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。",
+    "answered_only": {
+      "definition": "只看 AI 有回答（沒被信心門檻或「看不出來」規則拒答）的時窗；規則版在同一批時窗上比。這批時窗是 AI 自己挑的（有把握的才回答），對規則版不是公平比較",
+      "ai": {
+        "windows": 24,
+        "windows_by_label": {
+          "oa_damper_stuck": 14,
+          "supply_air_temperature_sensor_bias": 10
+        },
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "recall": {
+          "oa_damper_stuck": 1.0,
+          "supply_air_temperature_sensor_bias": 1.0
+        }
+      },
+      "baseline": {
+        "windows": 24,
+        "windows_by_label": {
+          "oa_damper_stuck": 14,
+          "supply_air_temperature_sensor_bias": 10
+        },
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "recall": {
+          "oa_damper_stuck": 1.0,
+          "supply_air_temperature_sensor_bias": 1.0
+        }
+      }
+    },
+    "uncalibrated_random_forest": {
+      "definition": "校準前 Random Forest 機率最高的類別（系統輸出仍用校準後的；這個只當參考）",
+      "accuracy": 0.423728813559322,
+      "macro_f1": 0.472982150699542,
+      "per_class": {
+        "normal": {
+          "precision": 1.0,
+          "recall": 0.01818181818181818,
+          "f1": 0.03571428571428571,
+          "support": 55
+        },
+        "oa_damper_stuck": {
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "f1": 0.8,
+          "support": 21
+        },
+        "incorrect_economizer_setpoint": {
+          "precision": 0.2564102564102564,
+          "recall": 0.9523809523809523,
+          "f1": 0.40404040404040403,
+          "support": 21
+        },
+        "supply_air_temperature_sensor_bias": {
+          "precision": 0.6,
+          "recall": 0.7142857142857143,
+          "f1": 0.6521739130434783,
+          "support": 21
+        }
+      },
+      "fault_recall": {
+        "oa_damper_stuck": 0.6666666666666666,
+        "incorrect_economizer_setpoint": 0.9523809523809523,
+        "supply_air_temperature_sensor_bias": 0.7142857142857143
+      },
+      "false_alarms": {
+        "normal_windows": 55,
+        "called_fault": 54
+      },
+      "missed_faults": {
+        "fault_windows": 63,
+        "called_normal": 0
+      },
+      "confusion_matrix": {
+        "labels": [
+          "normal",
+          "oa_damper_stuck",
+          "incorrect_economizer_setpoint",
+          "supply_air_temperature_sensor_bias"
+        ],
+        "matrix": [
+          [
+            1,
+            0,
+            47,
+            7
+          ],
+          [
+            0,
+            14,
+            5,
+            2
+          ],
+          [
+            0,
+            0,
+            20,
+            1
+          ],
+          [
+            0,
+            0,
+            6,
+            15
+          ]
+        ]
+      }
+    },
+    "top2": {
+      "definition": "AI 校準後機率最高的兩類裡有沒有正確答案（不管有沒有拒答）；規則版沒有機率，不列",
+      "windows": 118,
+      "hit_rate_conservative": 0.8898305084745762,
+      "hit_rate_optimistic": 0.8898305084745762,
+      "windows_affected_by_ties": 0
+    },
+    "excluding_unobservable": {
+      "definition": "排除 REPORT 第 2 節定義下「看不出來」的 Economizer 時窗（啟用條件成立且外氣落在正確與故障設定值之間的分鐘少於 15 分鐘）；其他類別的時窗都保留。這個定義要用到真實類別與故障設定值，系統執行時做不到，只能當參考；macro-F1 只對留下來的時窗裡有出現的類別取平均",
+      "excluded_windows": 21,
+      "economizer_windows_kept": 0,
+      "ai": {
+        "windows": 97,
+        "windows_by_label": {
+          "normal": 55,
+          "oa_damper_stuck": 21,
+          "supply_air_temperature_sensor_bias": 21
+        },
+        "accuracy": 0.8041237113402062,
+        "macro_f1": 0.7651849970366608,
+        "recall": {
+          "normal": 0.9818181818181818,
+          "oa_damper_stuck": 0.6666666666666666,
+          "supply_air_temperature_sensor_bias": 0.47619047619047616
+        }
+      },
+      "baseline": {
+        "windows": 97,
+        "windows_by_label": {
+          "normal": 55,
+          "oa_damper_stuck": 21,
+          "supply_air_temperature_sensor_bias": 21
+        },
+        "accuracy": 0.4020618556701031,
+        "macro_f1": 0.5030351866774107,
+        "recall": {
+          "normal": 0.23636363636363636,
+          "oa_damper_stuck": 0.6666666666666666,
+          "supply_air_temperature_sensor_bias": 0.5714285714285714
+        }
+      }
+    },
+    "excluding_unobservable_label_free": {
+      "definition": "（M3 提議的對照版本）不看真實類別：排除「整段外氣都高於切換點＋1.5°C、風門也沒有異常打開」的時窗，也就是系統「看不出來就不判斷」規則的條件；不論真實類別都排除（正常與 Economizer 設定異常在這種時窗資料上相同）。macro-F1 只對留下來的時窗裡有出現的類別取平均",
+      "excluded_windows": 106,
+      "excluded_by_label": {
+        "normal": 55,
+        "oa_damper_stuck": 11,
+        "incorrect_economizer_setpoint": 20,
+        "supply_air_temperature_sensor_bias": 20
+      },
+      "ai": {
+        "windows": 12,
+        "windows_by_label": {
+          "oa_damper_stuck": 10,
+          "incorrect_economizer_setpoint": 1,
+          "supply_air_temperature_sensor_bias": 1
+        },
+        "accuracy": 0.8333333333333334,
+        "macro_f1": 0.3333333333333333,
+        "recall": {
+          "oa_damper_stuck": 1.0,
+          "incorrect_economizer_setpoint": 0.0,
+          "supply_air_temperature_sensor_bias": 0.0
+        }
+      },
+      "baseline": {
+        "windows": 12,
+        "windows_by_label": {
+          "oa_damper_stuck": 10,
+          "incorrect_economizer_setpoint": 1,
+          "supply_air_temperature_sensor_bias": 1
+        },
+        "accuracy": 0.8333333333333334,
+        "macro_f1": 0.3333333333333333,
+        "recall": {
+          "oa_damper_stuck": 1.0,
+          "incorrect_economizer_setpoint": 0.0,
+          "supply_air_temperature_sensor_bias": 0.0
+        }
+      }
+    }
+  }
 }
