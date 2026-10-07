@@ -1,1 +1,186 @@
 # M3 RTU 故障分析
+
+從 RTU 感測時序判斷四種狀態（正常、外氣風門卡住、Economizer 設定異常、送風溫度感測器偏移），
+證據不足時回 `unknown`，並附信心、資料品質與模型判斷依據，讓主管複核。契約：`docs/03_RTU故障分析.md`。
+
+> **PoC 聲明**：資料來自美國勞倫斯柏克萊國家實驗室（LBNL）公開、在 ORNL 實驗設施量測的 RTU 資料集。
+> 準確率只代表這份測試資料的結果，**未經真實現場驗證**，不代表任何品牌設備或實際場域的表現。
+> 模型輸出的依據只是「模型判斷依據」，不是故障的因果證明。
+> 資料授權：官方資料頁與 DataCite 都沒有列出授權條款；owner 已去信向 LBNL 官方詢問，回覆前
+> `data_manifest.csv` 的 `license` 欄照實寫「未標示」並附 DOI 引用（組長 2026-09-30 回覆第 13 點）。
+
+## 檔案
+
+| 檔案 | 內容 |
+|---|---|
+| `router.py` | 4 支 API（`/api/v1`，一律回 SuccessEnvelope／ErrorEnvelope；要登入） |
+| `pages.py`、`templates/fault_analysis/` | 展示頁 `/demo/fault-analysis`（套共用版型；Jinja2＋Bootstrap＋Chart.js） |
+| `service.py` | 分析流程（只做計算）：品質檢查 → AI 模型 → 模型不可用退回規則版 → 低信心拒答 |
+| `store.py` | 共用 PostgreSQL：`fault_analyses`、`audit_logs`、`idempotency_keys`（寫法照 M5） |
+| `quality.py` | 資料品質檢查（缺欄、單位、時間順序、離群、過短、常數、取樣間隔…） |
+| `features.py` | 時窗特徵（API 與訓練共用） |
+| `baseline.py` | 非 AI 規則版（也是 fallback） |
+| `model.py` | 模型載入與判斷依據（逐節點貢獻） |
+| `pipeline/` | 資料轉換、清冊、訓練、評估、範例與 Golden Case 素材、Mac 驗收（離線用） |
+| `artifacts/` | 規則門檻、模型清單、凍結的模型檔 `rf_model.pkl`（組長 10/2 要求放進 repo，用 `git add -f` 加入） |
+| `samples/` | 展示頁的範例時窗（只用 validation） |
+| `static/` | Chart.js 4.4.4（MIT，斷網展示用；Bootstrap 用共用的 `/static/vendor/bootstrap/`） |
+| `REPORT.md`、`MODEL_CARD.md` | 評估報告、模型說明 |
+| `requirements-compare.txt` | 只有重跑「三種模型比較」（`pipeline/compare_models.py`）才需要的套件；API／展示不需要 |
+
+## API
+
+| 方法與路徑 | 成功 | 誰可以用 | 說明 |
+|---|---|---|---|
+| `POST /api/v1/cases/{case_id}/fault-analyses` | 201 | 主管 | 分析一段時窗；案件要存在；拒答時 `status=needs_review`、`label=unknown` |
+| `GET /api/v1/cases/{case_id}/fault-analyses/latest` | 200 | 主管、稽核 | 該案件最新一筆（含覆核紀錄與稽核時間軸） |
+| `GET /api/v1/fault-analyses/{fault_analysis_id}` | 200 | 主管、稽核 | 單筆；**M4、M5 用這支引用 M3 結果** |
+| `POST /api/v1/fault-analyses/{fault_analysis_id}/reviews` | 200 | 只有主管 | 保留 `model_label` 與 `review_label`；`actor_id` 必須是登入的人；可帶 `based_on_review_id` 防止互相覆蓋 |
+
+- 「誰在操作」一律取自登入 session（docs/06 第 3 節）；沒登入 401，角色不對 403，**被擋下的會在共用稽核紀錄留下 `security_rejection`**。
+- `data` 主要欄位：`fault_analysis_id`、`label`、`model_label`、`low_confidence`、`abstention_reason`、
+  `method`（`random_forest`／`fallback_rule_based`／`none`）、`data_quality`、`class_probabilities`、`baseline`、
+  `decision_trail`（拒答、fallback 的判斷過程）、`reviews`、`audit_events`（這筆分析的稽核時間軸）。
+- 兩支 POST 都接受 `Idempotency-Key` 標頭（共用的 `idempotency_keys` 表）：同一個人用同一個 key 重送，回傳第一次的結果。
+- 錯誤碼：`CASE_NOT_FOUND`、`FAULT_ANALYSIS_NOT_FOUND`（404）、`FORBIDDEN`（403）、`REVIEW_CONFLICT`、
+  `IDEMPOTENCY_KEY_REUSED`（409）、缺欄位 `INVALID_REQUEST`（400）。
+
+### 資料存在哪
+
+| 資料 | 位置 | 說明 |
+|---|---|---|
+| 分析結果 | `fault_analyses` | 一次一列、只新增不修改（模型原判一定保留）；原始 observations 放在 `data`，API 回應不含 |
+| 建立分析、主管覆核、被擋下的操作 | `audit_logs`（`app/common/audit.py`） | 覆核只寫成稽核事件（`fault_analysis_review`），整合頁的「人工決策」看得到 |
+| 防重複送出 | `idempotency_keys` | 跟 M5 同一套 |
+
+### 什麼時候會回 unknown
+
+1. 資料品質不合格（缺欄、單位、時間順序、離群、過短、常數、取樣間隔不對…）
+2. 風機沒運轉
+3. 模型信心 < 門檻（validation 決定）
+4. 模型傾向「正常」或「Economizer 設定異常」，但整段外氣都高於切換點、風門沒異常打開：兩者在物理上無法區分
+5. AI 模型與規則版都無法使用：停止自動判斷
+
+### 給 M4、M5
+
+- 拿到 `fault_analysis_id` 後呼叫 `GET /api/v1/fault-analyses/{fault_analysis_id}`，或直接讀 `fault_analyses` 表。
+- `label == "unknown"`、`low_confidence == true` 或 `needs_human_review == true` 時，**不可以當成確診**。
+- 主管覆核過的話看 `data.latest_review_label`；`data.model_label` 永遠是模型原判。
+
+## 第一次設定（Windows Command Prompt，照根目錄 README）
+
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt -c constraints.txt
+```
+
+`requirements.txt`／`constraints.txt` 已經包含 M3 要用的 numpy、pandas、scikit-learn（組長已加進共用清單，見根目錄 README），不用再另外裝。
+
+共用資料庫（Docker Desktop 裝好後）：
+
+```
+copy .env.example .env
+docker compose up -d --wait
+python -m app.common.db migrate
+python -m app.common.db seed
+```
+
+## 從零重建（資料與模型）
+
+1. 下載官方資料（約 292 MB，放在 `data_factory\work\m3\`，不進 Git），擷取四類並依 case file 切分：
+
+   ```
+   python -m data_factory.pipelines.prepare_m3 --download --output data_factory/releases/draft-v001/m3
+   ```
+
+   網路不穩時可以先用瀏覽器下載 https://fdddata.lbl.gov/data/Simulated_LBNL_FDD_Data_Sets_RTU/LBNL_FDD_Data_Sets_RTU.zip
+   放到 `data_factory\work\m3\`，再把上面的 `--download` 換成 `--archive data_factory/work/m3/LBNL_FDD_Data_Sets_RTU.zip`。
+   缺少任何一類會直接失敗，不會換成別的資料。
+
+2. 產生資料清冊與欄位對照表：
+
+   ```
+   python -m app.modules.fault_analysis.pipeline.build_manifest
+   ```
+
+3. 訓練規則版與 AI 模型（只用 train／validation）：
+
+   ```
+   python -m app.modules.fault_analysis.pipeline.fit_baseline
+   python -m app.modules.fault_analysis.pipeline.train
+   ```
+
+   `train` 訓練完會印出模型檔（`artifacts/rf_model.pkl`）的 SHA-256（同一個值也寫進 `artifacts/model_manifest.json` 的
+   `artifact.sha256`）。**注意：重新訓練會覆蓋 repo 裡凍結的模型檔。**跑 locked test 的正式分數一律用凍結的檔
+   （SHA-256 見 MODEL_CARD.md），不要先跑訓練；從零重建只用來確認流程可以重現。
+
+3.5. **三種模型比較（Random Forest／LightGBM／XGBoost，可選，只是離線比較，不影響部署模型）**：
+
+   ```
+   pip install -r app/modules/fault_analysis/requirements-compare.txt
+   python -m app.modules.fault_analysis.pipeline.compare_models
+   ```
+
+   規則寫在 `_m3_notes/09_三種模型比較的事先規則.md`（比較之前先定好，不因結果修改）：三種模型各自 18 組超參數網格，
+   只用 train 訓練、只用 validation 挑超參數與比較，完全不讀 test；比較未校準 validation macro-F1，
+   只有比 Random Forest 高 0.03 以上才換。結果寫進 `reports/validation/model_comparison.json`，摘要見 REPORT.md
+   「三種模型比較（validation）」。**lightgbm、xgboost、narwhals 只有跑這個比較才需要，API 執行與其他測試都不需要**，
+   不加進根目錄 `requirements.txt`／`constraints.txt`（組長 2026-09-30 回覆：展示用不到，不加進共用清單）。
+   沒有這些套件時，`compare_models` 這支程式仍然「import 得進來」，只有真的執行比較才會噴錯；對應的測試也會自動跳過。
+
+4. 產生展示範例與 Golden Case 素材，並跑 validation 評估：
+
+   ```
+   python -m app.modules.fault_analysis.pipeline.build_samples
+   python -m app.modules.fault_analysis.pipeline.evaluate --split validation
+   ```
+
+   **14 個資料品質反例從 9/28 產生後就固定**，已經在 repo 的 `data_factory/releases/draft-v001/m3/quality_cases.jsonl`，
+   **不用重跑** `pipeline.quality_cases`（它是從 test 時窗的複本加工的；案例固定後不再修改，也不再依它們調整品質規則，見 REPORT 第 4 節）。
+
+   `build_samples` 會寫 `fixtures/golden_case_001/inputs/m3_sensor_fragment_*.json`，並在 `golden_case.json` 填上來源與 SHA-256。
+   **Golden Case 定稿（`golden_case.json` 的 status=final）後，`build_samples` 會直接擋下、不寫任何檔案**；
+   要換片段須另開 `golden_case_002`（docs/06 第 9 節）。
+
+5. **正式分數（只有組長跑）**：
+
+   ```
+   python -m app.modules.fault_analysis.pipeline.evaluate --split test --confirm-locked-test
+   ```
+
+   owner 開發時不可以跑 test；看過 test 結果後，不得再調整模型、特徵、門檻或品質規則。
+
+## 測試與啟動
+
+```
+pytest -v app\modules\fault_analysis
+fastapi dev app/main.py
+```
+
+- 要用資料庫的測試（API、頁面）用 `_test` 資料庫；本機沒啟動資料庫會跳過，GitHub 自動檢查一定會跑。
+- 打開 http://127.0.0.1:8000/demo/fault-analysis ，上方切換成「主管 A」→ 選案件 → 選「Golden Case」→「執行分析」。
+- 沒有模型檔時，需要模型的測試會自動略過，API 會自動退回規則版。
+- **展示「模型不可用」**（Mac、Windows 都一樣）：
+  1. 打開專案根目錄的 `.env`，把 `M3_MODEL_PATH=` 填成一個不存在的檔案，例如 `M3_MODEL_PATH=not_exist.pkl`
+  2. **重新啟動伺服器**：在跑 `fastapi dev app/main.py` 的終端機按 Ctrl+C，再執行一次。`.env` 只在啟動時讀一次，不重開不會生效
+  3. 再執行分析，畫面的方法顯示 `fallback_rule_based`，並出現「AI 模型無法使用（原因），已改用規則版 rule-baseline-v1 判斷，請人工確認」的警告；稽核紀錄也看得到這次 fallback
+- **展示「規則版也不可用」**：再把 `M3_RULES_PATH=` 填成不存在的檔案（例如 `not_exist.json`）並重開伺服器，系統會停止自動判斷、回 unknown。
+- 展示完把兩行改回空白（`M3_MODEL_PATH=`、`M3_RULES_PATH=`），再重開伺服器。空值等於沒設定，會用 repo 裡的模型與規則門檻。
+- 注意：如果終端機裡已經設定了同名的環境變數，它會優先於 `.env`。展示前後可以用 `echo $M3_MODEL_PATH`（Windows：`echo %M3_MODEL_PATH%`）確認是空的。
+- **展示「低信心」與「資料品質」失敗**：在「資料品質反例」群組選對應的範例。
+
+## Mac 驗收（docs/03 第 11 節）
+
+```
+python -m app.modules.fault_analysis.pipeline.mac_smoke
+```
+
+需要資料庫在跑；用 `_test` 資料庫，不會動到展示資料。連跑 10 次 Golden Case 完整流程（分析 → 查詢 → 覆核 → 頁面），
+量啟動時間、模型載入、p50／p95、記憶體峰值，並檢查斷網需要的檔案與「頁面沒有用 CDN」；紀錄存到 `reports/mac_smoke/`。
+
+## 限制
+
+- 資料量小（validation 每個故障類別只有 3 個 case file、normal 只有 1 個），指標變動大；多數契約門檻在 validation 上未達標，詳見 `REPORT.md`。
+- 只分析風機運轉中的 2 小時時窗；關機時段回 `unknown`。
+- `fan_status`、`cooling_call` 由功率推算；`economizer_enabled` 資料中沒有，不使用。

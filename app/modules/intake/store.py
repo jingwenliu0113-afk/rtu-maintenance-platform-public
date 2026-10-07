@@ -43,6 +43,12 @@ class MemoryStore:
         self._by_idempotency: dict[tuple[str, str], str] = {}
         # 處理過的 LINE 事件：webhookEventId → 第一次的結果（重送時原樣回傳，docs/01 第 5.5 節）
         self.line_events: dict[str, dict] = {}
+        # 回覆已經送到 LINE 的事件。跟上面「處理過、案件已建立」分開記：
+        # 回覆送失敗的事件，LINE 重送時要再送一次，但不能再建一次案件
+        self.line_replies_sent: set[str] = set()
+        # LINE 上的越權、要求內部資料請求（去識別：不存原話、不存 LINE 使用者識別值）。
+        # 第 8 步改存共用資料庫時寫進 audit_logs
+        self.line_security_events: list[dict[str, str]] = []
         self.lock = threading.RLock()
 
     def create(self, reporter_id: str | None, idempotency_key: str | None = None,

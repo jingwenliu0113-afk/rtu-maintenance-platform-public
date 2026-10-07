@@ -172,3 +172,27 @@ def test_evaluation_page_methods():
 def test_evaluation_page_flags_unreviewed_data():
     html = login("auditor").get("/demo/intake/evaluation", params={"include_unreviewed": "true"}).text
     assert "不能當成結果" in html
+
+
+def test_nothing_extracted_opens_the_fixed_form():
+    """契約第 10 節：抽不出任何必要欄位 → 頁面說明原因，直接打開固定必填表單讓報修者逐欄填。"""
+    browser = login("reporter_a")
+    case = new_case(browser, "真的很煩欸，每天都這樣，受不了了")
+    html = page(browser, case["case_code"]).text
+    assert 'id="manual-form-fallback"' in html
+    assert "抓不到任何必要欄位" in html
+    assert '<details id="edit-details" open>' in html
+
+
+def test_fixed_form_hint_is_not_shown_when_fields_were_found():
+    browser = login("reporter_a")
+    case = new_case(browser, "桃園一廠三樓的 RTU-03 從今天早上開始送風不冷")
+    assert 'id="manual-form-fallback"' not in page(browser, case["case_code"]).text
+
+
+def test_safety_concern_shows_the_sop_warning():
+    """契約第 10 節：安全疑慮為真 → 高可見警示，請人員聯絡主管手動處置，系統不自動停機或通知外部。"""
+    browser = login("reporter_a")
+    case = new_case(browser, "台中倉庫 RTU-07 剛剛有冒煙，還聞到燒焦味")
+    html = page(browser, case["case_code"]).text
+    assert "alert-danger" in html and "聯絡主管並手動處置" in html

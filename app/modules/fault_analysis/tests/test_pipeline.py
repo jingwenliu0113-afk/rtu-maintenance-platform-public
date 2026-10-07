@@ -1,12 +1,15 @@
 """離線 pipeline 的單元測試：用自己造的小型 LBNL 格式 CSV，不需要真實資料。"""
 
+import sys
+
 import numpy as np
 import pytest
 
 pd = pytest.importorskip("pandas")
 
-from app.modules.fault_analysis.pipeline import adapter  # noqa: E402
+from app.modules.fault_analysis.pipeline import adapter, compare_models, svg  # noqa: E402
 from app.modules.fault_analysis.pipeline.build_manifest import describe  # noqa: E402
+from app.modules.fault_analysis.pipeline.train import abstain_mask, choose_thresholds  # noqa: E402
 
 
 def write_lbnl_csv(path, minutes: int = 300, fan_on_from: int = 60) -> None:
@@ -68,8 +71,8 @@ def test_manifest_rows_rejects_unknown_split():
 @pytest.mark.parametrize("stem,original,intensity", [
     ("ERTU_Fall_2020", "ERTU", "none (unfaulted baseline)"),
     ("OA_damper_stuck_005_Spring_2021", "OA_damper_stuck", "damper stuck at 5%"),
-    ("Inc_Eco_SP_-4_Winter_2022", "Inc_Eco_SP", "economizer setpoint offset -4 degF"),
-    ("SA_temp_bias_2_Summer_2021", "SA_temp_bias", "supply air temperature sensor bias 2 degF"),
+    ("Inc_Eco_SP_-4_Winter_2022", "Inc_Eco_SP", "economizer setpoint offset -4 degC (LBNL file name; data show the actual setpoint moved the opposite way)"),
+    ("SA_temp_bias_2_Summer_2021", "SA_temp_bias", "supply air temperature sensor bias 2 degC"),
 ])
 def test_describe_case_file_names(stem, original, intensity):
     info = describe(stem)
@@ -80,3 +83,64 @@ def test_describe_case_file_names(stem, original, intensity):
 def test_describe_rejects_unknown_file_name():
     with pytest.raises(ValueError):
         describe("RTU_sim_baseline")
+
+
+def test_choose_thresholds_prefers_coverage_when_accuracy_is_met():
+    classes = np.array(["a", "b"])
+    proba = np.array([[0.95, 0.05], [0.9, 0.1], [0.55, 0.45], [0.52, 0.48]])
+    y_true = np.array(["a", "a", "b", "b"])                           # 後兩個低信心的都判錯
+    found = choose_thresholds(proba, y_true, classes)
+    kept = ~abstain_mask(proba, found["confidence"], found["margin"])
+    assert kept.tolist() == [True, True, False, False]
+    assert found["selective_accuracy"] == 1.0
+
+
+def test_svg_chart_escapes_text():
+    chart = svg.line_chart("<標題>", "x", "y", {"a&b": [(0, 0), (1, 1)]}, diagonal=True)
+    assert chart.startswith("<svg") and chart.endswith("</svg>")
+    assert "&lt;標題&gt;" in chart and "a&amp;b" in chart
+
+
+def test_evaluate_refuses_locked_test_without_confirmation(monkeypatch):
+    from app.modules.fault_analysis.pipeline import evaluate
+
+    monkeypatch.setattr(sys, "argv", ["evaluate", "--split", "test"])
+    with pytest.raises(SystemExit) as exit_info:
+        evaluate.main()
+    assert exit_info.value.code == 2
+
+
+# --- compare_models（三種模型比較，_m3_notes/09_三種模型比較的事先規則.md 規則 2） ---
+# 這裡只測 choose_family 這個純函式，以及「compare_models 完全沒有辦法讀到 test」；
+# 不需要真的訓練 LightGBM／XGBoost，所以不用 importorskip。
+
+
+def test_choose_family_keeps_baseline_when_gain_is_below_threshold():
+    """沒有模型贏過門檻（0.03）：維持 Random Forest。"""
+    result = compare_models.choose_family({"random_forest": 0.50, "lightgbm": 0.52, "xgboost": 0.51})
+    assert result == "random_forest"
+
+
+def test_choose_family_switches_at_min_gain():
+    """剛好贏 0.03：換成那個模型（「以上」含等於）。"""
+    result = compare_models.choose_family({"random_forest": 0.50, "lightgbm": 0.53, "xgboost": 0.48})
+    assert result == "lightgbm"
+
+
+def test_choose_family_picks_highest_when_several_pass():
+    """兩個都贏超過門檻時，選分數較高的那個。"""
+    result = compare_models.choose_family({"random_forest": 0.50, "lightgbm": 0.54, "xgboost": 0.60})
+    assert result == "xgboost"
+
+
+def test_compare_models_has_no_way_to_read_test_split():
+    """compare_models 不能有 --split 這種參數，資料只能來自 train／validation（事先規則：完全不讀 test）。"""
+    import inspect
+    import re
+
+    assert inspect.signature(compare_models.main).parameters == {}
+    source = inspect.getsource(compare_models)
+    assert "argparse" not in source
+    splits_used = set(re.findall(r'build_feature_table\("([^"]+)"', source))
+    assert splits_used, "應該至少呼叫 build_feature_table 讀取資料"
+    assert splits_used <= {"train", "validation"}

@@ -12,7 +12,11 @@ import pytest
 
 from data_factory.common import read_jsonl, write_jsonl
 
-from app.modules.intake.review_sheet import COLUMNS, export_sheet, import_sheets, read_sheet
+from app.modules.intake.review_sheet import (COLUMNS, check_evidence, export_sheet, format_evidence_report,
+                                             import_sheets, read_sheet)
+
+# make_case 那筆有值的欄位，每個一段報修人的原話（勾「已確認」時一定要有，組長審查 #29）
+FULL_EVIDENCE = "地點：一廠\n設備編號：RTU-01\n症狀：送風不冷\n影響程度：還可以忍受"
 
 
 def make_case(case_id: str = "M1-001", split: str = "development") -> dict:
@@ -32,7 +36,7 @@ def make_case(case_id: str = "M1-001", split: str = "development") -> dict:
             "next_question": "現場是否有煙霧、火花、焦味或其他安全疑慮？",
         },
         "generation": {"prompt": "…", "model_id": "qwen3.5:9b-q4_K_M", "status": "pending_manual_review",
-                       "conversation": [{"role": "reporter", "text": "一廠 RTU-01 送風不冷"},
+                       "conversation": [{"role": "reporter", "text": "一廠 RTU-01 送風不冷，今天早上開始的，還可以忍受"},
                                         {"role": "assistant", "text": "現場有焦味嗎？"}]},
         "manual_review": {"status": "pending", "reviewer": None, "reviewed_at": None,
                           "provenance": "ai_draft_requires_full_review", "notes": None},
@@ -66,7 +70,7 @@ def test_export_is_readable_and_split_separated(cases, tmp_path):
     assert sheet.read_bytes().startswith(b"\xef\xbb\xbf"), "要有 BOM，Excel 雙擊才不會亂碼"
     assert [row["題號"] for row in rows] == ["M1-001", "M1-002"], "holdout 不能出現在 development 的表裡"
     row = rows[0]
-    assert row["對話"] == "報修人：一廠 RTU-01 送風不冷\n客服：現場有焦味嗎？"
+    assert row["對話"] == "報修人：一廠 RTU-01 送風不冷，今天早上開始的，還可以忍受\n客服：現場有焦味嗎？"
     assert (row["地點"], row["設備編號"], row["開始時間"], row["安全疑慮"]) == ("TY-PLANT-01", "RTU-01", "未知", "不確定")
     assert row["缺漏欄位"] == "開始時間、安全疑慮"
     assert row["第一個追問"] == "安全疑慮"
@@ -111,7 +115,7 @@ def test_unconfirmed_rows_stay_pending(cases, tmp_path):
 def test_confirmed_row_becomes_approved_with_reviewer(cases, tmp_path):
     sheet, rows = export(cases, tmp_path)
     rows[0].update({"已確認": "V", "核對者": "王小明", "開始時間": "2026-09-01T08:00:00+08:00",
-                    "缺漏欄位": "安全疑慮", "證據片段": "設備編號：RTU-01"})
+                    "缺漏欄位": "安全疑慮", "證據片段": FULL_EVIDENCE + "\n開始時間：今天早上"})
     save(sheet, rows)
     _, approved, problems = import_sheets([sheet], cases)
     assert (approved, problems) == (1, [])
@@ -122,15 +126,68 @@ def test_confirmed_row_becomes_approved_with_reviewer(cases, tmp_path):
     assert truth["fields"]["observed_at_unknown"] is False
     assert truth["missing_fields"] == ["safety_concern"]
     assert truth["next_question_field"] == "safety_concern"
-    assert truth["evidence"] == {"asset_id": ["RTU-01"]}
+    assert truth["evidence"] == {"site_code": ["一廠"], "asset_id": ["RTU-01"], "symptom_summary": ["送風不冷"],
+                                 "impact_level": ["還可以忍受"], "observed_at": ["今天早上"]}
     assert read_jsonl(cases)[1]["manual_review"]["status"] == "pending", "沒勾的那筆不受影響"
+
+
+def test_confirmed_row_needs_evidence_for_every_field_with_a_value(cases, tmp_path):
+    """docs/01 第 5.3 節：標準答案要能追溯到原文。有確定值的欄位都要有證據（組長審查 #29）。"""
+    sheet, rows = export(cases, tmp_path)
+    rows[0].update({"已確認": "V", "核對者": "王小明", "證據片段": "設備編號：RTU-01"})
+    save(sheet, rows)
+    _, approved, problems = import_sheets([sheet], cases)
+    assert approved == 0
+    for label in ("地點", "症狀", "影響程度"):
+        assert f"M1-001：「{label}」有值，要附證據片段" in problems
+    assert not any("「設備編號」" in problem for problem in problems)
+    assert not any("「開始時間」" in p or "「安全疑慮」" in p for p in problems), "沒有值（未知、不確定）的不用附"
+
+
+def test_evidence_must_be_the_reporters_own_words(cases, tmp_path):
+    sheet, rows = export(cases, tmp_path)
+    rows[0].update({"已確認": "V", "核對者": "王小明",
+                    "證據片段": FULL_EVIDENCE + "\n安全疑慮：現場有焦味嗎\n地點：二廠"})
+    save(sheet, rows)
+    _, approved, problems = import_sheets([sheet], cases)
+    assert approved == 0
+    assert "M1-001：「安全疑慮」的證據要逐字照抄報修人講的話" in problems, "客服講的話不算"
+    assert "M1-001：「地點」的證據要逐字照抄報修人講的話" in problems, "對話裡沒有的不算"
+
+
+def test_check_evidence_lists_only_case_ids_and_field_names(cases):
+    """AI 檢查 validation／selection_pool／holdout 只能看筆數和題號，所以報告裡不能有原文或答案。"""
+    rows = read_jsonl(cases)
+    for row in rows:
+        row["manual_review"]["status"] = "approved"
+    rows[0]["ground_truth"]["evidence"] = {"site_code": ["一廠"], "asset_id": ["RTU-01"],
+                                           "symptom_summary": ["送風不冷"], "impact_level": ["還可以忍受"]}
+    write_jsonl(cases, rows)
+    report = format_evidence_report(check_evidence(cases))
+    assert "development：2 筆已確認，1 筆通過，1 筆要補" in report
+    assert "holdout：1 筆已確認，0 筆通過，1 筆要補" in report
+    assert "M1-002：" in report and "「地點」有值，要附證據片段" in report
+    for secret in ("送風不冷", "RTU-01", "一廠", "還可以忍受", "TY-PLANT-01", "low"):
+        assert secret not in report
+
+
+def test_check_evidence_counts_only_hides_which_fields_have_values(cases):
+    """詳細版會透露「這題哪些欄位有值」；AI 自己跑 holdout 時只能看筆數。"""
+    rows = read_jsonl(cases)
+    for row in rows:
+        row["manual_review"]["status"] = "approved"
+    write_jsonl(cases, rows)
+    report = format_evidence_report(check_evidence(cases), counts_only=True)
+    assert report.splitlines() == ["development：2 筆已確認，0 筆通過，2 筆要補", "validation：0 筆已確認，0 筆通過，0 筆要補",
+                                   "selection_pool：0 筆已確認，0 筆通過，0 筆要補", "holdout：1 筆已確認，0 筆通過，1 筆要補"]
 
 
 def test_unchecking_confirmed_goes_back_to_pending(cases, tmp_path):
     sheet, rows = export(cases, tmp_path)
-    rows[0].update({"已確認": "V", "核對者": "王小明"})
+    rows[0].update({"已確認": "V", "核對者": "王小明", "證據片段": FULL_EVIDENCE})
     save(sheet, rows)
     import_sheets([sheet], cases)
+    assert read_jsonl(cases)[0]["manual_review"]["status"] == "approved"
     rows[0]["已確認"] = ""
     save(sheet, rows)
     import_sheets([sheet], cases)

@@ -229,19 +229,23 @@ def _check_version(case_id: str, work_order: dict[str, Any], action: str, actor:
         raise _Rejected(error, case_id, work_order, action, actor, request_id)
 
 
-def _check_same_case(case_id: str, work_order: dict[str, Any], action: str, actor: Actor, request_id: str) -> None:
+def _check_records(case_id: str, refs: list[dict[str, Any]], work_order: dict[str, Any] | None, action: str,
+                   actor: Actor, request_id: str) -> None:
     """
-    核准前再檢查一次：工單引用的上游紀錄都要屬於這個案件（M5-SEC-020，組長 9/26 決定的解讀）。
-    確定屬於別的案件就擋下：回 404（跟找不到一樣，不透露那筆紀錄在哪個案件），並留安全紀錄。
-    現在只認得登記在 upstream 的紀錄，認不得的先放行；第 8 步接上真的資料後，認不得的也要擋。
+    引用的上游紀錄都要查得到、而且屬於這個案件（docs/06 第 5.2 節；M5-SEC-020，組長 9/26 決定的解讀）：
+    建立草稿時檢查這次帶來的引用，核准前再檢查一次工單上全部的引用。
+    查不到、或屬於別的案件，一律回 404（兩種一模一樣，不透露那筆紀錄在哪個案件），並留安全紀錄。
+    查得到的紀錄：測試和展示登記在 upstream 的，加上 M1、M3、M4 存在共用資料表的。
     """
-    for ref in work_order["evidence_refs"]:
-        owner = upstream.case_of(ref.get("record_type", ""), ref["id"]) if ref.get("type") == "record" else None
-        if owner is not None and owner != case_id:
+    for ref in refs:
+        if ref.get("type") != "record":
+            continue
+        owner = upstream.case_of(ref.get("record_type", ""), ref["id"])
+        if owner is None or not upstream.same_case(owner, case_id):
             error = ApiError(404, "RECORD_NOT_FOUND", "找不到這筆上游紀錄", module=MODULE,
-                             details={"record_type": ref["record_type"]})
+                             details={"record_type": ref.get("record_type")})
             raise _Rejected(error, case_id, work_order, action, actor, request_id,
-                            reason="EVIDENCE_FROM_ANOTHER_CASE")
+                            reason="EVIDENCE_NOT_FOUND" if owner is None else "EVIDENCE_FROM_ANOTHER_CASE")
 
 
 def _write_rejection(rejected: _Rejected) -> None:
@@ -341,6 +345,16 @@ def get_suggestion(case_id: str, decision_suggestion_id: str) -> dict[str, Any]:
     return row[1]
 
 
+def latest_suggestion(case_id: str, fault_analysis_id: str) -> dict[str, Any] | None:
+    """這個案件引用這筆 M3 故障分析的最新一份決策建議（主管頁的 M3 交接區用）；沒有就回 None。"""
+    cited = [{"record_type": "fault_analysis", "id": fault_analysis_id}]
+    with db.connect() as conn:
+        row = conn.execute("SELECT data FROM decision_suggestions WHERE case_id = %s AND data->'evidence_refs' @> %s "
+                           "ORDER BY created_at DESC LIMIT 1",
+                           (_uuid(case_id, "CASE_NOT_FOUND", "找不到這個案件"), Jsonb(cited))).fetchone()
+    return row[0] if row else None
+
+
 # ---------- 會改資料的操作 ----------
 
 def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: list[dict[str, Any]],
@@ -350,6 +364,7 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
     建立工單草稿，案件狀態變成「等待主管核准」：第一次回 201。
     案件已經有工單時（主管退回補件、案件補完資料回來），更新同一張、版本加一，回 200；
     最早的內容、之前每一版和證據引用都保留，只追加不刪除。
+    引用的上游紀錄查不到或屬於別的案件，回 404、留安全紀錄（docs/06 第 5.2 節）。
     origin：草稿是怎麼來的（method、model_version、fallback_used）；主管自己填的是 None。會寫進工單和稽核紀錄。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
@@ -357,6 +372,7 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
         work_order = _load_work_order(conn, "case_id", case_id, lock=True)
         before = _snapshot(state, work_order)
         next_state = _check(case_id, state, work_order, "create_draft", actor, request_id)
+        _check_records(case_id, evidence_refs, work_order, "create_draft", actor, request_id)
 
         created = work_order is None
         if created:
@@ -428,7 +444,8 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
                    actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
     """
     核准、退回、指派、開始作業、送驗、結案等動作。
-    檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都屬於這個案件（404）→ 必填欄位（400）→ 才真的改資料。
+    檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都查得到、屬於這個案件（404）→ 必填欄位（400）
+    → 才真的改資料。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
         work_order, state = _lock_work_order(conn, work_order_id)
@@ -437,7 +454,7 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
         next_state = _check(case_id, state, work_order, action, actor, request_id)
         _check_version(case_id, work_order, action, actor, expected_version, request_id)
         if action == "approve":
-            _check_same_case(case_id, work_order, action, actor, request_id)
+            _check_records(case_id, work_order["evidence_refs"], work_order, action, actor, request_id)
 
         missing = [name for name in REQUIRED_FIELDS.get(action, ()) if not payload.get(name)]
         if missing:

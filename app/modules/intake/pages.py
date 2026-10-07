@@ -135,6 +135,7 @@ def intake_page(request: Request, case_code: str | None = None):
     is_owner = actor.role == "reporter" and record.reporter_id == actor.actor_id
     context.update({
         "claimed_now": claimed_now,
+        "manual_form": record.draft.needs_manual_form(),
         "from_line": record.channel == "line",
         "data": data,
         "cards": _cards(data),

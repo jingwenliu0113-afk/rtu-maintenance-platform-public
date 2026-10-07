@@ -1,0 +1,1725 @@
+{
+ "tables": {
+  "A0": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.37106461959103637,
+    "std": 0.04041396382173618,
+    "std_ddof1": 0.04183242682483207,
+    "min": 0.2963481662826421,
+    "max": 0.4635613437195716
+   },
+   "macro_f1_by_seed": {
+    "1": 0.3550974290788432,
+    "2": 0.3743435674197711,
+    "3": 0.37451815755276896,
+    "4": 0.3765312702912562,
+    "5": 0.3748326736125424
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.5544897682614777,
+    "std": 0.08054497774718831,
+    "std_ddof1": 0.08337197268199646,
+    "min": 0.40818627450980394,
+    "max": 0.744737886653519
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.028859020310633213,
+     "std": 0.018684015949270504,
+     "std_ddof1": 0.019339793875192225,
+     "min": 0.002688172043010753,
+     "max": 0.044444444444444446
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.4597222222222222,
+     "std": 0.0827992142266049,
+     "std_ddof1": 0.08570532911758429,
+     "min": 0.2916666666666667,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.32916666666666666,
+     "std": 0.11716164838312856,
+     "std_ddof1": 0.12127382763746378,
+     "min": 0.0625,
+     "max": 0.5208333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.3597222222222222,
+     "std": 0.07586944602082035,
+     "std_ddof1": 0.07853233755802792,
+     "min": 0.20833333333333334,
+     "max": 0.5
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.589171528059236,
+    "std": 0.07574693959325102,
+    "std_ddof1": 0.07840553135833242,
+    "min": 0.47313273560698743,
+    "max": 0.7758667663895946
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.17637560020217363,
+    "std": 0.0707864699771741,
+    "std_ddof1": 0.07327095749800412,
+    "min": 0.04812736452921355,
+    "max": 0.3062937235815698
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.07502389486260454,
+    "std": 0.05161966953634396,
+    "std_ddof1": 0.05343143419749702,
+    "min": 0.03333333333333333,
+    "max": 0.1478494623655914
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.11527777777777778,
+    "std": 0.06567550231964939,
+    "std_ddof1": 0.0679806033649484,
+    "min": 0.041666666666666664,
+    "max": 0.2916666666666667
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.29507958067389595,
+    "std": 0.018098556029190697,
+    "std_ddof1": 0.018733785284358623,
+    "min": 0.2693798449612403,
+    "max": 0.3141025641025641
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.5533429599682341,
+    "std": 0.09977099342722362,
+    "std_ddof1": 0.10327278957824912,
+    "min": 0.37857142857142856,
+    "max": 0.7731958762886598
+   },
+   "abstain_total": {
+    "quality": 3696,
+    "not_operating": 389,
+    "confidence": 0,
+    "unobservable": 0
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2981,
+     "not_operating": 199,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 20,
+     "windows": 65,
+     "recall": 0.3076923076923077
+    },
+    "not_observable": {
+     "hit": 217,
+     "windows": 655,
+     "recall": 0.33129770992366414
+    }
+   },
+   "calibration_methods": {}
+  },
+  "A0n": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.3643075599564513,
+    "std": 0.049323763450028035,
+    "std_ddof1": 0.051054945621020344,
+    "min": 0.2707400895140665,
+    "max": 0.47017836282637393
+   },
+   "macro_f1_by_seed": {
+    "1": 0.3431987546301975,
+    "2": 0.3709625320970447,
+    "3": 0.3765880680716956,
+    "4": 0.3710190821185326,
+    "5": 0.3597693628647864
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.530700487745675,
+    "std": 0.11153123763678295,
+    "std_ddof1": 0.11544579882595749,
+    "min": 0.3828463203463204,
+    "max": 0.746572937636643
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.013753200204813108,
+     "std": 0.021419576238615956,
+     "std_ddof1": 0.02217136778696508,
+     "min": 0.0,
+     "max": 0.05952380952380952
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.45694444444444443,
+     "std": 0.09175080313840969,
+     "std_ddof1": 0.09497110393172538,
+     "min": 0.2916666666666667,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.36944444444444446,
+     "std": 0.12111238531439802,
+     "std_ddof1": 0.1253632288729002,
+     "min": 0.041666666666666664,
+     "max": 0.5208333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.35,
+     "std": 0.08579691784155834,
+     "std_ddof1": 0.08880824715027745,
+     "min": 0.20833333333333334,
+     "max": 0.5208333333333334
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.6045393743498985,
+    "std": 0.09827234947690835,
+    "std_ddof1": 0.1017215457145051,
+    "min": 0.4647738434619988,
+    "max": 0.815052297492357
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.19393956582372654,
+    "std": 0.06532930018627663,
+    "std_ddof1": 0.06762225011173133,
+    "min": 0.09699090041252775,
+    "max": 0.34705450315877584
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.09012971496842463,
+    "std": 0.04578041432227886,
+    "std_ddof1": 0.04738723082434213,
+    "min": 0.022222222222222223,
+    "max": 0.15053763440860216
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.08657407407407407,
+    "std": 0.0712662274255328,
+    "std_ddof1": 0.07376755363592957,
+    "min": 0.006944444444444444,
+    "max": 0.2847222222222222
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.29507958067389595,
+    "std": 0.018098556029190697,
+    "std_ddof1": 0.018733785284358623,
+    "min": 0.2693798449612403,
+    "max": 0.3141025641025641
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.5399076942948061,
+    "std": 0.11678620201377977,
+    "std_ddof1": 0.12088520372416217,
+    "min": 0.36428571428571427,
+    "max": 0.7835051546391752
+   },
+   "abstain_total": {
+    "quality": 3696,
+    "not_operating": 389,
+    "confidence": 0,
+    "unobservable": 0
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2981,
+     "not_operating": 199,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 19,
+     "windows": 65,
+     "recall": 0.2923076923076923
+    },
+    "not_observable": {
+     "hit": 247,
+     "windows": 655,
+     "recall": 0.37709923664122136
+    }
+   },
+   "calibration_methods": {}
+  },
+  "A2": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.33405502145363897,
+    "std": 0.04603905550818368,
+    "std_ddof1": 0.047654949886272696,
+    "min": 0.2228070910730119,
+    "max": 0.40184069353692703
+   },
+   "macro_f1_by_seed": {
+    "1": 0.2934100640327825,
+    "2": 0.34197673035431003,
+    "3": 0.3495671354794963,
+    "4": 0.32954408670963864,
+    "5": 0.35577709069196706
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.49277505667184357,
+    "std": 0.09766700081574727,
+    "std_ddof1": 0.1010949503208132,
+    "min": 0.29822793369562517,
+    "max": 0.6631871621550884
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.016466120498378565,
+     "std": 0.021184859895050225,
+     "std_ddof1": 0.021928413289600858,
+     "min": 0.0,
+     "max": 0.05952380952380952
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.43611111111111106,
+     "std": 0.11722748803338444,
+     "std_ddof1": 0.12134197815008485,
+     "min": 0.14583333333333334,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.3472222222222222,
+     "std": 0.12538520892547075,
+     "std_ddof1": 0.12978602149561938,
+     "min": 0.0625,
+     "max": 0.5416666666666666
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.2972222222222223,
+     "std": 0.06908238953025493,
+     "std_ddof1": 0.07150706665785264,
+     "min": 0.1875,
+     "max": 0.4375
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.5626397199779523,
+    "std": 0.09352040670056072,
+    "std_ddof1": 0.09680281763962033,
+    "min": 0.37990612621416575,
+    "max": 0.737226404092847
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.1874720390058968,
+    "std": 0.08264568456093455,
+    "std_ddof1": 0.0855464108156596,
+    "min": 0.08301270448893366,
+    "max": 0.3634776103551344
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.08741679467485919,
+    "std": 0.046403504537531226,
+    "std_ddof1": 0.04803219047120544,
+    "min": 0.022222222222222223,
+    "max": 0.1478494623655914
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.09768518518518518,
+    "std": 0.07183240000157508,
+    "std_ddof1": 0.07435359792898595,
+    "min": 0.020833333333333332,
+    "max": 0.3055555555555556
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.29507958067389595,
+    "std": 0.018098556029190697,
+    "std_ddof1": 0.018733785284358623,
+    "min": 0.2693798449612403,
+    "max": 0.3141025641025641
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.5050803758423936,
+    "std": 0.1056343716020828,
+    "std_ddof1": 0.10934196258805405,
+    "min": 0.3,
+    "max": 0.6907216494845361
+   },
+   "abstain_total": {
+    "quality": 3701,
+    "not_operating": 384,
+    "confidence": 0,
+    "unobservable": 0
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2986,
+     "not_operating": 194,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 21,
+     "windows": 65,
+     "recall": 0.3230769230769231
+    },
+    "not_observable": {
+     "hit": 229,
+     "windows": 655,
+     "recall": 0.34961832061068704
+    }
+   },
+   "calibration_methods": {}
+  },
+  "A1": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.27638183371440067,
+    "std": 0.08691701981610941,
+    "std_ddof1": 0.08996766284366103,
+    "min": 0.11943756744747033,
+    "max": 0.40217789345060007
+   },
+   "macro_f1_by_seed": {
+    "1": 0.275268960570243,
+    "2": 0.26590216722346144,
+    "3": 0.28692120256649495,
+    "4": 0.20587522658955293,
+    "5": 0.3479416116222511
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.3942727743948498,
+    "std": 0.11171458812225626,
+    "std_ddof1": 0.11563558460892823,
+    "min": 0.21033257171871034,
+    "max": 0.5640846082022553
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.021950844854070662,
+     "std": 0.029444123485423735,
+     "std_ddof1": 0.030477563313471415,
+     "min": 0.0,
+     "max": 0.08333333333333333
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.40555555555555556,
+     "std": 0.09648530240532449,
+     "std_ddof1": 0.09987177625896966,
+     "min": 0.22916666666666666,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.25972222222222224,
+     "std": 0.20789769266945693,
+     "std_ddof1": 0.21519455636690046,
+     "min": 0.0,
+     "max": 0.5833333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.23611111111111113,
+     "std": 0.15584051280748137,
+     "std_ddof1": 0.1613102559580409,
+     "min": 0.0,
+     "max": 0.4583333333333333
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.5402159790311426,
+    "std": 0.09373426991330536,
+    "std_ddof1": 0.0970241870959084,
+    "min": 0.38732114118475813,
+    "max": 0.672513121866868
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.2687314392912748,
+    "std": 0.09031688535126531,
+    "std_ddof1": 0.09348685801197025,
+    "min": 0.13008301841610376,
+    "max": 0.42807877253538335
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.08193207031916709,
+    "std": 0.052512094395683946,
+    "std_ddof1": 0.05435518168709422,
+    "min": 0.0,
+    "max": 0.15053763440860216
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.17638888888888887,
+    "std": 0.17804161556340692,
+    "std_ddof1": 0.1842905805449682,
+    "min": 0.0,
+    "max": 0.5069444444444444
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.09707461884464468,
+    "std": 0.043599232196498,
+    "std_ddof1": 0.045129492828860356,
+    "min": 0.018518518518518517,
+    "max": 0.1858974358974359
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.6902283363832488,
+    "std": 0.15377885454099308,
+    "std_ddof1": 0.1591762369107854,
+    "min": 0.47368421052631576,
+    "max": 0.9047619047619048
+   },
+   "abstain_total": {
+    "quality": 3701,
+    "not_operating": 384,
+    "confidence": 766,
+    "unobservable": 366
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2986,
+     "not_operating": 194,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 12,
+     "windows": 65,
+     "recall": 0.18461538461538463
+    },
+    "not_observable": {
+     "hit": 175,
+     "windows": 655,
+     "recall": 0.26717557251908397
+    }
+   },
+   "calibration_methods": {
+    "sigmoid": 4,
+    "temperature": 0,
+    "isotonic": 11
+   }
+  },
+  "A3": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.3575969468859061,
+    "std": 0.044756793340488044,
+    "std_ddof1": 0.04632768244631105,
+    "min": 0.2926834174530027,
+    "max": 0.4316402525447752
+   },
+   "macro_f1_by_seed": {
+    "1": 0.37428798745980774,
+    "2": 0.35848761100307946,
+    "3": 0.34243304087708687,
+    "4": 0.3560951821963308,
+    "5": 0.3566809128932255
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.5048784169152614,
+    "std": 0.07126327139530544,
+    "std_ddof1": 0.07376449385395116,
+    "min": 0.4024716267339218,
+    "max": 0.6264576802507837
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.012019115890083632,
+     "std": 0.021080070270710686,
+     "std_ddof1": 0.02181994572350115,
+     "min": 0.0,
+     "max": 0.08333333333333333
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.4666666666666666,
+     "std": 0.0789837067117385,
+     "std_ddof1": 0.08175590362645244,
+     "min": 0.3125,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.34444444444444444,
+     "std": 0.14649979985660283,
+     "std_ddof1": 0.15164169949738435,
+     "min": 0.0625,
+     "max": 0.5833333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.3625,
+     "std": 0.07675417710915611,
+     "std_ddof1": 0.07944812123803789,
+     "min": 0.22916666666666666,
+     "max": 0.4791666666666667
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.557836704888677,
+    "std": 0.0661285300236288,
+    "std_ddof1": 0.0684495315888646,
+    "min": 0.424374721036926,
+    "max": 0.6571922786922912
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.19653529216158566,
+    "std": 0.06301993983287288,
+    "std_ddof1": 0.0652318350457394,
+    "min": 0.08531286085453293,
+    "max": 0.31549221013570933
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.09186379928315412,
+    "std": 0.0450044592493824,
+    "std_ddof1": 0.04658404101723788,
+    "min": 0.0,
+    "max": 0.15053763440860216
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.06898148148148149,
+    "std": 0.053339280789784456,
+    "std_ddof1": 0.05521140094968224,
+    "min": 0.0,
+    "max": 0.2013888888888889
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.09458394988110749,
+    "std": 0.04880547679427039,
+    "std_ddof1": 0.05051846796451273,
+    "min": 0.01937984496124031,
+    "max": 0.1987179487179487
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.8271275762661129,
+    "std": 0.14493615457685863,
+    "std_ddof1": 0.15002317286551478,
+    "min": 0.532258064516129,
+    "max": 1.0
+   },
+   "abstain_total": {
+    "quality": 3696,
+    "not_operating": 389,
+    "confidence": 891,
+    "unobservable": 283
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2981,
+     "not_operating": 199,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 20,
+     "windows": 65,
+     "recall": 0.3076923076923077
+    },
+    "not_observable": {
+     "hit": 228,
+     "windows": 655,
+     "recall": 0.3480916030534351
+    }
+   },
+   "calibration_methods": {
+    "sigmoid": 8,
+    "temperature": 0,
+    "isotonic": 7
+   }
+  },
+  "A3s": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.34191998820225555,
+    "std": 0.05543516524711449,
+    "std_ddof1": 0.05738084747022885,
+    "min": 0.2747848200312989,
+    "max": 0.4444444444444444
+   },
+   "macro_f1_by_seed": {
+    "1": 0.3498501817896085,
+    "2": 0.3538584322335689,
+    "3": 0.3134450157491035,
+    "4": 0.34669600652772065,
+    "5": 0.3457503047112762
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.4791739157356868,
+    "std": 0.08540590840568504,
+    "std_ddof1": 0.08840351393266638,
+    "min": 0.37671299288946347,
+    "max": 0.6662217194570135
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.011642771804062126,
+     "std": 0.02116831805231804,
+     "std_ddof1": 0.021911290855664557,
+     "min": 0.0,
+     "max": 0.07777777777777778
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.4638888888888888,
+     "std": 0.08554924219130275,
+     "std_ddof1": 0.0885518784960838,
+     "min": 0.3125,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.32222222222222224,
+     "std": 0.14669717696123213,
+     "std_ddof1": 0.15184600421054545,
+     "min": 0.041666666666666664,
+     "max": 0.5833333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.33888888888888885,
+     "std": 0.1144801724166382,
+     "std_ddof1": 0.11849823631844489,
+     "min": 0.16666666666666666,
+     "max": 0.5625
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.5487014611861863,
+    "std": 0.08677175280094461,
+    "std_ddof1": 0.0898172971975505,
+    "min": 0.39986830934218104,
+    "max": 0.7099780945881952
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.1892655267671273,
+    "std": 0.05993928412430315,
+    "std_ddof1": 0.06204305343872631,
+    "min": 0.08697492327163163,
+    "max": 0.3305189147954933
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.09224014336917562,
+    "std": 0.04488057538177585,
+    "std_ddof1": 0.04645580903164777,
+    "min": 0.0,
+    "max": 0.15053763440860216
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.08287037037037037,
+    "std": 0.07583836414371364,
+    "std_ddof1": 0.07850016475866134,
+    "min": 0.0,
+    "max": 0.3194444444444444
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.075113187128691,
+    "std": 0.031217345105240157,
+    "std_ddof1": 0.03231302206684628,
+    "min": 0.015503875968992248,
+    "max": 0.1346153846153846
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.8460879329300383,
+    "std": 0.13748320028755565,
+    "std_ddof1": 0.1423086322599135,
+    "min": 0.5454545454545454,
+    "max": 1.0
+   },
+   "abstain_total": {
+    "quality": 3696,
+    "not_operating": 389,
+    "confidence": 1066,
+    "unobservable": 200
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2981,
+     "not_operating": 199,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 16,
+     "windows": 65,
+     "recall": 0.24615384615384617
+    },
+    "not_observable": {
+     "hit": 216,
+     "windows": 655,
+     "recall": 0.3297709923664122
+    }
+   },
+   "calibration_methods": {
+    "sigmoid": 7,
+    "temperature": 0,
+    "isotonic": 8
+   }
+  },
+  "R_exp": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.33088742666015264,
+    "std": 0.02995401989178656,
+    "std_ddof1": 0.031005356236766545,
+    "min": 0.27861978924329756,
+    "max": 0.38800122783980845
+   },
+   "macro_f1_by_seed": {
+    "1": 0.3300225975573467,
+    "2": 0.3155609988411703,
+    "3": 0.3288412413245791,
+    "4": 0.3371315018781238,
+    "5": 0.34288079369954333
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.5163660452024497,
+    "std": 0.04816147423485316,
+    "std_ddof1": 0.049851861984939495,
+    "min": 0.4248907292385553,
+    "max": 0.6011105345096005
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.0358115719406042,
+     "std": 0.004275388801686541,
+     "std_ddof1": 0.00442544784726279,
+     "min": 0.026881720430107527,
+     "max": 0.044444444444444446
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.48611111111111105,
+     "std": 0.08695819912499182,
+     "std_ddof1": 0.09001028747788696,
+     "min": 0.2916666666666667,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.1625,
+     "std": 0.08545900034952866,
+     "std_ddof1": 0.08845846931555393,
+     "min": 0.020833333333333332,
+     "max": 0.3541666666666667
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.3680555555555555,
+     "std": 0.08459690184911701,
+     "std_ddof1": 0.08756611258971175,
+     "min": 0.125,
+     "max": 0.4583333333333333
+    }
+   },
+   "macro_pr_auc": {
+    "n": 0
+   },
+   "ece": {
+    "n": 0
+   },
+   "ece_n_total": 0,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.06807134323263357,
+    "std": 0.0362016847301824,
+    "std_ddof1": 0.03747230373370332,
+    "min": 0.03333333333333333,
+    "max": 0.12365591397849462
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.09953703703703703,
+    "std": 0.03941987584705185,
+    "std_ddof1": 0.04080344801340299,
+    "min": 0.027777777777777776,
+    "max": 0.18055555555555555
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.29507958067389595,
+    "std": 0.018098556029190697,
+    "std_ddof1": 0.018733785284358623,
+    "min": 0.2693798449612403,
+    "max": 0.3141025641025641
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.520169041287063,
+    "std": 0.06377608855461472,
+    "std_ddof1": 0.06601452333166158,
+    "min": 0.42142857142857143,
+    "max": 0.6288659793814433
+   },
+   "abstain_total": {
+    "quality": 3696,
+    "not_operating": 389,
+    "confidence": 0,
+    "unobservable": 0
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2981,
+     "not_operating": 199,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 7,
+     "windows": 65,
+     "recall": 0.1076923076923077
+    },
+    "not_observable": {
+     "hit": 110,
+     "windows": 655,
+     "recall": 0.16793893129770993
+    }
+   },
+   "calibration_methods": {}
+  },
+  "A1_fixed3": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.27638183371440067,
+    "std": 0.08691701981610941,
+    "std_ddof1": 0.08996766284366103,
+    "min": 0.11943756744747033,
+    "max": 0.40217789345060007
+   },
+   "macro_f1_by_seed": {
+    "1": 0.275268960570243,
+    "2": 0.26590216722346144,
+    "3": 0.28692120256649495,
+    "4": 0.20587522658955293,
+    "5": 0.3479416116222511
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.3942727743948498,
+    "std": 0.11171458812225626,
+    "std_ddof1": 0.11563558460892823,
+    "min": 0.21033257171871034,
+    "max": 0.5640846082022553
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.021950844854070662,
+     "std": 0.029444123485423735,
+     "std_ddof1": 0.030477563313471415,
+     "min": 0.0,
+     "max": 0.08333333333333333
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.40555555555555556,
+     "std": 0.09648530240532449,
+     "std_ddof1": 0.09987177625896966,
+     "min": 0.22916666666666666,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.25972222222222224,
+     "std": 0.20789769266945693,
+     "std_ddof1": 0.21519455636690046,
+     "min": 0.0,
+     "max": 0.5833333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.23611111111111113,
+     "std": 0.15584051280748137,
+     "std_ddof1": 0.1613102559580409,
+     "min": 0.0,
+     "max": 0.4583333333333333
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.5402477250628887,
+    "std": 0.09375475470021369,
+    "std_ddof1": 0.09704539086481226,
+    "min": 0.38732114118475813,
+    "max": 0.672513121866868
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.2687936645976318,
+    "std": 0.09028127676441666,
+    "std_ddof1": 0.09344999962286861,
+    "min": 0.13008301841610376,
+    "max": 0.42807877253538335
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.08193207031916709,
+    "std": 0.052512094395683946,
+    "std_ddof1": 0.05435518168709422,
+    "min": 0.0,
+    "max": 0.15053763440860216
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.17638888888888887,
+    "std": 0.17804161556340692,
+    "std_ddof1": 0.1842905805449682,
+    "min": 0.0,
+    "max": 0.5069444444444444
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.09707461884464468,
+    "std": 0.043599232196498,
+    "std_ddof1": 0.045129492828860356,
+    "min": 0.018518518518518517,
+    "max": 0.1858974358974359
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.6902283363832488,
+    "std": 0.15377885454099308,
+    "std_ddof1": 0.1591762369107854,
+    "min": 0.47368421052631576,
+    "max": 0.9047619047619048
+   },
+   "abstain_total": {
+    "quality": 3695,
+    "not_operating": 390,
+    "confidence": 766,
+    "unobservable": 366
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2980,
+     "not_operating": 200,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 12,
+     "windows": 65,
+     "recall": 0.18461538461538463
+    },
+    "not_observable": {
+     "hit": 175,
+     "windows": 655,
+     "recall": 0.26717557251908397
+    }
+   },
+   "calibration_methods": {}
+  },
+  "A3_fixed3": {
+   "folds_completed": 15,
+   "folds_total": 15,
+   "incomplete_reasons": [],
+   "macro_f1": {
+    "n": 15,
+    "mean": 0.3575969468859061,
+    "std": 0.044756793340488044,
+    "std_ddof1": 0.04632768244631105,
+    "min": 0.2926834174530027,
+    "max": 0.4316402525447752
+   },
+   "macro_f1_by_seed": {
+    "1": 0.37428798745980774,
+    "2": 0.35848761100307946,
+    "3": 0.34243304087708687,
+    "4": 0.3560951821963308,
+    "5": 0.3566809128932255
+   },
+   "macro_f1_quality_passed_only": {
+    "n": 15,
+    "mean": 0.5048784169152614,
+    "std": 0.07126327139530544,
+    "std_ddof1": 0.07376449385395116,
+    "min": 0.4024716267339218,
+    "max": 0.6264576802507837
+   },
+   "recall": {
+    "normal": {
+     "n": 15,
+     "mean": 0.012019115890083632,
+     "std": 0.021080070270710686,
+     "std_ddof1": 0.02181994572350115,
+     "min": 0.0,
+     "max": 0.08333333333333333
+    },
+    "oa_damper_stuck": {
+     "n": 15,
+     "mean": 0.4666666666666666,
+     "std": 0.0789837067117385,
+     "std_ddof1": 0.08175590362645244,
+     "min": 0.3125,
+     "max": 0.5833333333333334
+    },
+    "incorrect_economizer_setpoint": {
+     "n": 15,
+     "mean": 0.34444444444444444,
+     "std": 0.14649979985660283,
+     "std_ddof1": 0.15164169949738435,
+     "min": 0.0625,
+     "max": 0.5833333333333334
+    },
+    "supply_air_temperature_sensor_bias": {
+     "n": 15,
+     "mean": 0.3625,
+     "std": 0.07675417710915611,
+     "std_ddof1": 0.07944812123803789,
+     "min": 0.22916666666666666,
+     "max": 0.4791666666666667
+    }
+   },
+   "macro_pr_auc": {
+    "n": 15,
+    "mean": 0.557836704888677,
+    "std": 0.0661285300236288,
+    "std_ddof1": 0.0684495315888646,
+    "min": 0.424374721036926,
+    "max": 0.6571922786922912
+   },
+   "ece": {
+    "n": 15,
+    "mean": 0.19654039817964764,
+    "std": 0.06302958014997674,
+    "std_ddof1": 0.06524181372196117,
+    "min": 0.08531286085453293,
+    "max": 0.3155688004066385
+   },
+   "ece_n_total": 1675,
+   "false_alarm_rate": {
+    "n": 15,
+    "mean": 0.09186379928315412,
+    "std": 0.0450044592493824,
+    "std_ddof1": 0.04658404101723788,
+    "min": 0.0,
+    "max": 0.15053763440860216
+   },
+   "missed_rate": {
+    "n": 15,
+    "mean": 0.06898148148148149,
+    "std": 0.053339280789784456,
+    "std_ddof1": 0.05521140094968224,
+    "min": 0.0,
+    "max": 0.2013888888888889
+   },
+   "coverage": {
+    "n": 15,
+    "mean": 0.09458394988110749,
+    "std": 0.04880547679427039,
+    "std_ddof1": 0.05051846796451273,
+    "min": 0.01937984496124031,
+    "max": 0.1987179487179487
+   },
+   "selective_accuracy": {
+    "n": 15,
+    "mean": 0.8271275762661129,
+    "std": 0.14493615457685863,
+    "std_ddof1": 0.15002317286551478,
+    "min": 0.532258064516129,
+    "max": 1.0
+   },
+   "abstain_total": {
+    "quality": 3695,
+    "not_operating": 390,
+    "confidence": 891,
+    "unobservable": 283
+   },
+   "n_raw_total": 5760,
+   "blocked_by_class": {
+    "normal": {
+     "raw": 3600,
+     "quality": 2980,
+     "not_operating": 200,
+     "fan_off_or_short": 3180,
+     "blocked_with_fan_running": 0
+    },
+    "oa_damper_stuck": {
+     "raw": 720,
+     "quality": 245,
+     "not_operating": 55,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "incorrect_economizer_setpoint": {
+     "raw": 720,
+     "quality": 250,
+     "not_operating": 50,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 0
+    },
+    "supply_air_temperature_sensor_bias": {
+     "raw": 720,
+     "quality": 220,
+     "not_operating": 85,
+     "fan_off_or_short": 300,
+     "blocked_with_fan_running": 5
+    }
+   },
+   "econ_recall_pooled": {
+    "observable": {
+     "hit": 20,
+     "windows": 65,
+     "recall": 0.3076923076923077
+    },
+    "not_observable": {
+     "hit": 228,
+     "windows": 655,
+     "recall": 0.3480916030534351
+    }
+   },
+   "calibration_methods": {
+    "sigmoid": 8,
+    "temperature": 0,
+    "isotonic": 7
+   }
+  }
+ },
+ "paired_macro_f1": {
+  "A0n-A0": {
+   "n": 15,
+   "mean": -0.006757059634585028,
+   "std": 0.027798152498527958,
+   "improved_folds": 6,
+   "per_fold": {
+    "s1f0": -0.0346,
+    "s1f1": 0.0066,
+    "s1f2": -0.0077,
+    "s2f0": -0.003,
+    "s2f1": -0.0432,
+    "s2f2": 0.036,
+    "s3f0": -0.039,
+    "s3f1": 0.0502,
+    "s3f2": -0.005,
+    "s4f0": 0.016,
+    "s4f1": 0.0102,
+    "s4f2": -0.0428,
+    "s5f0": -0.0202,
+    "s5f1": 0.0077,
+    "s5f2": -0.0326
+   }
+  },
+  "A2-A0n": {
+   "n": 15,
+   "mean": -0.03025253850281241,
+   "std": 0.03237434029236672,
+   "improved_folds": 4,
+   "per_fold": {
+    "s1f0": -0.0152,
+    "s1f1": -0.0683,
+    "s1f2": -0.0659,
+    "s2f0": -0.053,
+    "s2f1": 0.0049,
+    "s2f2": -0.0388,
+    "s3f0": 0.0217,
+    "s3f1": -0.0572,
+    "s3f2": -0.0456,
+    "s4f0": -0.0875,
+    "s4f1": -0.0393,
+    "s4f2": 0.0024,
+    "s5f0": -0.0218,
+    "s5f1": -0.0078,
+    "s5f2": 0.0177
+   }
+  },
+  "A2-A0": {
+   "n": 15,
+   "mean": -0.037009598137397445,
+   "std": 0.02345112771063474,
+   "improved_folds": 0,
+   "per_fold": {
+    "s1f0": -0.0498,
+    "s1f1": -0.0617,
+    "s1f2": -0.0735,
+    "s2f0": -0.056,
+    "s2f1": -0.0383,
+    "s2f2": -0.0028,
+    "s3f0": -0.0174,
+    "s3f1": -0.0069,
+    "s3f2": -0.0506,
+    "s4f0": -0.0715,
+    "s4f1": -0.0291,
+    "s4f2": -0.0404,
+    "s5f0": -0.042,
+    "s5f1": -0.0002,
+    "s5f2": -0.0149
+   }
+  },
+  "A1-A2": {
+   "n": 15,
+   "mean": -0.05767318773923824,
+   "std": 0.09950869093744157,
+   "improved_folds": 5,
+   "per_fold": {
+    "s1f0": 0.125,
+    "s1f1": -0.2234,
+    "s1f2": 0.0439,
+    "s2f0": -0.0099,
+    "s2f1": -0.03,
+    "s2f2": -0.1883,
+    "s3f0": 0.0221,
+    "s3f1": -0.181,
+    "s3f2": -0.0291,
+    "s4f0": -0.2134,
+    "s4f1": -0.0521,
+    "s4f2": -0.1055,
+    "s5f0": -0.0316,
+    "s5f1": 0.004,
+    "s5f2": 0.0041
+   }
+  },
+  "A3-A1": {
+   "n": 15,
+   "mean": 0.08121511317150538,
+   "std": 0.10143791215944284,
+   "improved_folds": 12,
+   "per_fold": {
+    "s1f0": 0.0221,
+    "s1f1": 0.2156,
+    "s1f2": 0.0594,
+    "s2f0": 0.0828,
+    "s2f1": 0.0484,
+    "s2f2": 0.1466,
+    "s3f0": -0.0952,
+    "s3f1": 0.191,
+    "s3f2": 0.0707,
+    "s4f0": 0.3122,
+    "s4f1": 0.0394,
+    "s4f2": 0.099,
+    "s5f0": 0.098,
+    "s5f1": -0.0191,
+    "s5f2": -0.0526
+   }
+  },
+  "A3-A0": {
+   "n": 15,
+   "mean": -0.01346767270513029,
+   "std": 0.0468749940945271,
+   "improved_folds": 6,
+   "per_fold": {
+    "s1f0": 0.0973,
+    "s1f1": -0.0695,
+    "s1f2": 0.0297,
+    "s2f0": 0.0169,
+    "s2f1": -0.0199,
+    "s2f2": -0.0445,
+    "s3f0": -0.0905,
+    "s3f1": 0.0031,
+    "s3f2": -0.0089,
+    "s4f0": 0.0274,
+    "s4f1": -0.0417,
+    "s4f2": -0.047,
+    "s5f0": 0.0244,
+    "s5f1": -0.0153,
+    "s5f2": -0.0635
+   }
+  },
+  "A3-R_exp": {
+   "n": 15,
+   "mean": 0.026709520225753437,
+   "std": 0.05399240850627319,
+   "improved_folds": 11,
+   "per_fold": {
+    "s1f0": 0.1198,
+    "s1f1": 0.006,
+    "s1f2": 0.0069,
+    "s2f0": 0.0723,
+    "s2f1": 0.0422,
+    "s2f2": 0.0143,
+    "s3f0": -0.0692,
+    "s3f1": 0.0279,
+    "s3f2": 0.082,
+    "s4f0": 0.0995,
+    "s4f1": -0.0406,
+    "s4f2": -0.002,
+    "s5f0": 0.0563,
+    "s5f1": 0.0457,
+    "s5f2": -0.0607
+   }
+  },
+  "A1-R_exp": {
+   "n": 15,
+   "mean": -0.05450559294575195,
+   "std": 0.09112682506592401,
+   "improved_folds": 4,
+   "per_fold": {
+    "s1f0": 0.0977,
+    "s1f1": -0.2095,
+    "s1f2": -0.0524,
+    "s2f0": -0.0105,
+    "s2f1": -0.0061,
+    "s2f2": -0.1323,
+    "s3f0": 0.0261,
+    "s3f1": -0.1631,
+    "s3f2": 0.0113,
+    "s4f0": -0.2127,
+    "s4f1": -0.0801,
+    "s4f2": -0.101,
+    "s5f0": -0.0416,
+    "s5f1": 0.0649,
+    "s5f2": -0.0081
+   }
+  },
+  "A3s-A3": {
+   "n": 15,
+   "mean": -0.015676958683650537,
+   "std": 0.027004611874774764,
+   "improved_folds": 4,
+   "per_fold": {
+    "s1f0": -0.0009,
+    "s1f1": -0.0293,
+    "s1f2": -0.0431,
+    "s2f0": -0.0261,
+    "s2f1": 0.0246,
+    "s2f2": -0.0123,
+    "s3f0": 0.002,
+    "s3f1": -0.0949,
+    "s3f2": 0.006,
+    "s4f0": 0.0128,
+    "s4f1": -0.0176,
+    "s4f2": -0.0234,
+    "s5f0": -0.0145,
+    "s5f1": -0.0061,
+    "s5f2": -0.0121
+   }
+  }
+ },
+ "decision": {
+  "status": "不符合，不採用",
+  "criteria": {
+   "1_macro_f1": {
+    "gain": 0.08121511317150543,
+    "need_gain": 0.03,
+    "half_std_A1": 0.04345850990805471,
+    "improved_folds": 12,
+    "need_folds": 10,
+    "pass": true
+   },
+   "2_fault_recall": {
+    "oa_damper_stuck": {
+     "A3": 0.4666666666666666,
+     "A1": 0.40555555555555556,
+     "pass": true
+    },
+    "incorrect_economizer_setpoint": {
+     "A3": 0.34444444444444444,
+     "A1": 0.25972222222222224,
+     "pass": true
+    },
+    "supply_air_temperature_sensor_bias": {
+     "A3": 0.3625,
+     "A1": 0.23611111111111113,
+     "pass": true
+    },
+    "pass": true
+   },
+   "3_ece": {
+    "A3": 0.19653529216158566,
+    "A1": 0.2687314392912748,
+    "pass": true
+   },
+   "4_coverage": {
+    "A3": 0.09458394988110749,
+    "A1": 0.09707461884464468,
+    "pass": false
+   },
+   "5_false_alarm_and_selective": {
+    "false_alarm": {
+     "A3": 0.09186379928315412,
+     "A1": 0.08193207031916709
+    },
+    "selective_accuracy": {
+     "A3": 0.8271275762661129,
+     "A1": 0.6902283363832488,
+     "folds_defined": [
+      15,
+      15
+     ]
+    },
+    "pass": true
+   }
+  }
+ },
+ "unevaluable_folds": []
+}
