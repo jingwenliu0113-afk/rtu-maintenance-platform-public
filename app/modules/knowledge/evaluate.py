@@ -3,6 +3,7 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
 
     python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl），規則版
     python -m app.modules.knowledge.evaluate --method rag             同一批題目跑 AI 版（整條流程：檢索＋重新排序＋Gemma 4）
+    python -m app.modules.knowledge.evaluate --method rag --questions M4-Q-019,M4-Q-021   只跑這幾題
     python -m app.modules.knowledge.evaluate --method rag --llm-passages 5 --passage-chars 0 --max-answer-chars 0
                                                                       換交給 Gemma 的方式比較（見 rag.LLMSettings；0＝不限）
     python -m app.modules.knowledge.evaluate --sheet 題目表.csv        用 development 題目表先試跑（還沒核對的草稿也行）
@@ -327,6 +328,7 @@ def main() -> int:
     parser.add_argument("--split", choices=("development", "holdout"), default="development")
     parser.add_argument("--official", action="store_true", help="鎖定測試的正式評分（只給組長用）")
     parser.add_argument("--sheet", type=Path, help="改用 development 題目表（CSV）")
+    parser.add_argument("--questions", help="只跑這幾題（題號用逗號分開，例如 M4-Q-019,M4-Q-021；先快速看某幾題用）")
     parser.add_argument("--method", choices=("baseline", "rag"), default="baseline",
                         help="baseline＝規則版；rag＝AI 版（要裝 requirements-m4-models.txt、下載模型，Gemma 4 沒開時會列原文）")
     defaults = rag.DEFAULT_LLM_SETTINGS
@@ -356,6 +358,13 @@ def main() -> int:
             questions, source = questions_from_sheet(args.sheet), f"sheet:{args.sheet.name}"
         else:
             questions, source = questions_from_plan(QUESTION_PLAN, args.split), "question_plan.jsonl"
+        if args.questions:
+            wanted = {item.strip() for item in args.questions.split(",") if item.strip()}
+            missing = wanted - {question["question_id"] for question in questions}
+            if missing:
+                raise EvaluationError(f"這個 split 裡沒有這些題號：{'、'.join(sorted(missing))}")
+            questions = [question for question in questions if question["question_id"] in wanted]
+            source += f"（只跑 {len(questions)} 題）"
         if not 1 <= args.llm_passages <= 5:
             raise EvaluationError("--llm-passages 要是 1～5")
         settings = rag.LLMSettings(passages=args.llm_passages, prompt=args.prompt,
@@ -378,7 +387,8 @@ def main() -> int:
                + ("_ac" if settings.auto_cite else "")
                + (f"_m{settings.answer_max_length}" if settings.answer_max_length else "")
                + ("_1p" if settings.single_paragraph else ""))
-    output = RUNS_DIR / f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}.json"
+    output = RUNS_DIR / (f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}"
+                         f"{'_partial' if args.questions else ''}.json")
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     summary = report["summary"]
