@@ -342,6 +342,8 @@ def main() -> int:
                         help="AI 版：JSON Schema 裡 answer 的 maxLength（0＝不用；先跑 check_ollama_schema 確認 Ollama 會照做）")
     parser.add_argument("--single-paragraph", action=argparse.BooleanOptionalAction, default=defaults.single_paragraph,
                         help="AI 版：JSON Schema 規定 answer 寫成一段、不能換行")
+    parser.add_argument("--length-in-pattern", action=argparse.BooleanOptionalAction, default=defaults.length_in_pattern,
+                        help="AI 版：長度上限也寫進 pattern（check_ollama_schema 說要加時才加）")
     parser.add_argument("--max-answer-chars", type=int, default=defaults.max_answer_chars,
                         help="AI 版：答案最多幾個字（0＝不限；不加＝正式設定）")
     parser.add_argument("--passage-chars", type=int, default=defaults.passage_chars,
@@ -371,7 +373,7 @@ def main() -> int:
                                    max_answer_chars=args.max_answer_chars or None, citation_mode=args.citation_mode,
                                    passage_chars=args.passage_chars or None, auto_cite=args.auto_cite,
                                    answer_max_length=args.answer_max_length or None,
-                                   single_paragraph=args.single_paragraph)
+                                   single_paragraph=args.single_paragraph, length_in_pattern=args.length_in_pattern)
         report = evaluate(questions, args.method, args.split, source, settings)
     except (EvaluationError, RuntimeError) as error:
         print(f"沒有完成：{error}", file=sys.stderr)
@@ -386,7 +388,8 @@ def main() -> int:
                + (f"_t{settings.passage_chars}" if settings.passage_chars else "")
                + ("_ac" if settings.auto_cite else "")
                + (f"_m{settings.answer_max_length}" if settings.answer_max_length else "")
-               + ("_1p" if settings.single_paragraph else ""))
+               + ("_1p" if settings.single_paragraph else "")
+               + ("_lp" if settings.length_in_pattern else ""))
     output = RUNS_DIR / (f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}"
                          f"{'_partial' if args.questions else ''}.json")
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")

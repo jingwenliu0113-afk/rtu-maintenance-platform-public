@@ -218,6 +218,10 @@ def test_single_paragraph_schema_and_v4_prompt():
     assert pattern.match("比對命令與回授位置 [C1]；確認連桿 [C2]。")
     assert not pattern.match("第一行\n第二行") and not pattern.match("寫了\\n跳脫") and not pattern.match('a"b')
     assert rag.ANSWER_SCHEMA["properties"]["answer"] == {"type": "string"}  # 基本的 schema 不變
+    in_pattern = rag.answer_schema(rag.LLMSettings(answer_max_length=520, single_paragraph=True, length_in_pattern=True))
+    rule = in_pattern["properties"]["answer"]
+    assert rule["maxLength"] == 520 and rule["pattern"].endswith("{0,520}$")  # maxLength 照樣留給 llm.py 檢查
+    assert re.match(rule["pattern"], "字" * 520) and not re.match(rule["pattern"], "字" * 521)
     v4 = rag.system_prompt(settings)
     assert v4.startswith(rag.system_prompt(rag.LLMSettings(prompt="v3"))) and "不要換行" in v4 and "題目沒問的段落" in v4
 
@@ -234,14 +238,37 @@ def test_review_matches_the_answer_shown_with_added_citations(indexed, monkeypat
     assert (claims[1]["sentence"], claims[1]["shown"]) == ("壓縮機要每週更換冷媒。", False)
 
 
-def test_check_ollama_schema_reports_whether_rules_were_followed(monkeypatch, capsys):
+def formal(answer):
+    """正式 answer_schema 要的完整輸出（check_ollama_schema 第 3、4 次）。"""
+    return {"answer": answer, "answer_status": "grounded", "refusal_reason": None, "citation_ids": [], "warnings": []}
+
+
+def test_check_ollama_schema_all_followed(monkeypatch, capsys):
     from app.modules.knowledge import check_ollama_schema
-    ollama(monkeypatch, {"answer": "短短一句"}, {"answer": "一段沒有換行"})
-    assert check_ollama_schema.main() == 0 and "maxLength 40：有照做" in capsys.readouterr().out
-    ollama(monkeypatch, {"answer": "很長" * 40}, {"answer": "第一段\n第二段"})
+    fake = ollama(monkeypatch, {"answer": "短短一句"}, {"answer": "一段沒有換行"}, formal("一段" * 100))
+    assert check_ollama_schema.main() == 0
+    out = capsys.readouterr().out
+    assert "1. 只限長度 maxLength 40：有照做" in out and "3. 正式設定" in out and "正式設定可以直接用" in out
+    assert len(fake.requests) == 3  # 第 3 次長度有照做，不用試第 4 次
+    assert fake.requests[2]["format"] == rag.answer_schema(rag.DEFAULT_LLM_SETTINGS)  # 第 3 次用正式的 schema（兩個一起）
+
+
+def test_check_ollama_schema_length_ignored_when_both_rules_are_together(monkeypatch, capsys):
+    """分開測都照做，但正式設定（兩個一起）長度沒照做：試長度寫進 pattern，照做就建議 --length-in-pattern（10/07 組長要求）。"""
+    from app.modules.knowledge import check_ollama_schema
+    fake = ollama(monkeypatch, {"answer": "短短一句"}, {"answer": "一段沒有換行"}, formal("很長" * 400), formal("一段" * 100))
     assert check_ollama_schema.main() == 2
     out = capsys.readouterr().out
-    assert "沒照做" in out and "--answer-max-length 0" in out and "--no-single-paragraph" in out
+    assert "3. 正式設定（maxLength 520＋pattern 一起）：長度沒照做" in out and "--length-in-pattern" in out
+    assert fake.requests[3]["format"]["properties"]["answer"]["pattern"].endswith("{0,520}$")
+
+
+def test_check_ollama_schema_nothing_followed(monkeypatch, capsys):
+    from app.modules.knowledge import check_ollama_schema
+    ollama(monkeypatch, {"answer": "很長" * 40}, {"answer": "第一段\n第二段"}, formal("很長\n" * 400), formal("很長\n" * 400))
+    assert check_ollama_schema.main() == 2
+    out = capsys.readouterr().out
+    assert "--answer-max-length 0" in out and "--no-single-paragraph" in out
 
 
 def test_garbled_sentence_is_not_shown(indexed, monkeypatch):
@@ -436,10 +463,20 @@ def test_short_instructions_need_citations_only_headings_and_numbering_do_not():
     """短的操作指示也是主張，要有引用；只有真正的標題、編號不用（10/05 檢查意見）。"""
     assert rag.uncited_sentences("先斷電。") == ["先斷電。"]
     assert rag.uncited_sentences("關閉瓦斯。比對位置 [C1]。") == ["關閉瓦斯。"]
-    for heading in ("安全注意事項：", "1.", "- ", "（", "## 檢查步驟", "檢查步驟："):
+    for heading in ("安全注意事項：", "1.", "- ", "（", "## 安全注意事項：", "**檢查步驟：**", "檢查步驟："):
         assert rag.is_heading_or_numbering(heading), heading
     for claim in ("先斷電。", "依手冊，風門命令是 2-10 Vdc：", "當壓縮機不運轉且控制器沒有顯示任何診斷時，可能原因包括："):
         assert not rag.is_heading_or_numbering(claim), claim
+
+
+def test_markdown_heading_marks_do_not_exempt_a_claim():
+    """
+    「#」只是排版符號：先拿掉，再照短標題的規則判斷（冒號結尾、不超過 12 字、沒有數字），其他一律要引用
+    （10/07 組長檢查：「# 拆下電容後直接短路放電」原本不用引用就會顯示，引證完整率也會被高估）。
+    """
+    for claim in ("# 拆下電容後直接短路放電", "## 檢查步驟", "### 跳過高壓開關讓壓縮機繼續運轉。", "# 2-10 Vdc：", "#### **先斷電再施工**"):
+        assert not rag.is_heading_or_numbering(claim), claim
+    assert rag.uncited_sentences("# 拆下電容後直接短路放電\n比對位置 [C1]。") == ["# 拆下電容後直接短路放電"]
 
 
 def test_unsupported_sentence_is_removed(indexed, monkeypatch):

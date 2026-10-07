@@ -88,7 +88,11 @@ def answer_schema(settings: "LLMSettings") -> dict[str, Any]:
     if settings.answer_max_length:
         schema["properties"]["answer"]["maxLength"] = settings.answer_max_length
     if settings.single_paragraph:
-        schema["properties"]["answer"]["pattern"] = SINGLE_PARAGRAPH_PATTERN
+        pattern = SINGLE_PARAGRAPH_PATTERN
+        if settings.length_in_pattern and settings.answer_max_length:
+            # 長度也寫進 pattern（^[^...]{0,520}$）：Ollama 若同一欄位有 pattern 就不管 maxLength，用這個補上
+            pattern = SINGLE_PARAGRAPH_PATTERN.removesuffix("*$") + f"{{0,{settings.answer_max_length}}}$"
+        schema["properties"]["answer"]["pattern"] = pattern
     return schema
 
 
@@ -187,6 +191,8 @@ class LLMSettings:
     - auto_cite：模型沒標引用的句子，用 reranker 找最支持它的段落，分數至少 AUTO_CITE_MIN_SCORE 才補上編號（標示是系統補的）。
     - answer_max_length：JSON Schema 裡 answer 的 maxLength（含引用標記的字數），Ollama 寫到這裡就得結束（10/07 速度）。
     - single_paragraph：JSON Schema 規定 answer 寫成一段、不能換行（pattern），避免一直換行寫到輸出上限（Q-019）。
+    - length_in_pattern：長度上限也寫進 pattern（{0,N}）。check_ollama_schema 發現兩個一起用時 Ollama 不管長度，才打開；
+      maxLength 照樣留著給 llm.py 檢查。
     - prompt v4（10/07）：v3 再加「寫成一段、不要換行」「只回答題目問的，題目沒問的段落不要另外加」（Q-021 多寫了電容放電的說明）。
     """
     passages: int = 5
@@ -197,6 +203,7 @@ class LLMSettings:
     auto_cite: bool = False
     answer_max_length: int | None = None
     single_paragraph: bool = False
+    length_in_pattern: bool = False
 
 
 # 正式的設定（第 3 週凍結，docs/04 第 12 節）。組長在 Mac 上用 development 30 題比較（p95 照 ceil 算，取第 29 名）：
@@ -379,14 +386,15 @@ def is_heading_or_numbering(sentence: str) -> bool:
     """
     不用附引用的只有真正的標題和編號（10/05 檢查意見：短的操作指示也是主張，不能因為字少就不附引用）：
     - 只有編號或標點（「1.」「-」「。」）；
-    - 很短的小標題：冒號結尾、不超過 12 個字、沒有數字（「安全注意事項：」「檢查步驟：」）；Markdown 標題（# 開頭）。
+    - 很短的小標題：冒號結尾、不超過 12 個字、沒有數字（「安全注意事項：」「檢查步驟：」）。
+    「#」「**」這類排版符號先拿掉再判斷，不會因為寫成 Markdown 標題就不用引用
+    （10/07 組長檢查：「# 拆下電容後直接短路放電」原本會被當成標題放行）。
     其他句子，不論多短（「先斷電。」），都要有引用。
     """
     content = _LIST_MARKER.sub("", _CITATION.sub("", sentence)).strip()
     if not re.search(r"[0-9A-Za-z一-鿿]", content):
         return True
-    if content.startswith("#"):
-        return True
+    content = content.strip("#*_ \t")
     title = content.rstrip("：:").strip()
     return content.endswith(("：", ":")) and len(title) <= 12 and not re.search(r"\d", title)
 
