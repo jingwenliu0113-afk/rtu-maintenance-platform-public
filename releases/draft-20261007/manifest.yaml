@@ -2,20 +2,20 @@
 # 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置）；「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。
 # 不放任何密鑰。
 release:
-  release_id: draft-20261006
+  release_id: draft-20261007
   status: draft
-  created_at: '2026-10-06T23:54:54+08:00'
+  created_at: '2026-10-07T10:31:57+08:00'
   created_by: 組長
 git:
-  commit: fb05c5fe9f1c22c3445a71e19b7c65d774fb7932
+  commit: dbbc067b926a02bf3388c5db18040d8fa99917e9
   tag: null
   uncommitted_changes: false
 api:
   openapi:
     path: docs/openapi.json
-    sha256: 52b1797e85be6adc93f71eb5d63d4d3a120542a65854e0fda292cd9b41c7ea58
+    sha256: 35aeaf943993de5c420538a49ce0594de496d83da438064d4775649361353db6
 database:
-  migration_revision: 005_m4_knowledge_index.sql
+  migration_revision: 006_m4_chunk_embeddings.sql
   migrations:
   - path: db/migrations/001_core_tables.sql
     sha256: 367c65a8bae5ee8183646a99e898fd58366526ed2aa33bc6998acde30cb0ec86
@@ -27,6 +27,8 @@ database:
     sha256: b7f921e1148f305927a47a95aad7e5a3cb3aa61ebbc2b7942d76f51b285b7da5
   - path: db/migrations/005_m4_knowledge_index.sql
     sha256: 4705d89057e86fa474b4d893d7dfb4e86f8dd28423939caed3972b7cdebe6472
+  - path: db/migrations/006_m4_chunk_embeddings.sql
+    sha256: 909ff27afc3ac35dd0c5334fc0c90bb38302d9deca4336de86a12e2d5153ff68
   seed:
     path: db/seed.sql
     sha256: c7617e21915ba72424fb57a8c8ff9b60829213a9a79072a85035b601d8762b84
@@ -54,7 +56,7 @@ datasets:
     m4:
       path: data_factory/releases/draft-v001/m4
       files: 4
-      sha256: ec3793b06c87a0c1943cbee91f8919f8d0b10e06b5dd06a67b9631a6dbc8a30f
+      sha256: 93e2bfa14b26b4aa469e368b652083a139af952b7884cc3d456a193340e35ac8
     m5:
       path: data_factory/releases/draft-v001/m5
       files: 1
@@ -114,7 +116,7 @@ models:
 rag:
   rag_manifest:
     path: data_factory/releases/draft-v001/m4/rag_manifest.yaml
-    sha256: 872a9c3fc554e80214f7051f40f0c8ca83876ca0b6a5642f59fea96c65f507f8
+    sha256: 7ca35aaf4a4fea9ffadc4789209e466832ba4c5e8edcfc5002d3c3511ce456da
   corpus:
     path: data_factory/releases/draft-v001/m4/document_manifest.csv
     sha256: 4300142fea54d54e8f16e44c340e1ef6d04707c144dd8430d9ed57b9d22b11fc
@@ -122,11 +124,36 @@ rag:
   - LBNL-RTU-DATASET-GUIDE-2022
   - TRANE-PRECEDENT-OWNER-RT-SVU03L-EN
   - TRANE-RELIATEL-SERVICE-RT-SVD03N-EN
-  index_version: rtu-kb-v1-4da87f59
+  index_version: rtu-kb-v2-8b27bab2
   chunk_set_sha256: 4da87f59d2fb4c5bbd54268b1316b4a18101eb5fe2ad97bb9f5a02e62816ea05
   extractor: poppler pdftotext 26.09.0
-  embedding: 待補（rag_manifest.yaml 還沒有 embedding）
-  reranker: 待補（rag_manifest.yaml 還沒有 reranker）
+  embedding:
+    model: BAAI/bge-m3
+    revision: 5617a9f61b028005a4858fdac845db406aefb181
+    license: MIT
+    files:
+      1_Pooling/config.json: e54c164a07274f2eb45bb724f54a79d1efcc90c41573887cd9a29aeee0597352
+      config.json: 26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa
+      config_sentence_transformers.json: 1eef72430e7194a1e59680e635aed81ffa083f05668dbc5bb1c56c04c0999c38
+      modules.json: 84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf
+      pytorch_model.bin: b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38
+      sentence_bert_config.json: eb9b44b13c0f52a3b3685c3b1cbdea1ba8b04bea123b98f61610048940776eb1
+      sentencepiece.bpe.model: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
+      special_tokens_map.json: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
+      tokenizer.json: 21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08
+      tokenizer_config.json: a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4
+    dim: 1024
+  reranker:
+    model: BAAI/bge-reranker-v2-m3
+    revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+    license: Apache-2.0
+    files:
+      config.json: 13dcd6c31d9fec9d1d8e158702072f62d7fa7d312a64b9fe057bec9a08cfe41a
+      model.safetensors: d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286
+      sentencepiece.bpe.model: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
+      special_tokens_map.json: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
+      tokenizer.json: 69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15
+      tokenizer_config.json: 7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4
 environment:
   python: 3.13.9
   platform: Darwin 27.0.1 arm64
@@ -139,11 +166,11 @@ environment:
     sha256: fa53eb0406f83408670b04c23c860242ee784992bce6a2c2df138b596ca689e0
   runtimes:
     docker: 29.8.1
-    ollama: client version is 0.35.0
+    ollama: ollama version is 0.35.0
     tesseract: tesseract 5.5.3
     pdftotext: pdftotext version 26.09.0
 tests:
-  ci: GitHub Actions「契約測試」：看 commit fb05c5f 的自動檢查
+  ci: GitHub Actions「契約測試」：看 commit dbbc067 的自動檢查
   reports:
     golden_case: 待填
     contract: 待填
