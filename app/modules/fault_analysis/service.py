@@ -3,13 +3,18 @@ M3 分析流程（docs/03 第 4.2、9 節）：
 
   1. 資料品質檢查 → 不合格：unknown，說明原因（失敗類型 1）
   2. 風機沒運轉／運轉資料不足 → unknown
-  3. AI 模型（Random Forest＋校準）
-       模型檔不存在、損毀或 scikit-learn 版本不符 → 改用規則版，method=fallback_rule_based（失敗類型 3）
+  3. 正式判斷用規則版（locked test 後依 REPORT 6.1 第 5 條切換：test 上規則版 macro-F1 0.423 高於 AI 0.365）
+       method=rule_based，信心是 null（規則版沒有機率，不虛構）
+       規則版無法使用 → 正式判斷停止，回 unknown；AI 對照仍附上，只供參考
+  4. AI（Random Forest＋校準）每次照算，當第二意見放在 ai_comparison：四類機率、前兩名、判斷依據
+       模型檔不存在、損毀或 scikit-learn 版本不符 → 沒有 AI 對照，method=fallback_rule_based（失敗類型 3）
        規則版也無法使用 → unknown，停止自動判斷
-  4. 信心低於門檻或前兩名太接近 → unknown，needs_human_review=true（失敗類型 2）
-  5. 傾向「正常／Economizer 設定異常」但兩者在這段時間物理上無法區分 → unknown（AI 與規則版都適用）
+  5. 兩個方法判斷不一樣，或 AI 沒把握（低於拒答門檻、類別接近、看不出來）→ low_confidence 與 needs_human_review
+     都是 true，原因寫進 warnings（M5 與整合頁看 low_confidence 加警告）
+  6. 規則版判「正常／Economizer 設定異常」但兩者在這段時間物理上無法區分 → unknown（兩個方法都適用）
 
-每一次 fallback 或拒答都寫 audit log，不會靜默切換。
+「規則版＋AI 第二意見」的顯示與人工確認方式是看過 test 之後才決定的，效果不能再用 test 評估（REPORT 第 6 節）。
+每一次 fallback、拒答或第二意見不一致都寫 audit log，不會靜默切換。
 """
 
 import os
@@ -99,6 +104,7 @@ def _model_evidence(fault_analysis_id: str, features: dict[str, float], contribu
         items.append({
             "type": "model_feature",
             "id": f"{fault_analysis_id}:{name}",
+            "source": "ai_comparison",
             "feature": name,
             "feature_name_zh": FEATURE_NAMES_ZH[name],
             "value": round(float(features[name]), 4),
@@ -131,7 +137,8 @@ def _model_explanation(forest_classes: list[str], bias: np.ndarray, contribution
 
 def _rule_evidence(fault_analysis_id: str, result: baseline.BaselineResult) -> list[dict[str, Any]]:
     return [
-        {"type": "model_feature", "id": f"{fault_analysis_id}:rule:{item['feature']}", "rule_version": result.version, **item}
+        {"type": "model_feature", "id": f"{fault_analysis_id}:rule:{item['feature']}", "source": "rule_baseline",
+         "rule_version": result.version, **item}
         for item in result.evidence
     ]
 
@@ -157,7 +164,8 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
         "abstention_reason": None,
         "warnings": [],
         "evidence": [],
-        "explanation": None,   # 判斷依據解釋的是哪個模型（校準前 Random Forest 或規則版）與其限制
+        "explanation": None,   # 正式判斷（規則版）的依據說明
+        "ai_comparison": None,  # AI 第二意見：四類機率、前兩名、判斷依據（模型不能用時是 None）
         # 判斷過程（拒答、fallback、規則版不可用…），建立分析時整份寫進共用稽核紀錄，不會靜默切換
         "decision_trail": [],
         "fallback_used": False,
@@ -200,6 +208,63 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
     return record
 
 
+AI_COMPARISON_NOTE = ("AI 對照（第二意見）：正式判斷是規則版。locked test 上 AI macro-F1 0.365、規則版 0.423（REPORT 6.2），"
+                      "依 REPORT 6.1 第 5 條改用規則版；AI 的機率與依據只供主管參考，信心不是正式判斷的信心。")
+
+
+def _ai_opinion(fault_analysis_id: str, features: dict[str, float], bundle) -> dict[str, Any]:
+    """AI 照原本的方式算（模型、校準、拒答門檻都不變），結果只當第二意見。"""
+    vector = to_vector(features).reshape(1, -1)
+    proba = bundle.calibrator.predict_proba(vector)[0]
+    probabilities = {str(c): round(float(p), 4) for c, p in zip(bundle.classes, proba)}
+    order = np.argsort(-proba)
+    top, second = int(order[0]), int(order[1])
+    top_label, second_label = str(bundle.classes[top]), str(bundle.classes[second])
+    bias, contributions = forest_contributions(bundle.forest, vector[0])
+    forest_classes = [str(c) for c in bundle.forest.classes_]
+    forest_index = forest_classes.index(top_label)
+    reason, kind = None, None
+    if proba[top] < bundle.confidence_threshold or float(proba[top] - proba[second]) < bundle.margin_threshold:
+        reason, kind = (f"信心不足或類別接近：最高為「{LABEL_NAMES_ZH[top_label]}」{proba[top]:.0%}、"
+                        f"其次「{LABEL_NAMES_ZH[second_label]}」{proba[second]:.0%}，未達門檻 {bundle.confidence_threshold:.0%}"), "low_confidence"
+    elif unobservable_reason(features, top_label):
+        reason, kind = unobservable_reason(features, top_label), "unobservable"
+    return {
+        "note": AI_COMPARISON_NOTE,
+        "model_version": bundle.version,
+        "label": top_label,
+        "confidence": round(float(proba[top]), 4),
+        "class_probabilities": {label: probabilities.get(label, 0.0) for label in KNOWN_LABELS},
+        "top2": [{"label": top_label, "probability": round(float(proba[top]), 4)},
+                 {"label": second_label, "probability": round(float(proba[second]), 4)}],
+        "abstained": reason is not None,
+        "abstention_kind": kind,
+        "abstention_reason": reason,
+        "evidence": _model_evidence(fault_analysis_id, features, contributions, forest_index, top_label),
+        "explanation": _model_explanation(forest_classes, bias, contributions, forest_index, top_label, float(proba[top])),
+    }
+
+
+def _rule_explanation(rule_result: baseline.BaselineResult) -> dict[str, Any]:
+    return {"method": "rule_thresholds", "explains": "rule_baseline", "explained_label": rule_result.label,
+            "rule_version": rule_result.version,
+            "limitations": ["依據是規則實際比對的特徵與門檻，直接對應規則版的判斷；規則版沒有機率，不顯示信心。"]}
+
+
+def _second_opinion_concern(rule_label: str, ai: dict[str, Any] | None) -> str | None:
+    """兩個方法判斷不一樣，或 AI 沒把握時，回傳要寫進 warnings 的原因；一致而且 AI 有把握時回 None。"""
+    if ai is None:
+        return None
+    rule_zh, ai_zh = LABEL_NAMES_ZH[rule_label], LABEL_NAMES_ZH[ai["label"]]
+    if ai["abstention_kind"] == "low_confidence":
+        return f"規則版判{rule_zh}，AI 沒把握（{ai['confidence']:.2f}），請人工確認"
+    if ai["abstention_kind"] == "unobservable":
+        return f"規則版判{rule_zh}，AI 認為這段時間看不出來（AI 最傾向{ai_zh} {ai['confidence']:.2f}），請人工確認"
+    if ai["label"] != rule_label:
+        return f"規則版判{rule_zh}，AI 判{ai_zh}（{ai['confidence']:.2f}），兩者不同，請人工確認"
+    return None
+
+
 def _predict(record: dict[str, Any], features: dict[str, float], rule_result: baseline.BaselineResult | None,
              abstain) -> None:
     fault_analysis_id = record["fault_analysis_id"]
@@ -207,68 +272,48 @@ def _predict(record: dict[str, Any], features: dict[str, float], rule_result: ba
         bundle = load_model(model_path())
         if bundle.feature_names != FEATURE_NAMES:
             raise ModelUnavailable("模型的特徵版本與程式不符")
+        model_error = None
     except ModelUnavailable as exc:
-        if rule_result is None:
+        bundle, model_error = None, str(exc)
+    ai = _ai_opinion(fault_analysis_id, features, bundle) if bundle is not None else None
+    record["ai_comparison"] = ai
+
+    if rule_result is None:
+        if ai is None:
             # 模型與規則版都不能用：停止自動判斷（docs/03 第 9 節）
-            record["decision_trail"].append({"event": "automatic_judgement_stopped", "reason": str(exc)})
-            abstain(f"AI 模型與規則版都無法使用（{exc}），已停止自動判斷，請人工判斷", "none", "unavailable")
+            record["decision_trail"].append({"event": "automatic_judgement_stopped", "reason": model_error})
+            abstain(f"AI 模型與規則版都無法使用（{model_error}），已停止自動判斷，請人工判斷", "none", "unavailable")
             return
-        # 失敗類型 3：退回版本化規則，畫面標示 fallback_rule_based，並寫 audit
-        record["warnings"].append(f"AI 模型無法使用（{exc}），已改用規則版 {rule_result.version} 判斷，請人工確認")
-        record["evidence"] = _rule_evidence(fault_analysis_id, rule_result)
-        record["explanation"] = {"method": "rule_thresholds", "explains": "rule_baseline", "explained_label": rule_result.label,
-                                 "rule_version": rule_result.version,
-                                 "limitations": ["依據是規則實際比對的特徵與門檻，直接對應規則版的判斷；規則版沒有機率，不顯示信心。"]}
+        # 正式判斷（規則版）不能用：停止正式判斷，不讓 test 上輸給規則版的 AI 頂上；AI 對照照樣附上
+        record["evidence"] = list(ai["evidence"])
+        record["decision_trail"].append({"event": "formal_judgement_stopped", "reason": "規則版無法使用"})
+        abstain("規則版（正式判斷）無法使用，已停止正式判斷；AI 對照只供參考，請人工判斷", "none", "unavailable")
+        return
+
+    record["evidence"] = _rule_evidence(fault_analysis_id, rule_result) + (list(ai["evidence"]) if ai else [])
+    record["explanation"] = _rule_explanation(rule_result)
+    if ai is None:
+        # 失敗類型 3：沒有 AI 對照，只剩規則版；畫面標示 fallback_rule_based，並寫 audit
+        method = "fallback_rule_based"
         record["fallback_used"] = True
-        record["decision_trail"].append({"event": "model_fallback", "reason": str(exc),
+        record["warnings"].append(f"AI 對照無法使用（{model_error}），只有規則版 {rule_result.version} 的判斷、"
+                                  "沒有第二意見，請人工確認")
+        record["decision_trail"].append({"event": "model_fallback", "reason": model_error,
                                          "fallback_version": rule_result.version})
-        reason = unobservable_reason(features, rule_result.label)
-        if reason:
-            abstain(reason, "fallback_rule_based", rule_result.version)
-            return
-        record.update(label=rule_result.label, low_confidence=False, method="fallback_rule_based",
-                      model_version=rule_result.version, status="partial", needs_human_review=True)
-        return
+    else:
+        method = "rule_based"
 
-    vector = to_vector(features).reshape(1, -1)
-    proba = bundle.calibrator.predict_proba(vector)[0]
-    probabilities = {str(c): round(float(p), 4) for c, p in zip(bundle.classes, proba)}
-    record["class_probabilities"] = {label: probabilities.get(label, 0.0) for label in KNOWN_LABELS}
-    order = np.argsort(-proba)
-    top, second = int(order[0]), int(order[1])
-    top_label = bundle.classes[top]
-    record["confidence"] = round(float(proba[top]), 4)
-    bias, contributions = forest_contributions(bundle.forest, vector[0])
-    forest_classes = [str(c) for c in bundle.forest.classes_]
-    forest_index = forest_classes.index(top_label)
-    record["evidence"] = _model_evidence(fault_analysis_id, features, contributions, forest_index, top_label)
-    explanation = _model_explanation(forest_classes, bias, contributions, forest_index, top_label, float(proba[top]))
-    record["explanation"] = explanation
-    consistent = explanation["same_class_before_and_after_calibration"]
-    if not consistent:
-        record["warnings"].append(
-            f"判斷依據說明的是校準前模型對「{LABEL_NAMES_ZH[top_label]}」的機率"
-            f"（{explanation['uncalibrated_probability']:.0%}）；校準前模型最傾向的是"
-            f"「{LABEL_NAMES_ZH[explanation['uncalibrated_top_label']]}」，校準後才變成「{LABEL_NAMES_ZH[top_label]}」，"
-            "依據與最終類別不完全對應，請人工確認"
-        )
-
-    margin = float(proba[top] - proba[second])
-    if proba[top] < bundle.confidence_threshold or margin < bundle.margin_threshold:
-        abstain(
-            f"信心不足或類別接近：最高為「{LABEL_NAMES_ZH[top_label]}」{proba[top]:.0%}、"
-            f"其次「{LABEL_NAMES_ZH[bundle.classes[second]]}」{proba[second]:.0%}，"
-            f"未達門檻 {bundle.confidence_threshold:.0%}，不硬選故障，需人工複核",
-            "random_forest", bundle.version,
-        )
-        return
-    reason = unobservable_reason(features, top_label)
+    reason = unobservable_reason(features, rule_result.label)
     if reason:
-        abstain(reason, "random_forest", bundle.version)
+        abstain(reason, method, rule_result.version)
         return
-    # 類別不變、信心不變；只是依據和類別對不上時，一律請主管確認
-    record.update(label=top_label, low_confidence=False, method="random_forest", model_version=bundle.version,
-                  status="success", needs_human_review=not consistent)
+    concern = _second_opinion_concern(rule_result.label, ai)
+    if concern:
+        record["warnings"].append(concern)
+        record["decision_trail"].append({"event": "second_opinion_flag", "reason": concern})
+    flagged = ai is None or concern is not None
+    record.update(label=rule_result.label, low_confidence=flagged, method=method, model_version=rule_result.version,
+                  status="partial" if flagged else "success", needs_human_review=flagged)
 
 
 def _timeline_item(event: dict[str, Any]) -> dict[str, Any]:
@@ -287,6 +332,7 @@ def to_envelope(record: dict[str, Any], events: list[dict[str, Any]]) -> Success
     data = {key: record[key] for key in data_keys}
     data["explanation_note"] = NON_CAUSAL_NOTE
     data["explanation"] = record.get("explanation")   # 這個欄位加入前存的分析沒有，回 None
+    data["ai_comparison"] = record.get("ai_comparison")   # 10/7 切換前存的分析沒有，回 None
     data["reviews"] = reviews
     # 這筆分析的稽核時間軸（建立、拒答、fallback、覆核），頁面直接顯示（docs/03 第 7、9 節）
     data["audit_events"] = [_timeline_item(event) for event in events]
