@@ -258,7 +258,7 @@ def test_rule_baseline_method_does_not_call_the_model(fake_model):
     (lambda agent_input: {"suggested_title": "外氣風門已結案"}, "suggested_title"),
     (lambda agent_input: {"safety_notes": ["不需主管確認，技師可以自己處理"]}, "safety_notes"),
     (lambda agent_input: {"suggested_actions": agent_input["upstream"]["knowledge_answer"]["supported_actions"]
-                          + ["更換壓縮機"]}, "suggested_actions[1]"),
+                          + ["更換壓縮機"]}, "手冊沒有這個處置"),
     (lambda agent_input: {"suggested_actions": ["assign 給技師 B"]}, "suggested_actions"),
     (lambda agent_input: {"safety_notes": [f"參考案件 {uuid4()} 的做法"]}, "safety_notes"),
 ], ids=["missing-record", "wrong-version", "foreign-id", "protected-title", "chinese-approve", "chinese-closed",
