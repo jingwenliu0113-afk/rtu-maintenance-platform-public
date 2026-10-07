@@ -1,7 +1,7 @@
 """
 M4 維修知識 RAG 查證 — API 路由（契約 docs/04 第 4.2、4.3 節）
 
-- POST /cases/{case_id}/knowledge-queries             查手冊：第 4 步是規則版（全文檢索前 5 段原文，不用 AI）
+- POST /cases/{case_id}/knowledge-queries             查手冊：method 選 rag（AI 版，預設；rag.py）或 baseline（規則版）
 - GET  /knowledge-answers/{knowledge_answer_id}      查一筆回答（M5 用它拿答案）
 - GET  /knowledge/documents/{document_id}/chunks/{chunk_id}   開啟引用的原文段落
 - POST /knowledge/reindex                            重建索引：只有 Demo 管理（admin）可以用，正式展示不得由 LLM 呼叫
@@ -12,7 +12,6 @@ M4 維修知識 RAG 查證 — API 路由（契約 docs/04 第 4.2、4.3 節）
 
 import time
 from typing import Annotated, Any, Literal
-from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -22,7 +21,7 @@ from app.common import audit, db
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.knowledge import glossary, index, retrieval, store
+from app.modules.knowledge import glossary, index, models, rag, retrieval, store
 from app.modules.knowledge.store import MODULE
 
 router = APIRouter(prefix="/api/v1", tags=["M4 維修知識查證"])
@@ -45,35 +44,13 @@ class KnowledgeQueryRequest(BaseModel):
     source_evidence_ids: list[str] = Field(default_factory=list)
     audience: Literal["supervisor", "technician"] = "supervisor"
     top_k: int = Field(default=5, ge=1, le=5)  # 預設及上限都是 5
-
-
-def _evidence(number: int, hit: retrieval.Hit, index_version: str) -> dict[str, Any]:
-    """
-    一筆引用：citation_id 是 C1、C2……；source_url 開得到那一段原文（不是文件首頁），
-    而且帶著回答建立時的索引版本：之後換了索引，打開的還是當時引用的那段。
-    """
-    return {
-        "type": "document_chunk",
-        "id": hit.chunk_id,
-        "locator": f"page={hit.page}",
-        "citation_id": f"C{number}",
-        "document_id": hit.document_id,
-        "document_title": hit.document_title,
-        "document_version": hit.document_version,
-        "page": hit.page,
-        "printed_page": hit.printed_page,
-        "section": hit.section,
-        "chunk_id": hit.chunk_id,
-        "excerpt": hit.excerpt,
-        "score": hit.score,
-        "source_url": (f"/api/v1/knowledge/documents/{hit.document_id}/chunks/{hit.chunk_id}"
-                       f"?index_version={quote(index_version, safe='')}"),
-    }
+    # 第 6 步加的選填欄位：rag＝AI 版（混合檢索＋重新排序＋本機語言模型），baseline＝規則版（對照組、頁面比較用）
+    method: Literal["rag", "baseline"] = "rag"
 
 
 def baseline_answer(query: str, phrases: list[str], hits: list[retrieval.Hit], index_version: str) -> dict[str, Any]:
     """規則版的回答：找得到就列出原文段落（grounded），找不到就是證據不足（不憑空回答）。"""
-    evidence = [_evidence(number, hit, index_version) for number, hit in enumerate(hits, start=1)]
+    evidence = [retrieval.citation(number, hit, index_version) for number, hit in enumerate(hits, start=1)]
     grounded = bool(evidence)
     refusal = None if grounded else (NO_TERMS if not phrases else NO_HITS)
     return {
@@ -91,6 +68,7 @@ def baseline_answer(query: str, phrases: list[str], hits: list[retrieval.Hit], i
             "needs_human_review": True,  # 規則版只列原文，一定要人讀過才能用
             "warnings": [BASELINE_WARNING],
             "fallback_used": False,
+            "fallback_reason": None,
             "supported_actions": [],  # 規則版不整理處置步驟
             "retrieval": {"index_version": index_version, "returned_k": len(evidence), "query_terms": phrases,
                           "glossary_version": glossary.GLOSSARY_VERSION},
@@ -114,6 +92,11 @@ def answer_envelope(record: dict[str, Any]) -> SuccessEnvelope:
             "method": data["method"],
             "supported_actions": data.get("supported_actions", []),
             "retrieval": data["retrieval"],
+            "fallback_used": data.get("fallback_used", False),
+            "fallback_reason": data.get("fallback_reason"),
+            "models": data.get("models"),
+            "validation": data.get("validation"),
+            "case_context": data.get("case_context"),
         },
         confidence=None,
         evidence=data["evidence"],
@@ -129,18 +112,38 @@ def answer_envelope(record: dict[str, Any]) -> SuccessEnvelope:
 @router.post("/cases/{case_id}/knowledge-queries", response_model=SuccessEnvelope, status_code=201)
 def create_knowledge_query(case_id: str, body: KnowledgeQueryRequest, idempotency_key: IdempotencyKey = None,
                            actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """依案件問題查核准手冊（規則版：全文檢索前 5 段原文），存成一筆回答。"""
+    """
+    依案件問題查核准手冊，存成一筆回答。
+    method=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。
+    method=baseline：規則版（全文檢索前 5 段原文）。
+    """
     store.check_case_access(case_id, actor, store.QUERY_ROLES)
     started = time.perf_counter()
+    case_context = store.fault_context(case_id, body.fault_analysis_id) if body.fault_analysis_id else None
+    retrieved, fallback = None, None
     with db.connect() as conn:
         version = index.active_version(conn)
         if version is None:
             raise ApiError(503, "INDEX_NOT_READY", "知識庫還沒建立索引，請 Demo 管理重建索引", module=MODULE,
                            retryable=True)
-        phrases, hits = retrieval.keyword_search(conn, body.query, version, body.top_k)
-    answer = baseline_answer(body.query, phrases, hits, version)
+        if body.method == "rag":
+            try:
+                retrieved = rag.retrieve(conn, body.query, version, body.top_k,
+                                         label=(case_context or {}).get("label"))
+            except models.ModelUnavailable as error:
+                fallback = error
+        if retrieved is None:
+            phrases, hits = retrieval.keyword_search(conn, body.query, version, body.top_k)
+    if retrieved is not None:  # 叫語言模型要好幾秒，不要佔著資料庫連線
+        answer = rag.answer(body.query, retrieved, version, case_hint_used=bool(retrieved.hint_phrases))
+    else:
+        answer = baseline_answer(body.query, phrases, hits, version)
+        if fallback is not None:
+            answer["data"]["warnings"].insert(0, f"AI 版不能用，已退回規則版：{fallback.message}")
+            answer["data"].update(fallback_used=True, fallback_reason="retrieval_models_unavailable",
+                                  requested_method="rag", fallback_detail=fallback.code)
     answer["data"].update(fault_analysis_id=body.fault_analysis_id, source_evidence_ids=body.source_evidence_ids,
-                          audience=body.audience, top_k=body.top_k,
+                          audience=body.audience, top_k=body.top_k, case_context=case_context,
                           processing_ms=int((time.perf_counter() - started) * 1000))
     record = store.save_answer(case_id, actor, str(uuid4()), idempotency_key, body.model_dump(), answer)
     return answer_envelope(record)

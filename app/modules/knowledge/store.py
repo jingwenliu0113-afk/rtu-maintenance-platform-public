@@ -47,6 +47,26 @@ def check_case_access(case_id: str, actor: Actor, roles: frozenset[str]) -> None
         raise
 
 
+def fault_context(case_id: str, fault_analysis_id: str) -> dict[str, Any]:
+    """
+    請求帶的 M3 故障分析（要是這個案件的）。只拿標籤幫忙找段落：還沒人工確認，不交給語言模型、不當答案根據。
+    找不到就回 found=False（不擋查詢，回應裡看得到沒用上）。
+    """
+    context = {"fault_analysis_id": fault_analysis_id, "found": False, "human_confirmed": False,
+               "used_for": "retrieval_only"}
+    try:
+        fault_analysis_id = str(UUID(fault_analysis_id))
+    except ValueError:
+        return context
+    with db.connect() as conn:
+        row = conn.execute("SELECT label, confidence, model_version FROM fault_analyses "
+                           "WHERE fault_analysis_id = %s AND case_id = %s", (fault_analysis_id, case_id)).fetchone()
+    if row is None:
+        return context
+    return {**context, "found": True, "label": row[0],
+            "confidence": None if row[1] is None else float(row[1]), "model_version": row[2]}
+
+
 def _fingerprint(request: dict[str, Any]) -> str:
     """請求內容的「指紋」：同一個 Idempotency-Key 如果換了內容，指紋就不一樣。"""
     return hashlib.sha256(json.dumps(request, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -98,7 +118,10 @@ def save_answer(case_id: str, actor: Actor, request_id: str, idempotency_key: st
         event = audit.new_event(
             case_id, "knowledge_query", actor, None,
             {"knowledge_answer_id": answer_id, "answer_status": answer["answer_status"],
-             "citation_chunk_ids": [item["chunk_id"] for item in answer["evidence"]]},
+             "citation_chunk_ids": [item["chunk_id"] for item in answer["evidence"]],
+             "fallback_reason": answer["data"].get("fallback_reason"),
+             "validation_passed": (answer["data"].get("validation") or {}).get("passed"),
+             "needs_human_review": answer["data"]["needs_human_review"]},
             request_id, model_version=answer["model_version"], index_version=answer["index_version"],
             fallback_used=bool(answer["data"].get("fallback_used")), method=answer["data"].get("method"))
         audit.append(conn, MODULE, event)
