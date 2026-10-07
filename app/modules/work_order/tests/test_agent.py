@@ -24,12 +24,17 @@ from fastapi.testclient import TestClient
 from app.common import audit, llm
 from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
-from app.modules.work_order import agent, baseline, store, upstream
+from app.modules.work_order import agent, baseline, compare, store, upstream
 from app.modules.work_order.router import router
 from app.modules.work_order.state_machine import RULES
 from app.modules.work_order.tests.conftest import agree
 
 REAL_ASK_MODEL = agent.ask_model  # 真的呼叫模型（只有手動開啟的測試會用）
+
+# 合成的 M4 AI 版答案：第一句是背景說明，後兩句是處置（每句附引用，M4 核對過原文支持）
+DAMPER_ANSWER = ("外氣風門用 2-10 Vdc 訊號控制開度 [C1]。比對外氣風門的命令位置與回授位置 [C1]。"
+                 "量測回授端子的 DC 電壓，確認風門實際開度 [C2]。")
+DAMPER_ACTIONS = ["比對外氣風門的命令位置與回授位置", "量測回授端子的 DC 電壓，確認風門實際開度"]
 
 m5_app = FastAPI()
 register_error_handlers(m5_app)
@@ -59,9 +64,8 @@ def records(label="oa_damper_stuck", low_confidence=False, answer_status="ground
                                        "safety_concern": False}),
         record("fault_analysis", "rtu-fault-v1.0.0", {"label": label, "confidence": 0.45 if low_confidence else 0.87,
                                                        "low_confidence": low_confidence}),
-        record("knowledge_answer", "rtu-kb-v1.0.0", {
-            "answer": "依核准文件，先比對風門命令與回授，再檢查致動器連桿。" if grounded else None,
-            "answer_status": answer_status, "refusal_reason": None if grounded else "找不到核准文件"}),
+        record("knowledge_answer", "rtu-kb-v1.0.0", compare.m4_ai_answer(DAMPER_ANSWER) if grounded else {
+            "answer": None, "answer_status": answer_status, "refusal_reason": "找不到核准文件"}),
     )
 
 
@@ -89,7 +93,9 @@ def test_input_uses_the_selection_format():
     upstream_input = agent_input["upstream"]
     assert (upstream_input["intake"]["id"], upstream_input["intake"]["version"]) == (intake["id"], "intake-v1")
     assert upstream_input["fault_analysis"]["label"] == "oa_damper_stuck"
-    assert upstream_input["knowledge_answer"]["supported_actions"] == [knowledge["data"]["answer"]]
+    # 手冊支持的處置：只有 M4 答案裡的處置句，不是整段答案（組長 10/07 決定）
+    assert upstream_input["knowledge_answer"]["supported_actions"] == DAMPER_ACTIONS
+    assert knowledge["data"]["answer"] not in upstream_input["knowledge_answer"]["supported_actions"]
 
     _, _, refused = records(answer_status="insufficient_evidence")
     assert agent.build_input(intake, fault, refused)["upstream"]["knowledge_answer"]["supported_actions"] == []
@@ -157,15 +163,36 @@ def test_m3_could_not_decide_is_never_a_confirmed_fault(fake_model):
     assert suggestion["suggested_priority"] in ("medium", "high", "critical")
 
 
-def test_without_manual_support_the_rule_checklist_is_kept(fake_model):
-    """查手冊沒有依據：模型的處置是空的（不能自己寫），草稿改列規則版的通用檢查項目，跟警告說的一樣。"""
+@pytest.mark.parametrize("answer_status, code", [("insufficient_evidence", "knowledge_insufficient"),
+                                                  ("grounded", "no_supported_actions")],
+                         ids=["manual-insufficient", "only-background-sentences"])
+def test_no_usable_actions_keeps_the_list_empty_with_a_warning(fake_model, answer_status, code):
+    """
+    沒有可用的處置（查手冊沒依據，或答案裡只有背景說明）：AI 版的建議處置維持空白並加警告；
+    不拿整段回答補，也不改列規則版的通用檢查項目（組長 10/07 決定，取代 9/26 的做法）。
+    """
     fake_model(agree)
-    intake, fault, knowledge = records(answer_status="insufficient_evidence")
+    intake, fault, knowledge = records(answer_status=answer_status)
+    if answer_status == "grounded":
+        knowledge = {**knowledge, "data": compare.m4_ai_answer("外氣風門用 2-10 Vdc 訊號控制開度 [C1]。")}
     suggestion = agent.suggest(intake, fault, knowledge)
-    rule = baseline.suggest(intake["data"], fault["data"], knowledge["data"])
     assert (suggestion["method"], suggestion["fallback_used"]) == ("llm", False)
-    assert suggestion["suggested_actions"] == rule["suggested_actions"]
-    assert baseline.WARNING_MESSAGES["knowledge_insufficient"] in suggestion["warnings"]
+    assert suggestion["suggested_actions"] == []
+    assert code in suggestion["warning_codes"]
+    message = suggestion["warnings"][suggestion["warning_codes"].index(code)]
+    assert "留空" in message and "通用檢查項目" not in message
+    if answer_status != "grounded":  # 查手冊沒依據時只用原本的警告代碼（情境檔的預期警告不變）
+        assert "no_supported_actions" not in suggestion["warning_codes"]
+
+
+def test_ai_actions_keep_their_citations(fake_model):
+    """AI 版的每一項處置都記下出自 M4 答案的哪幾個引用，主管可以點回原文核對。"""
+    fake_model(agree)
+    suggestion = agent.suggest(*records())
+    assert suggestion["suggested_actions"] == DAMPER_ACTIONS
+    assert suggestion["action_citations"] == [{"action": DAMPER_ACTIONS[0], "citation_ids": ["C1"]},
+                                              {"action": DAMPER_ACTIONS[1], "citation_ids": ["C2"]}]
+    assert "no_supported_actions" not in suggestion["warning_codes"]
 
 
 def test_invalid_output_is_repaired_once(fake_model):
@@ -254,12 +281,59 @@ def test_no_invented_actions_without_knowledge_support():
 
 
 def test_normal_wording_and_manual_steps_are_accepted():
-    """「依核准文件」「現場核准 SOP」「待主管核准後再指派」是正常寫法，不算受保護的動作；處置可以把手冊答案分段照抄。"""
-    agent_input = agent.build_input(*records())  # 手冊：依核准文件，先比對風門命令與回授，再檢查致動器連桿。
+    """「依核准文件」「現場核准 SOP」「待主管核准後再指派」是正常寫法，不算受保護的動作；處置可以把手冊支持的處置分段照抄。"""
+    agent_input = agent.build_input(*records())  # 手冊支持的處置：DAMPER_ACTIONS 兩句
     output = {**agree(agent_input), "suggested_title": "待主管核准後再指派技師檢查外氣風門",
-              "suggested_actions": ["先比對風門命令與回授", "再檢查致動器連桿。"],
+              "suggested_actions": ["比對外氣風門的命令位置", "確認風門實際開度。"],
               "safety_notes": ["請依現場核准 SOP 處理"]}
     assert agent.check_output(output, agent_input) == []
+
+
+# ---------- M4 答案裡哪些句子可以當處置（M4／M5 交接；組長 10/07 決定） ----------
+
+def test_actions_are_only_cited_sentences_the_manual_supports():
+    """
+    處置只能用 M4 答案裡「有引用、M4 核對過引用的原文支持、而且是要人去做的動作」的句子；
+    背景說明、原文不支持的、設備自己會做的事、做不到的事都不算；系統依原文補上引用的句子算（附補上的引用）。
+    句首的引言和編號（「診斷內容包含：1.」）、引用標記、句號拿掉。照答案裡的順序。
+    """
+    answer = ("外氣風門用 2-10 Vdc 訊號控制開度 [C1]。"
+              "診斷內容包含：1. 比對外氣風門的命令位置與回授位置 [C1]。"
+              "控制器會自動檢查風門位置 [C1]。"
+              "無法從手冊確認致動器型號 [C2]。"
+              "更換致動器 [C2]。"
+              "量測回授端子的 DC 電壓，確認風門實際開度 [C2, C3]。"
+              "用測試模式的 Economizer open 驅動風門 [C3]。")
+    knowledge = compare.m4_ai_answer(answer, scores={"更換致動器 [C2]。": 0.001},
+                                     auto_cited={"用測試模式的 Economizer open 驅動風門 [C3]。": "C3"})
+    assert agent.knowledge_actions(knowledge) == [
+        {"text": "比對外氣風門的命令位置與回授位置", "citation_ids": ["C1"]},
+        {"text": "量測回授端子的 DC 電壓，確認風門實際開度", "citation_ids": ["C2", "C3"]},
+        {"text": "用測試模式的 Economizer open 驅動風門", "citation_ids": ["C3"]},
+    ]
+
+
+@pytest.mark.parametrize("knowledge", [
+    {"answer": None, "answer_status": "insufficient_evidence", "refusal_reason": "找不到核准文件"},
+    {"method": "keyword_baseline", "answer_status": "grounded", "refusal_reason": None, "supported_actions": [],
+     "answer": "規則版（不用 AI）：以下是手冊中跟問題最相關的 5 段原文，請直接閱讀原文與頁碼判斷。"},
+    {"answer": "依核准文件，先比對風門命令與回授，再檢查致動器連桿。", "answer_status": "grounded", "refusal_reason": None},
+    compare.m4_ai_answer(DAMPER_ANSWER, support_checked=False),
+], ids=["m4-refused", "m4-rule-version-lists-passages", "no-citations", "support-not-checked"])
+def test_no_actions_without_a_checked_manual_answer(knowledge):
+    """M4 拒答、M4 規則版只列原文、答案沒有引用、M4 沒有核對原文支持（reranker 不能用）：都沒有可用的處置。"""
+    assert agent.knowledge_actions(knowledge) == []
+    intake, fault, record = records()
+    supported = agent.build_input(intake, fault, {**record, "data": knowledge})["upstream"]["knowledge_answer"]
+    assert supported["supported_actions"] == []
+
+
+def test_m4_supported_actions_field_is_not_used():
+    """M4 的 supported_actions 目前固定給空陣列（docs/04 第 4.2 節）；就算有值，M5 也只從答案裡挑處置，不照單全收。"""
+    knowledge = {**compare.m4_ai_answer("外氣風門用 2-10 Vdc 訊號控制開度 [C1]。"), "supported_actions": ["更換壓縮機"]}
+    intake, fault, record = records()
+    supported = agent.build_input(intake, fault, {**record, "data": knowledge})["upstream"]["knowledge_answer"]
+    assert supported["supported_actions"] == []
 
 
 # ---------- 透過 API（要用資料庫） ----------
