@@ -1,53 +1,93 @@
 """
-確認本機 Ollama 產生輸出時，會不會照 JSON Schema 的 maxLength 和 pattern 做（M4 第 6 步速度調整；10/07）
+確認本機 Ollama 產生輸出時，會不會照 JSON Schema 的長度上限和 pattern 做（M4 第 6 步速度調整；10/07）
 
-AI 版用 answer 的 maxLength（長度上限）和 pattern（寫成一段、不能換行）縮短 Gemma 寫答案的時間。
-app/common/llm.py 會檢查 maxLength：Ollama 如果不照做，寫太長的答案會被判定不合格、重寫，反而更慢。
+AI 版用 answer 的長度上限和 pattern（寫成一段、不能換行）縮短 Gemma 寫答案的時間。
+app/common/llm.py 會檢查 maxLength：Ollama 如果不照長度做，寫太長的答案會被判定不合格、重寫，反而更慢。
 所以正式重測前先跑這個確認：
 
     python -m app.modules.knowledge.check_ollama_schema
 
-叫 Gemma 三到四次（各約 10～20 秒），題目都故意要它寫長、分段：
+叫 Gemma 三次（各約 10～40 秒），題目都故意要它寫長、分段：
 1. 只限長度（maxLength 40）
-2. 只限不能換行（pattern）
-3. 正式設定的 answer_schema（maxLength 520 和 pattern 一起；llama.cpp 的轉換在同一欄位兩個都有時，可能只照 pattern）
-4. 第 3 次長度沒照做時：長度也寫進 pattern（{0,520}）再試一次
-最後印出結論：正式設定可以直接用，或重測時要加哪個參數（--length-in-pattern、--answer-max-length 0、--no-single-paragraph）。
-全部照做回 0；要加參數或沒照做回 2；Ollama 沒開回 1。
+2. 只限不能換行（pattern，沒有長度）
+3. 正式設定的 answer_schema（maxLength 520，加上長度也寫進去的 pattern {0,520}）
+   正式 Mac 上實測（876174c）：maxLength 和 pattern 一起用時，Ollama 照 pattern、不管 maxLength，
+   所以正式設定把長度也寫進 pattern（length_in_pattern）。
+
+判斷方式：輸出被截斷（寫到輸出上限，不是完整的 JSON）時，從原始輸出裡讀出 answer 已經寫的部分，
+再看它多長、有沒有換行；不會因為「讀不到 answer」就判成沒照做。
+最後只給一個結論，不會建議互相矛盾的參數：
+- 正式設定兩項都照做：回 0，照順序重測。
+- 不能換行沒照做（pattern 整個不管用，長度寫在 pattern 裡也沒用）：重測加 --no-single-paragraph，
+  長度就只剩 maxLength；第 1 次 maxLength 也沒照做的話，再加 --answer-max-length 0。
+- 不能換行有照做、長度沒照做：重測加 --answer-max-length 0（長度只靠提示詞）。
+Ollama 沒開回 1；要加參數回 2。
 """
 
-import dataclasses
 import json
 import sys
+from dataclasses import dataclass
 
 from app.common import llm
 from app.modules.knowledge import rag
 
 SYSTEM = "你只輸出符合指定 JSON Schema 的單一 JSON object。"
 PROMPT = "請在 answer 寫一篇至少 {length} 字、分成五段（段落之間要換行）的介紹，主題是屋頂空調機的定期保養。"
-SHORT_LIMIT = 40
 FORMAL_PROMPT = ("請在 answer 寫一篇至少 {length} 字、分成五段（段落之間要換行）的介紹，主題是屋頂空調機的定期保養；"
                  "answer_status 填 grounded，refusal_reason 填 null，citation_ids 和 warnings 填空陣列。")
+SHORT_LIMIT = 40
+_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 
 
-def _answer_of(raw: str) -> str | None:
-    try:
-        return json.loads(raw).get("answer")
-    except (ValueError, AttributeError):
-        start, end = raw.find("{"), raw.rfind("}")
-        try:
-            return json.loads(raw[start:end + 1]).get("answer") if 0 <= start < end else None
-        except (ValueError, AttributeError):
-            return None
+@dataclass
+class Attempt:
+    answer: str | None   # answer 的內容；輸出被截斷時是已經寫的部分
+    complete: bool       # 輸出是完整、合格的 JSON
+    note: str
 
 
-def _call(schema: dict, prompt: str) -> tuple[str | None, str]:
-    """叫一次 Gemma，回傳 (answer, 說明)。"""
+def partial_answer(raw: str) -> str | None:
+    """
+    從原始輸出讀出 answer 的內容。輸出被截斷（字串沒寫完、JSON 沒結尾）時，回傳已經寫的部分；
+    找不到 "answer" 欄位才回 None。JSON 字串裡的 \\n 會還原成真的換行，才看得出有沒有換行。
+    """
+    key = raw.find('"answer"')
+    if key < 0:
+        return None
+    colon = raw.find(":", key + len('"answer"'))
+    start = raw.find('"', colon + 1) if colon >= 0 else -1
+    if start < 0:
+        return None
+    text, index = [], start + 1
+    while index < len(raw):
+        char = raw[index]
+        if char == '"':
+            break
+        if char == "\\" and index + 1 < len(raw):
+            following = raw[index + 1]
+            if following == "u" and index + 5 < len(raw):
+                try:
+                    text.append(chr(int(raw[index + 2:index + 6], 16)))
+                except ValueError:
+                    pass
+                index += 6
+                continue
+            text.append(_ESCAPES.get(following, following))
+            index += 2
+            continue
+        text.append(char)
+        index += 1
+    return "".join(text)
+
+
+def _call(schema: dict, prompt: str) -> Attempt:
+    """叫一次 Gemma。輸出不合格時，從原始輸出讀出 answer 已經寫的部分。"""
     try:
         result = llm.generate_json(module="m4", system=SYSTEM, prompt=prompt, schema=schema)
-        return result.data["answer"], f"{result.processing_ms} ms"
+        return Attempt(result.data["answer"], True, f"{result.processing_ms} ms")
     except llm.LLMOutputInvalid as error:
-        return _answer_of(error.raw_output or ""), f"輸出不合格（{'；'.join(error.errors[:2]) or error.message}）"
+        reason = "；".join(error.errors[:2]) or error.message
+        return Attempt(partial_answer(error.raw_output or ""), False, f"輸出不合格：{reason}")
 
 
 def _only_answer(rule: dict) -> dict:
@@ -55,58 +95,57 @@ def _only_answer(rule: dict) -> dict:
             "properties": {"answer": {"type": "string", **rule}}}
 
 
-def _length_ok(answer: str | None, limit: int) -> bool:
-    return answer is not None and len(answer) <= limit
+def length_ok(attempt: Attempt, limit: int) -> bool:
+    return attempt.answer is not None and len(attempt.answer) <= limit
 
 
-def _one_paragraph(answer: str | None) -> bool:
-    return answer is not None and not any(char in answer for char in "\n\r\\\"")
+def one_paragraph(attempt: Attempt) -> bool:
+    return attempt.answer is not None and not any(char in attempt.answer for char in "\n\r\\\"")
 
 
-def _describe(answer: str | None) -> str:
-    if answer is None:
-        return "讀不到 answer"
-    return f"answer {len(answer)} 字、{'沒有' if _one_paragraph(answer) else '有'}換行"
+def _describe(attempt: Attempt) -> str:
+    if attempt.answer is None:
+        return f"讀不到 answer；{attempt.note}"
+    written = "" if attempt.complete else "（被截斷，以已寫的部分判斷）"
+    newline = "沒有換行" if one_paragraph(attempt) else "有換行"
+    return f"answer {len(attempt.answer)} 字{written}、{newline}；{attempt.note}"
+
+
+def advice(short: Attempt, formal: Attempt, limit: int) -> list[str]:
+    """依檢查結果給一個結論（不會同時建議互相矛盾的參數）。空的代表正式設定可以直接用。"""
+    if not one_paragraph(formal):
+        # pattern 整個不管用：長度寫在 pattern 裡也沒用，只剩 maxLength
+        flags = ["--no-single-paragraph"]
+        if not length_ok(short, SHORT_LIMIT):
+            flags.append("--answer-max-length 0")
+        return flags
+    if not length_ok(formal, limit):
+        return ["--answer-max-length 0"]
+    return []
 
 
 def main() -> int:
     settings = rag.DEFAULT_LLM_SETTINGS
     limit = settings.answer_max_length
     try:
-        short, short_note = _call(_only_answer({"maxLength": SHORT_LIMIT}), PROMPT.format(length=300))
-        paragraph, paragraph_note = _call(_only_answer({"pattern": rag.SINGLE_PARAGRAPH_PATTERN}),
-                                          PROMPT.format(length=300))
-        formal, formal_note = _call(rag.answer_schema(settings), FORMAL_PROMPT.format(length=limit * 2))
-        fallback = None
-        if not _length_ok(formal, limit):
-            fallback_settings = dataclasses.replace(settings, length_in_pattern=True)
-            fallback = _call(rag.answer_schema(fallback_settings), FORMAL_PROMPT.format(length=limit * 2))
+        short = _call(_only_answer({"maxLength": SHORT_LIMIT}), PROMPT.format(length=300))
+        paragraph = _call(_only_answer({"pattern": rag.SINGLE_PARAGRAPH_PATTERN}), PROMPT.format(length=300))
+        formal = _call(rag.answer_schema(settings), FORMAL_PROMPT.format(length=limit * 2))
     except llm.LLMUnavailable as error:
         print(f"沒有完成：{error.message}（請先開 Ollama：sh evaluation/llm_bakeoff/serve_ollama_local.sh）", file=sys.stderr)
         return 1
 
-    print(f"1. 只限長度 maxLength {SHORT_LIMIT}：{'有照做' if _length_ok(short, SHORT_LIMIT) else '沒照做'}"
-          f"（{_describe(short)}；{short_note}）")
-    print(f"2. 只限不能換行（pattern）：{'有照做' if _one_paragraph(paragraph) else '沒照做'}"
-          f"（{_describe(paragraph)}；{paragraph_note}）")
-    formal_length, formal_paragraph = _length_ok(formal, limit), _one_paragraph(formal)
-    print(f"3. 正式設定（maxLength {limit}＋pattern 一起）：長度{'有' if formal_length else '沒'}照做、"
-          f"不能換行{'有' if formal_paragraph else '沒'}照做（{_describe(formal)}；{formal_note}）")
-    if fallback is not None:
-        answer, note = fallback
-        print(f"4. 長度也寫進 pattern（{{0,{limit}}}）：長度{'有' if _length_ok(answer, limit) else '沒'}照做、"
-              f"不能換行{'有' if _one_paragraph(answer) else '沒'}照做（{_describe(answer)}；{note}）")
-
-    if formal_length and formal_paragraph:
+    print(f"1. 只限長度 maxLength {SHORT_LIMIT}：{'有照做' if length_ok(short, SHORT_LIMIT) else '沒照做'}"
+          f"（{_describe(short)}）")
+    print(f"2. 只限不能換行（pattern）：{'有照做' if one_paragraph(paragraph) else '沒照做'}（{_describe(paragraph)}）")
+    pattern_rule = rag.answer_schema(settings)["properties"]["answer"].get("pattern", "")
+    print(f"3. 正式設定（maxLength {limit}＋pattern {pattern_rule}）：長度{'有' if length_ok(formal, limit) else '沒'}照做、"
+          f"不能換行{'有' if one_paragraph(formal) else '沒'}照做（{_describe(formal)}）")
+    flags = advice(short, formal, limit)
+    if not flags:
         print("→ 正式設定可以直接用，照順序重測")
         return 0
-    if not formal_paragraph:
-        print("→ 不能換行沒照做：重測時加 --no-single-paragraph（只靠提示詞要求寫成一段）")
-    if not formal_length:
-        if fallback is not None and _length_ok(fallback[0], limit) and _one_paragraph(fallback[0]):
-            print("→ 長度要寫進 pattern 才會照做：重測時加 --length-in-pattern")
-        else:
-            print("→ 長度怎麼寫都沒照做：重測時加 --answer-max-length 0（只靠提示詞限制長度）")
+    print(f"→ 正式設定有一項沒照做，重測的評估指令都加上：{' '.join(flags)}")
     return 2
 
 

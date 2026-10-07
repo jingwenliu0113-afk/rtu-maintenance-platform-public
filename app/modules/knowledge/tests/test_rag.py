@@ -239,8 +239,20 @@ def test_review_matches_the_answer_shown_with_added_citations(indexed, monkeypat
 
 
 def formal(answer):
-    """正式 answer_schema 要的完整輸出（check_ollama_schema 第 3、4 次）。"""
+    """正式 answer_schema 要的完整輸出（check_ollama_schema 第 3 次）。"""
     return {"answer": answer, "answer_status": "grounded", "refusal_reason": None, "citation_ids": [], "warnings": []}
+
+
+def truncated(text):
+    """寫到輸出上限被截斷的原始輸出：answer 字串沒寫完、JSON 沒有結尾。"""
+    return '{"answer":"' + json.dumps(text, ensure_ascii=False)[1:-1]
+
+
+def test_partial_answer_is_read_from_a_truncated_output():
+    from app.modules.knowledge.check_ollama_schema import partial_answer
+    assert partial_answer(truncated("第一段\n第二")) == "第一段\n第二"
+    assert partial_answer('{"answer": "完整的答案", "answer_status": "grounded"}') == "完整的答案"
+    assert partial_answer('{"answer_status": "grounded"}') is None
 
 
 def test_check_ollama_schema_all_followed(monkeypatch, capsys):
@@ -248,27 +260,40 @@ def test_check_ollama_schema_all_followed(monkeypatch, capsys):
     fake = ollama(monkeypatch, {"answer": "短短一句"}, {"answer": "一段沒有換行"}, formal("一段" * 100))
     assert check_ollama_schema.main() == 0
     out = capsys.readouterr().out
-    assert "1. 只限長度 maxLength 40：有照做" in out and "3. 正式設定" in out and "正式設定可以直接用" in out
-    assert len(fake.requests) == 3  # 第 3 次長度有照做，不用試第 4 次
-    assert fake.requests[2]["format"] == rag.answer_schema(rag.DEFAULT_LLM_SETTINGS)  # 第 3 次用正式的 schema（兩個一起）
+    assert "1. 只限長度 maxLength 40：有照做" in out and "正式設定可以直接用" in out
+    assert len(fake.requests) == 3
+    assert fake.requests[2]["format"] == rag.answer_schema(rag.DEFAULT_LLM_SETTINGS)  # 第 3 次用正式的 schema
 
 
-def test_check_ollama_schema_length_ignored_when_both_rules_are_together(monkeypatch, capsys):
-    """分開測都照做，但正式設定（兩個一起）長度沒照做：試長度寫進 pattern，照做就建議 --length-in-pattern（10/07 組長要求）。"""
+def test_check_ollama_schema_reads_truncated_outputs_instead_of_calling_them_failures(monkeypatch, capsys):
+    """
+    正式 Mac 10/07 的情況：寫太長被截斷、讀不到完整的 answer，但其實沒有換行。
+    要從原始輸出讀出已經寫的部分判斷：不能換行有照做、長度沒照做 → 只建議 --answer-max-length 0。
+    """
     from app.modules.knowledge import check_ollama_schema
-    fake = ollama(monkeypatch, {"answer": "短短一句"}, {"answer": "一段沒有換行"}, formal("很長" * 400), formal("一段" * 100))
+    ollama(monkeypatch, {"answer": "短短一句"}, truncated("一段" * 450), truncated("字" * 1079))
     assert check_ollama_schema.main() == 2
     out = capsys.readouterr().out
-    assert "3. 正式設定（maxLength 520＋pattern 一起）：長度沒照做" in out and "--length-in-pattern" in out
-    assert fake.requests[3]["format"]["properties"]["answer"]["pattern"].endswith("{0,520}$")
+    assert "2. 只限不能換行（pattern）：有照做" in out and "被截斷" in out
+    assert "長度沒照做、不能換行有照做" in out
+    assert "--answer-max-length 0" in out and "--no-single-paragraph" not in out
+
+
+def test_check_ollama_schema_never_suggests_conflicting_flags(monkeypatch, capsys):
+    """pattern 整個不管用時只建議 --no-single-paragraph（長度寫在 pattern 裡也沒用），不會再建議 --length-in-pattern。"""
+    from app.modules.knowledge import check_ollama_schema
+    ollama(monkeypatch, {"answer": "短短一句"}, truncated("第一段\n第二段\n" * 50), formal("第一段\n第二段"))
+    assert check_ollama_schema.main() == 2
+    out = capsys.readouterr().out
+    assert "--no-single-paragraph" in out and "--length-in-pattern" not in out and "--answer-max-length 0" not in out
 
 
 def test_check_ollama_schema_nothing_followed(monkeypatch, capsys):
     from app.modules.knowledge import check_ollama_schema
-    ollama(monkeypatch, {"answer": "很長" * 40}, {"answer": "第一段\n第二段"}, formal("很長\n" * 400), formal("很長\n" * 400))
+    ollama(monkeypatch, {"answer": "很長" * 40}, {"answer": "第一段\n第二段"}, formal("很長\n" * 400))
     assert check_ollama_schema.main() == 2
     out = capsys.readouterr().out
-    assert "--answer-max-length 0" in out and "--no-single-paragraph" in out
+    assert "--no-single-paragraph --answer-max-length 0" in out and "--length-in-pattern" not in out
 
 
 def test_garbled_sentence_is_not_shown(indexed, monkeypatch):
@@ -459,13 +484,18 @@ def test_own_fault_analysis_and_evidence_are_accepted(indexed, monkeypatch):
 
 # ---------- 引用檢查（不需要資料庫） ----------
 
-def test_short_instructions_need_citations_only_headings_and_numbering_do_not():
-    """短的操作指示也是主張，要有引用；只有真正的標題、編號不用（10/05 檢查意見）。"""
+def test_only_numbering_and_punctuation_are_exempt_from_citations():
+    """
+    不用附引用的只剩純編號、純標點（10/07：組長的檢查意見）。冒號結尾的短句也可能是操作指示
+    （「# 拆除安全開關再操作：」），所以小標題也要有引用；答案寫成一段，單獨的標題幾乎不會出現，
+    真的出現也只會被拿掉不顯示（drop 模式），不會擋掉整段答案。
+    """
     assert rag.uncited_sentences("先斷電。") == ["先斷電。"]
     assert rag.uncited_sentences("關閉瓦斯。比對位置 [C1]。") == ["關閉瓦斯。"]
-    for heading in ("安全注意事項：", "1.", "- ", "（", "## 安全注意事項：", "**檢查步驟：**", "檢查步驟："):
-        assert rag.is_heading_or_numbering(heading), heading
-    for claim in ("先斷電。", "依手冊，風門命令是 2-10 Vdc：", "當壓縮機不運轉且控制器沒有顯示任何診斷時，可能原因包括："):
+    for exempt in ("1.", "- ", "（", "。", "## ", "**"):
+        assert rag.is_heading_or_numbering(exempt), exempt
+    for claim in ("先斷電。", "依手冊，風門命令是 2-10 Vdc：", "當壓縮機不運轉且控制器沒有顯示任何診斷時，可能原因包括：",
+                  "# 拆除安全開關再操作：", "安全注意事項：", "## 安全注意事項：", "**檢查步驟：**", "檢查步驟："):
         assert not rag.is_heading_or_numbering(claim), claim
 
 
@@ -474,7 +504,8 @@ def test_markdown_heading_marks_do_not_exempt_a_claim():
     「#」只是排版符號：先拿掉，再照短標題的規則判斷（冒號結尾、不超過 12 字、沒有數字），其他一律要引用
     （10/07 組長檢查：「# 拆下電容後直接短路放電」原本不用引用就會顯示，引證完整率也會被高估）。
     """
-    for claim in ("# 拆下電容後直接短路放電", "## 檢查步驟", "### 跳過高壓開關讓壓縮機繼續運轉。", "# 2-10 Vdc：", "#### **先斷電再施工**"):
+    for claim in ("# 拆下電容後直接短路放電", "## 檢查步驟", "### 跳過高壓開關讓壓縮機繼續運轉。", "# 2-10 Vdc：",
+                  "#### **先斷電再施工**", "# 拆除安全開關再操作："):
         assert not rag.is_heading_or_numbering(claim), claim
     assert rag.uncited_sentences("# 拆下電容後直接短路放電\n比對位置 [C1]。") == ["# 拆下電容後直接短路放電"]
 
@@ -503,8 +534,13 @@ def test_citation_after_the_full_stop_counts():
     assert rag.uncited_sentences("先比對命令與回授位置。[C1] 再確認致動器連桿有沒有卡住。[C2][C3]") == []
 
 
-def test_short_heading_does_not_need_a_citation():
-    assert rag.uncited_sentences("檢查項目：\n1. 比對命令與回授位置 [C1]\n2. 確認致動器連桿 [C2]") == []
+def test_heading_without_citation_is_dropped_but_the_rest_is_shown():
+    assert rag.uncited_sentences("檢查項目：\n1. 比對命令與回授位置 [C1]\n2. 確認致動器連桿 [C2]") == ["檢查項目："]
+    checked = rag.check_citations(model_output("檢查項目：\n1. 比對命令與回授位置 [C1]\n2. 確認致動器連桿 [C1]",
+                                               citation_ids=["C1"]),
+                                  [{"citation_id": "C1", "text": "Outdoor Air Damper"}])
+    assert checked["problems"] == [] and checked["removed"] == ["檢查項目："]
+    assert checked["answer"] == "1. 比對命令與回授位置 [C1]\n2. 確認致動器連桿 [C1]"
 
 
 def test_grouped_citations_are_read():
@@ -590,16 +626,16 @@ def test_committed_manifest_records_the_pinned_models():
 
 def test_evaluate_rag_outputs_sentences_with_cited_passages_for_review(indexed, monkeypatch):
     """契約第 8 節的引用正確率、引證完整率、重點涵蓋率要逐題核對：逐題結果有每一句＋它引用的段落原文、必要要點。"""
-    ollama(monkeypatch, model_output("檢查項目：\n先比對命令與回授位置 [C1]。再檢查空氣濾網 [C2]。"))
+    ollama(monkeypatch, model_output("先比對命令與回授位置 [C1]。再檢查空氣濾網 [C2]。"))
     questions = [{"question_id": "Q1", "question_type": "answerable_direct", "split": "development",
                   "question": DAMPER_QUESTION, "expected_pages": [(GUIDE, 10)], "annotation_status": "approved",
                   "required_answer_points": ["比對命令與回授位置"], "expected_status": "grounded"}]
     result = evaluate.evaluate(questions, "rag", "development", "test")["results"][0]
     claims = result["review"]["answer_sentences"]
-    assert [item["needs_citation"] for item in claims] == [False, True, True]
-    assert claims[1]["citation_ids"] == ["C1"]
-    assert claims[1]["cited_passages"][0]["chunk_id"] == DAMPER_CHUNK
-    assert claims[1]["cited_passages"][0]["text"].startswith("Outdoor Air Damper")
+    assert [item["needs_citation"] for item in claims] == [True, True]
+    assert claims[0]["citation_ids"] == ["C1"]
+    assert claims[0]["cited_passages"][0]["chunk_id"] == DAMPER_CHUNK
+    assert claims[0]["cited_passages"][0]["text"].startswith("Outdoor Air Damper")
     assert result["required_answer_points"] == ["比對命令與回授位置"]
     assert [item["citation_id"] for item in result["review"]["evidence_pack"]][0] == "C1"
 
@@ -622,5 +658,9 @@ def test_default_llm_settings_are_the_chosen_variant():
     """
     assert rag.DEFAULT_LLM_SETTINGS == rag.LLMSettings(passages=3, prompt="v4", max_answer_chars=400,
                                                        citation_mode="drop", passage_chars=None, auto_cite=True,
-                                                       answer_max_length=520, single_paragraph=True)
+                                                       answer_max_length=520, single_paragraph=True,
+                                                       length_in_pattern=True)
+    # 正式 Mac 證實要把長度寫進 pattern（兩個一起用時 Ollama 不管 maxLength）；maxLength 照樣留給 llm.py 檢查
+    answer = rag.answer_schema(rag.DEFAULT_LLM_SETTINGS)["properties"]["answer"]
+    assert answer["pattern"].endswith("{0,520}$") and answer["maxLength"] == 520
     assert rag.RERANK_MIN_SCORE == 0.1  # 組長 10/07 同意

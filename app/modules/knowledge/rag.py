@@ -213,8 +213,11 @@ class LLMSettings:
 #   F＋重寫附原因＋補引用＋v3（10/07）：引用正確 0.94、完整 1.0、重點涵蓋 0.80（三項都達標），p95 29.3 秒
 #     慢的只有兩題：Q-019 第一次輸出一直換行寫到上限（46 秒）、Q-021 寫了 584 字（29 秒）
 # 10/07 只修速度：answer 加 maxLength 520（約 400 字加引用標記）、規定寫成一段不能換行、提示詞 v4（題目沒問的不要加）。
+# 正式 Mac 的 check_ollama_schema（876174c）：maxLength 和 pattern 一起用時，Ollama 照 pattern、不管長度，
+# 一直寫到輸出上限被截斷；長度也寫進 pattern（{0,520}）就兩個都照做 → length_in_pattern 放進正式設定，
+# 頁面用的設定才跟測過的一樣（組長 10/07）。
 DEFAULT_LLM_SETTINGS = LLMSettings(passages=3, prompt="v4", max_answer_chars=400, auto_cite=True,
-                                   answer_max_length=520, single_paragraph=True)
+                                   answer_max_length=520, single_paragraph=True, length_in_pattern=True)
 
 # 選型時（docs/11 第 8 節）凍結的 M4 提示詞（v1），拿掉評測專用的識別碼
 _RULES_V1 = [
@@ -384,19 +387,13 @@ _LIST_MARKER = re.compile(r"^\s*(?:[-•*·]|\(?\d{1,2}[.)、]|[一二三四五�
 
 def is_heading_or_numbering(sentence: str) -> bool:
     """
-    不用附引用的只有真正的標題和編號（10/05 檢查意見：短的操作指示也是主張，不能因為字少就不附引用）：
-    - 只有編號或標點（「1.」「-」「。」）；
-    - 很短的小標題：冒號結尾、不超過 12 個字、沒有數字（「安全注意事項：」「檢查步驟：」）。
-    「#」「**」這類排版符號先拿掉再判斷，不會因為寫成 Markdown 標題就不用引用
-    （10/07 組長檢查：「# 拆下電容後直接短路放電」原本會被當成標題放行）。
-    其他句子，不論多短（「先斷電。」），都要有引用。
+    不用附引用的只有純編號、純標點（「1.」「-」「。」「##」）：拿掉引用、編號和排版符號後，沒有任何文字或數字。
+    其他句子，不論多短（「先斷電。」）、有沒有寫成標題（「# 拆除安全開關再操作：」「安全注意事項：」），都要有引用
+    （10/05、10/07 檢查意見：冒號結尾的短句也可能是操作指示）。答案寫成一段，單獨的標題幾乎不會出現；
+    真的出現時，沒有引用就拿掉不顯示（drop 模式），不會擋掉整段答案。
     """
     content = _LIST_MARKER.sub("", _CITATION.sub("", sentence)).strip()
-    if not re.search(r"[0-9A-Za-z一-鿿]", content):
-        return True
-    content = content.strip("#*_ \t")
-    title = content.rstrip("：:").strip()
-    return content.endswith(("：", ":")) and len(title) <= 12 and not re.search(r"\d", title)
+    return not re.search(r"[0-9A-Za-z\u4e00-\u9fff]", content)
 
 
 def sentences(answer: str) -> list[dict[str, Any]]:
