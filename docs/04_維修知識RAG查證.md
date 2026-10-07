@@ -121,6 +121,12 @@
 
 非 `grounded` 狀態的頂層 `status` 一律為 `needs_review`、`needs_human_review=true`，且不得生成肯定式操作指示；頂層 `evidence` 可為空，但 `data.refusal_reason` 必填。
 
+**交給 M5 的處置（M4／M5 交接，組長 10/07 決定）**：
+
+- `data.supported_actions`：M4 目前不另外整理處置，固定是空陣列，意思是「M4 沒有另外整理」，不是「手冊沒有處置」；M5 不使用這個欄位。
+- M5 只從 `grounded` 的答案裡挑處置句：句子要附引用（`[C1]`），而且 `data.validation` 記錄 M4 核對過引用的原文支持這句（`support_checked=true`，`support_scores` 的分數達 `support_min_score`，或系統依原文補上引用的 `auto_cited`）；沒有附引用、原文不支持、被拿掉不顯示的句子都不能當處置。拒答、規則版只列原文、AI 改用模板、沒有核對原文支持時，M5 沒有可用的處置。
+- 要改 `answer` 的引用標記、`data.validation` 的欄位或意思之前，先跟 M5 確認（`docs/05` 第 7 節）。
+
 ### 4.3 查詢與原文開啟
 
 - `GET /api/v1/knowledge-answers/{knowledge_answer_id}`
