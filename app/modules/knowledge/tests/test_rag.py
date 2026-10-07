@@ -83,6 +83,13 @@ def ask(case_id, query=DAMPER_QUESTION, **fields):
     return response.json()
 
 
+def stored_llm(body):
+    """存進 knowledge_answers 的語言模型紀錄（原始輸出不放在 API 回應裡）。"""
+    with db.connect() as conn:
+        return conn.execute("SELECT data->'llm' FROM knowledge_answers WHERE knowledge_answer_id = %s",
+                            (body["data"]["knowledge_answer_id"],)).fetchone()[0]
+
+
 def audit_after(case_id):
     with db.connect() as conn:
         return conn.execute("SELECT after FROM audit_logs WHERE case_id = %s AND action = 'knowledge_query'",
@@ -179,8 +186,34 @@ def test_sentence_without_citation_is_removed_and_the_rest_is_shown(indexed, mon
     assert body["needs_human_review"] and "已經拿掉不顯示" in body["warnings"][0]
 
 
+def test_uncited_sentence_gets_a_citation_when_the_reranker_finds_strong_support(indexed, monkeypatch):
+    """模型沒標引用（Q-020 的情況）：reranker 找到夠支持的段落（≥ AUTO_CITE_MIN_SCORE）就補上編號，並標示是系統補的。"""
+    ollama(monkeypatch, model_output("外氣風門卡住時，風門的命令位置與回授位置會不一致。", citation_ids=[]))
+    body = ask(new_case()[0])
+    data = body["data"]
+    assert data["answer_status"] == "grounded" and data["answer"] == "外氣風門卡住時，風門的命令位置與回授位置會不一致 [C1]。"
+    assert data["validation"]["auto_cited"][0]["citation_id"] == "C1"
+    assert body["needs_human_review"] and any("系統依原文比對補上" in text for text in body["warnings"])
+    assert [item["citation_id"] for item in body["evidence"]] == ["C1"]
+
+
+def test_no_citation_is_added_without_strong_support(indexed, monkeypatch):
+    ollama(monkeypatch, model_output("比對命令與回授位置 [C1]。壓縮機要每週更換冷媒。", citation_ids=["C1"]))
+    data = ask(new_case()[0])["data"]
+    assert data["validation"]["auto_cited"] == [] and "壓縮機要每週更換冷媒。" in data["validation"]["removed_sentences"]
+
+
+def test_garbled_sentence_is_not_shown(indexed, monkeypatch):
+    ollama(monkeypatch, model_output("比對命令與回授位置 [C1]。使用聖 فرانس科 的氣象資料 [C1]。", citation_ids=["C1"]))
+    body = ask(new_case()[0])
+    data = body["data"]
+    assert data["answer"] == "比對命令與回授位置 [C1]。"
+    assert data["validation"]["garbled_sentences"] == ["使用聖 فرانس科 的氣象資料 [C1]。"]
+    assert any("亂碼" in text for text in body["warnings"])
+
+
 def test_answer_with_no_cited_sentence_is_not_shown(indexed, monkeypatch):
-    ollama(monkeypatch, model_output("外氣風門的故障偵測會比對命令與回授。", citation_ids=[]))
+    ollama(monkeypatch, model_output("壓縮機要每週更換冷媒。", citation_ids=[]))  # 找不到夠支持的段落，補不上引用
     data = ask(new_case()[0])["data"]
     assert data["answer_status"] == "insufficient_evidence" and data["answer"] is None
     assert "答案裡沒有任何有引用、而且被原文支持的句子" in data["validation"]["problems"]
@@ -231,11 +264,33 @@ def test_llm_unavailable_is_insufficient_evidence_with_passages(indexed):
     assert (after["fallback_reason"], after["answer_status"]) == ("llm_unavailable", "insufficient_evidence")
 
 
-def test_invalid_output_is_retried_once(indexed, monkeypatch):
+def test_invalid_output_is_retried_once_with_the_reason(indexed, monkeypatch):
+    """
+    重寫時要附上「上一次哪裡不合格」：temperature 0、固定 seed 下，原封不動重叫只會得到一樣的輸出（10/07 查 Q-012）。
+    第一次的原始輸出記在 failed_attempts。
+    """
     fake = ollama(monkeypatch, "這不是 JSON", model_output("比對命令與回授位置 [C1]。"))
-    data = ask(new_case()[0])["data"]
+    body = ask(new_case()[0])
+    data = body["data"]
     assert data["answer_status"] == "grounded" and data["validation"]["passed"]
     assert len(fake.requests) == 2
+    first, second = (request["messages"][1]["content"] for request in fake.requests)
+    assert "上一次的輸出不合格" not in first and second.startswith(first) and "上一次的輸出不合格" in second
+    assert stored_llm(body)["failed_attempts"][0]["raw_output"] == "這不是 JSON"
+
+
+def test_both_failed_outputs_are_kept_for_diagnosis(indexed, monkeypatch):
+    ollama(monkeypatch, "不是 JSON", "還是不是 JSON")
+    body = ask(new_case()[0])
+    assert body["data"]["fallback_reason"] == "llm_output_invalid"
+    assert [item["raw_output"] for item in stored_llm(body)["failed_attempts"]] == ["不是 JSON", "還是不是 JSON"]
+
+
+def test_repeated_citation_ids_are_not_an_invalid_output(indexed, monkeypatch):
+    """schema 不再要求 citation_ids 不重複（Ollama 照 schema 產生時保證不了），重複的由程式去掉。"""
+    fake = ollama(monkeypatch, model_output("比對命令與回授位置 [C1]。", citation_ids=["C1", "C1"]))
+    data = ask(new_case()[0])["data"]
+    assert data["answer_status"] == "grounded" and len(fake.requests) == 1
 
 
 def test_invalid_output_twice_falls_back(indexed, monkeypatch):
@@ -348,6 +403,8 @@ def test_prompt_versions():
     assert "答案的每一句（包含說明句、結論句、清單的每一項）句尾都要緊鄰標註" in v2 and "refusal_reason 與 warnings 也使用繁體中文" in v2
     assert "最多 300 個字" in rag.system_prompt(rag.LLMSettings(max_answer_chars=300))
     assert "最多" not in v2
+    v3 = rag.system_prompt(rag.LLMSettings(prompt="v3"))
+    assert v3.startswith(v2) and "專有名詞與單位保留手冊的英文原文" in v3
 
 
 def test_number_of_passages_given_to_the_model(indexed, monkeypatch):
@@ -442,6 +499,7 @@ def test_refusal_stats_leave_out_fallback_questions(indexed):
 
 
 def test_default_llm_settings_are_the_chosen_variant():
-    """正式設定是組長 10/01 Mac 比較後選的 C：3 段、每段 600 字、答案 300 字、提示詞 v2、沒引用的句子拿掉。"""
-    assert rag.DEFAULT_LLM_SETTINGS == rag.LLMSettings(passages=3, prompt="v2", max_answer_chars=300,
-                                                       citation_mode="drop", passage_chars=600)
+    """正式設定（10/07）：F＝3 段整段、答案 400 字，加上提示詞 v3、補引用、沒引用的句子拿掉；等組長 Mac 重測。"""
+    assert rag.DEFAULT_LLM_SETTINGS == rag.LLMSettings(passages=3, prompt="v3", max_answer_chars=400,
+                                                       citation_mode="drop", passage_chars=None, auto_cite=True)
+    assert rag.RERANK_MIN_SCORE == 0.1  # 組長 10/07 同意

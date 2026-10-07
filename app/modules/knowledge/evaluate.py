@@ -35,6 +35,7 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
 
 import argparse
 import json
+import math
 import random
 import statistics
 import sys
@@ -135,8 +136,9 @@ def _rate(values: list[bool]) -> float | None:
 
 
 def _p95(values: list[float]) -> float | None:
+    """p95：由小到大排第 ceil(0.95 × 題數) 名（30 題取第 29 名），跟選型（run_bakeoff.py）和 M5 一樣。"""
     values = sorted(values)
-    return values[max(0, int(round(0.95 * len(values))) - 1)] if values else None
+    return values[max(0, math.ceil(0.95 * len(values)) - 1)] if values else None
 
 
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -182,6 +184,8 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
             invalid_citation_blocked=sum(any(problem.startswith("引用了不存在的編號") for problem in
                                              item["validation"].get("problems") or []) for item in results),
             sentences_removed_questions=sum(bool(item["validation"].get("removed_sentences")) for item in results),
+            auto_cited_questions=sum(bool(item["validation"].get("auto_cited")) for item in results),
+            garbled_questions=sum(bool(item["validation"].get("garbled_sentences")) for item in results),
             would_block_answerable=sum(bool(item["validation"].get("would_block")) for item in answerable),
             pack_recall=(round(statistics.fmean(item["pack_coverage"] for item in answerable), 4)
                          if answerable and all("pack_coverage" in item for item in answerable) else None),
@@ -245,7 +249,7 @@ def run_rag(questions: list[dict[str, Any]], index_version: str,
                                        if expected else 0.0)
         result.update(
             llm={key: llm_info.get(key) for key in ("prompt_tokens", "output_tokens", "attempts", "passages",
-                                                     "model_answer", "raw_output")},
+                                                     "model_answer", "raw_output", "failed_attempts", "error_code")},
             latency_ms=latency, answer_status=answer["answer_status"], answer=answer["answer"],
             refusal_reason=answer["refusal_reason"], cited=[item["citation_id"] for item in answer["evidence"]],
             rerank_top_score=retrieved.top_score, fallback_reason=data["fallback_reason"],
@@ -322,8 +326,10 @@ def main() -> int:
                         help="baseline＝規則版；rag＝AI 版（要裝 requirements-m4-models.txt、下載模型，Gemma 4 沒開時會列原文）")
     defaults = rag.DEFAULT_LLM_SETTINGS
     parser.add_argument("--llm-passages", type=int, default=defaults.passages, help="AI 版：交給 Gemma 幾段（1～5）")
-    parser.add_argument("--prompt", choices=("v1", "v2"), default=defaults.prompt,
-                        help="AI 版：v1＝選型時的提示詞；v2＝每一句都要標引用")
+    parser.add_argument("--prompt", choices=("v1", "v2", "v3"), default=defaults.prompt,
+                        help="AI 版：v1＝選型時的提示詞；v2＝每一句都要標引用；v3＝v2＋專有名詞保留英文")
+    parser.add_argument("--auto-cite", action=argparse.BooleanOptionalAction, default=defaults.auto_cite,
+                        help="AI 版：模型沒標引用的句子，由 reranker 找支持的段落補上編號")
     parser.add_argument("--max-answer-chars", type=int, default=defaults.max_answer_chars,
                         help="AI 版：答案最多幾個字（0＝不限；不加＝正式設定）")
     parser.add_argument("--passage-chars", type=int, default=defaults.passage_chars,
@@ -344,7 +350,7 @@ def main() -> int:
             raise EvaluationError("--llm-passages 要是 1～5")
         settings = rag.LLMSettings(passages=args.llm_passages, prompt=args.prompt,
                                    max_answer_chars=args.max_answer_chars or None, citation_mode=args.citation_mode,
-                                   passage_chars=args.passage_chars or None)
+                                   passage_chars=args.passage_chars or None, auto_cite=args.auto_cite)
         report = evaluate(questions, args.method, args.split, source, settings)
     except (EvaluationError, RuntimeError) as error:
         print(f"沒有完成：{error}", file=sys.stderr)
@@ -356,7 +362,8 @@ def main() -> int:
     if args.method == "rag":  # 檔名看得出這次交給 Gemma 的方式
         tag = (f"_p{settings.passages}_{settings.prompt}_{settings.citation_mode}"
                + (f"_c{settings.max_answer_chars}" if settings.max_answer_chars else "")
-               + (f"_t{settings.passage_chars}" if settings.passage_chars else ""))
+               + (f"_t{settings.passage_chars}" if settings.passage_chars else "")
+               + ("_ac" if settings.auto_cite else ""))
     output = RUNS_DIR / f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}.json"
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
@@ -377,6 +384,7 @@ def main() -> int:
               f"輸出 {summary['output_tokens_p50']}／{summary['output_tokens_p95']}")
         print(f"  交給 Gemma 的段落涵蓋標準答案頁：{summary['pack_recall']}　拿掉沒引用句子的題數："
               f"{summary['sentences_removed_questions']}　可回答題若用 block 會被整段擋下：{summary['would_block_answerable']}")
+        print(f"  系統補上引用的題數：{summary['auto_cited_questions']}　有亂碼句的題數：{summary['garbled_questions']}")
         print(f"  fallback 依題型：{summary['fallback_by_type']}")
         print("  引用正確率、引證完整率、重點涵蓋率：要看逐題結果的 review 欄逐題核對（程式不自動判斷）")
         print(f"  fallback：{summary['fallback']} 題 {summary['fallback_reasons']}　引用檢查沒通過："

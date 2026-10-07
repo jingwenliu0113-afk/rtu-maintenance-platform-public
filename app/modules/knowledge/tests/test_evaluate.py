@@ -130,3 +130,12 @@ def test_baseline_evaluation_on_synthetic_manual(use_test_database, tmp_path):
 def test_evaluation_without_index_explains_what_to_run(use_test_database):
     with pytest.raises(evaluate.EvaluationError, match="app.modules.knowledge.index"):
         evaluate.evaluate([question("answerable_direct", [(GUIDE, 10)])], "baseline", "development", "test")
+
+
+def test_p95_of_30_questions_is_the_29th():
+    """p95 取第 ceil(0.95 × 題數) 名：30 題取第 29 名（跟選型 run_bakeoff.py、M5 一樣；10/07 組長指出原本少算一名）。"""
+    assert evaluate._p95([float(value) for value in range(1, 31)]) == 29.0
+    assert evaluate._p95([float(value) for value in range(1, 21)]) == 19.0
+    results = [{**evaluate.score_question(question("answerable_direct", [(GUIDE, 10)], f"Q{n}"), [hit(GUIDE, 10)], False),
+                "latency_ms": float(n)} for n in range(1, 31)]
+    assert evaluate.summarize(results)["latency_ms_p95"] == 29.0

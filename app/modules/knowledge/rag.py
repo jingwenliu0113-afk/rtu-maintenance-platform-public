@@ -34,12 +34,21 @@ CANDIDATES_EACH = 50       # 全文檢索、向量檢索各取幾段
 RRF_K = 60
 RERANK_CANDIDATES = 20     # 交給 reranker 的候選段數（越多越準也越慢；Windows CPU 上 20 段約 10 秒）
 # 重新排序後最高分低於這個值，就當作手冊裡沒有相關內容。用 development 題目調整；第 3 週凍結（docs/04 第 12 節）
-RERANK_MIN_SCORE = 0.02
+# 10/07 從 0.02 改成 0.1（組長同意）：development 可回答題除了 Q-001（沒有案件時 0.033，前幾段都不相關）都在 0.47 以上，
+# 應拒答題 Q-037、Q-042 是 0.18，照樣交給 Gemma 判斷；Golden Case 帶故障標籤時是 0.55，不受影響
+RERANK_MIN_SCORE = 0.1
 # 引用的段落原文支不支持那一句：reranker（中英文都看得懂）給「這句 vs 它引用的段落」的最高分低於這個值，就當作不支持，
 # 跟沒有引用的句子一樣處理（10/05 檢查意見）。用組長 Mac 四組的逐句資料校準（development）：
 #   Gemma 實際寫的 231 句 vs 它引用的段落：只有 1 句低於 0.02（0.05 以下 3 句，看起來都是被切短、其實原文有的句子）
 #   故意配上別題段落的 54 句：50 句低於 0.02（其餘 4 句剛好配到相關段落）
 SUPPORT_MIN_SCORE = 0.02
+# 模型沒標引用的句子，用 reranker 找最支持它的段落，分數至少這麼高才幫它補上編號（組長 10/07 建議；Q-020 整段沒標引用被擋）。
+# 校準資料裡，Gemma 寫的句子配上它自己引用的段落，93% 在 0.5 以上；故意配錯段落的大多低於 0.02，所以 0.5 很保守
+AUTO_CITE_MIN_SCORE = 0.5
+# 答案裡出現這些文字（阿拉伯文、希伯來文、西里爾字母、印度與東南亞文字、日文假名、韓文、無法顯示的字元）就是亂碼，
+# 那一句不顯示（10/07：Q-025 把 San Francisco 寫成「聖 فرانس科」）
+_GARBLED = re.compile("[\u0400-\u052F\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0900-\u0DFF"
+                      "\u0E00-\u0E7F\u3040-\u30FF\uAC00-\uD7AF\uFFFD]")
 
 # M3 的故障標籤（docs/03）→ 那種故障在手冊裡的英文說法。只幫忙找段落，不交給語言模型。
 LABEL_HINTS = {
@@ -57,7 +66,9 @@ ANSWER_SCHEMA = {
         "answer_status": {"type": "string",
                           "enum": ["grounded", "insufficient_evidence", "conflicting_sources", "blocked_input"]},
         "refusal_reason": {"type": ["string", "null"]},
-        "citation_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": True},
+        # 不用 uniqueItems：Ollama 照 schema 產生輸出時保證不了「不重複」，模型重複列同一個編號就整個不合格；
+        # 重複的編號由程式去掉（10/07，查 Q-012 每次輸出不合格的原因時改）
+        "citation_ids": {"type": "array", "items": {"type": "string"}},
         "warnings": {"type": "array", "items": {"type": "string"}},
     },
 }
@@ -153,20 +164,25 @@ class LLMSettings:
       Mac 實測（10/01）：答案很短的題目也要約 17 秒，時間大多花在讀提示詞，所以縮短提示詞最有效。
     - max_answer_chars：答案最多幾個字（None＝不限）。模型寫字的時間佔大部分，限制長度最能縮短時間。
     - citation_mode：drop＝沒有引用的句子拿掉不顯示、其他照常顯示；block＝有一句沒有引用，整段答案都不顯示。
+    - prompt v3（10/07）：v2 再加一條「地名、型號等專有名詞保留英文原文」（Q-025 把 San Francisco 音譯成亂碼）。
+    - auto_cite：模型沒標引用的句子，用 reranker 找最支持它的段落，分數至少 AUTO_CITE_MIN_SCORE 才補上編號（標示是系統補的）。
     """
     passages: int = 5
     prompt: str = "v2"
     max_answer_chars: int | None = None
     citation_mode: str = "drop"
     passage_chars: int | None = None
+    auto_cite: bool = False
 
 
-# 正式的設定：組長 10/01 在 Mac 上用 development 30 題比較四組後選 C（第 3 週凍結，docs/04 第 12 節）
-#   A 5 段整段：整條 p95 28.1 秒（超過 20 秒）    B 3 段、每段 600 字：17.0 秒
-#   C 3 段、每段 600 字、答案 300 字：14.7 秒     D 5 段、每段 400 字：17.1 秒
-# C 最快，可回答卻拒答最少（2/21）、拿掉句子最少、沒有 fallback。代價：縮短段落和答案會漏掉一些要點
-# （例如 Q-021 涵蓋 8 個要點中的 6 個、Q-025 縮短後找不到答案），要看組長的 AI 核對三項的結果。
-DEFAULT_LLM_SETTINGS = LLMSettings(passages=3, passage_chars=600, max_answer_chars=300)
+# 正式的設定（第 3 週凍結，docs/04 第 12 節）。組長在 Mac 上用 development 30 題比較（p95 照 ceil 算，取第 29 名）：
+#   A 5 段整段 32.7 秒｜B 3 段、每段 600 字 18.3｜C B＋答案 300 字 15.0｜D 5 段、每段 400 字 17.2
+#   I 3 段整段＋答案 300 字 22.9（引用正確 0.97、完整 1.0、重點涵蓋 0.67）
+#   F 3 段整段＋答案 400 字 21.7（引用正確 0.95、完整 1.0、重點涵蓋 0.68）
+# 縮短段落（B、C、D）會挑錯行、漏答答錯，所以不縮短；I、F 的重點涵蓋率還差一點，而且都卡在 Q-012（輸出不合格、約 70 秒）
+# 和 Q-020（整段沒標引用）。10/07 改：重寫時附上不合格原因、schema 不要求引用不重複、沒標的引用由 reranker 補、
+# 提示詞 v3（專有名詞保留英文）、亂碼句不顯示。組長估計修好後 F 的重點涵蓋率約 0.78，所以先用 F，等 Mac 重測。
+DEFAULT_LLM_SETTINGS = LLMSettings(passages=3, prompt="v3", max_answer_chars=400, auto_cite=True)
 
 # 選型時（docs/11 第 8 節）凍結的 M4 提示詞（v1），拿掉評測專用的識別碼
 _RULES_V1 = [
@@ -186,13 +202,16 @@ _RULES_V1 = [
 _RULE4_V2 = ("可回答時 `answer_status=grounded`；答案的每一句（包含說明句、結論句、清單的每一項）句尾都要緊鄰標註支持它的引用，"
              "例如 `[C1]`；沒有 evidence 支持的句子不要寫。`citation_ids` 只列實際支持答案的既有 citation_id。")
 _RULE_ZH_V2 = "refusal_reason 與 warnings 也使用繁體中文。"
+_RULE_NAMES_V3 = "地名、人名、型號、端子、錯誤碼、專有名詞與單位保留手冊的英文原文，不要音譯或改寫成其他文字。"
 
 
 def system_prompt(settings: LLMSettings = DEFAULT_LLM_SETTINGS) -> str:
     rules = list(_RULES_V1)
-    if settings.prompt == "v2":
+    if settings.prompt in ("v2", "v3"):
         rules[3] = _RULE4_V2
         rules.append(_RULE_ZH_V2)
+    if settings.prompt == "v3":
+        rules.append(_RULE_NAMES_V3)
     if settings.max_answer_chars:
         rules.append(f"答案要精簡：answer 最多 {settings.max_answer_chars} 個字（不含引用標記），"
                      "只寫回答問題需要的重點與必要的安全前置條件，不要重述問題。")
@@ -257,16 +276,34 @@ def build_prompt(query: str, pack: list[dict[str, Any]], settings: LLMSettings =
         json.dumps({"query": query, "evidence_pack": pack}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
 
+def retry_note(error: llm.LLMOutputInvalid) -> str:
+    """重寫時加在提示詞後面的說明：上一次哪裡不合格。"""
+    reasons = "；".join(error.errors[:3]) or error.message
+    return (f"\n\n上一次的輸出不合格（{reasons}）。請重新輸出一個完整、符合 JSON Schema 的 JSON object："
+            "答案精簡，不要重複同樣的內容，citation_ids 每個編號只列一次。")
+
+
 def generate(query: str, pack: list[dict[str, Any]], transport: llm.Transport | None = None,
-             settings: LLMSettings = DEFAULT_LLM_SETTINGS) -> tuple[llm.LLMResult, int]:
-    """叫語言模型。輸出不合格就重寫一次（docs/05 第 7 節），還是不行就丟 LLMOutputInvalid。回傳 (結果, 叫了幾次)。"""
+             settings: LLMSettings = DEFAULT_LLM_SETTINGS) -> tuple[llm.LLMResult, int, list[dict[str, Any]]]:
+    """
+    叫語言模型。輸出不合格就重寫一次（docs/05 第 7 節），還是不行就丟 LLMOutputInvalid。
+    重寫時附上「上一次哪裡不合格」：選型時固定 temperature 0 和 seed，同樣的輸入一定得到同樣的輸出，
+    原封不動重叫只會再失敗一次、白花時間（10/07 查 Q-012：每次失敗都要約 70 秒）。
+    回傳 (結果, 叫了幾次, 失敗的那幾次的原始輸出與原因)。兩次都失敗時，錯誤的 attempts 屬性帶著兩次的紀錄。
+    """
     prompt, system = build_prompt(query, pack, settings), system_prompt(settings)
     try:
         return llm.generate_json(module="m4", system=system, prompt=prompt, schema=ANSWER_SCHEMA,
-                                 transport=transport), 1
-    except llm.LLMOutputInvalid:
-        return llm.generate_json(module="m4", system=system, prompt=prompt, schema=ANSWER_SCHEMA,
-                                 transport=transport), 2
+                                 transport=transport), 1, []
+    except llm.LLMOutputInvalid as first:
+        failed = [{"code": first.code, "errors": first.errors, "raw_output": first.raw_output}]
+        try:
+            return llm.generate_json(module="m4", system=system, prompt=prompt + retry_note(first),
+                                     schema=ANSWER_SCHEMA, transport=transport), 2, failed
+        except llm.LLMOutputInvalid as second:
+            second.attempts = failed + [{"code": second.code, "errors": second.errors,
+                                         "raw_output": second.raw_output}]
+            raise
 
 
 _CITATION = re.compile(r"\[\s*(C\d+(?:\s*[,，、]\s*C\d+)*)\s*\]")
@@ -333,19 +370,32 @@ def uncited_sentences(answer: str) -> list[str]:
     return [item["sentence"] for item in sentences(answer) if item["needs_citation"] and not item["citation_ids"]]
 
 
+def _add_citation(raw: str, citation_id: str) -> str:
+    """在句子結尾的標點前面補上引用編號（「比對位置。」→「比對位置 [C1]。」）。"""
+    body = raw.rstrip()
+    tail = raw[len(body):]
+    if body and body[-1] in _SENTENCE_END:
+        return f"{body[:-1]} [{citation_id}]{body[-1]}{tail}"
+    return f"{body} [{citation_id}]{tail}"
+
+
 def check_citations(output: dict[str, Any], pack: list[dict[str, Any]], mode: str = "drop",
-                    scorer: models.Reranker | None = None, min_support: float | None = None) -> dict[str, Any]:
+                    scorer: models.Reranker | None = None, min_support: float | None = None,
+                    auto_cite: bool = False) -> dict[str, Any]:
     """
-    引用檢查。scorer 有給時，另外用 reranker 核對「引用的段落原文支不支持這句」：
-    這句和它引用的段落（模型看到的版本）的最高分低於 min_support，就當作原文不支持（10/05 檢查意見）。
+    引用檢查（可回答的答案）。每一句（標題、編號除外）：
+    1. 有亂碼（_GARBLED）→ 不顯示。
+    2. 沒有引用 → auto_cite 時，用 reranker 找最支持它的段落，分數至少 AUTO_CITE_MIN_SCORE 就補上編號（記在 auto_cited）；
+       找不到夠支持的就當作沒有引用。
+    3. 有引用 → scorer 有給時，核對引用的段落原文支不支持這句：最高分低於 min_support 就當作不支持（10/05 檢查意見）。
+    drop 模式：沒有引用、原文不支持、有亂碼的句子拿掉不顯示，其他照常顯示；block 模式：有任何一句這樣就整段不顯示。
     回傳：
-    - problems：要擋下整段答案的問題（引用了不存在的編號；沒有任何一句有引用且被原文支持；
-      block 模式下有句子沒引用或原文不支持）
-    - removed：drop 模式拿掉的句子（沒有引用、或原文不支持的句子不顯示，其他照常顯示）
-    - unsupported：有引用、但原文不支持的句子和分數
+    - problems：要擋下整段答案的問題（引用了不存在的編號；沒有任何一句有引用且被原文支持；block 模式下的問題句）
+    - removed：drop 模式拿掉的句子
+    - unsupported：有引用、但原文不支持的句子和分數；garbled：有亂碼的句子；auto_cited：系統補上編號的句子
     - support：每句的支持分數（核對、校準用）
-    - answer：拿掉那些句子之後要顯示的答案
-    - would_block：如果用 block 模式，這題會不會整段被擋（比較兩種模式用）
+    - answer：處理後要顯示的答案
+    - would_block：如果用 block 模式（而且不補引用），這題會不會整段被擋（比較用）
     """
     min_support = SUPPORT_MIN_SCORE if min_support is None else min_support
     known = {item["citation_id"]: item["text"] for item in pack}
@@ -354,29 +404,50 @@ def check_citations(output: dict[str, Any], pack: list[dict[str, Any]], mode: st
     problems = [f"引用了不存在的編號 {citation_id}" for citation_id in used if citation_id not in known]
     removed: list[str] = []
     unsupported: list[dict[str, Any]] = []
+    garbled: list[str] = []
+    auto_cited: list[dict[str, Any]] = []
     support: list[dict[str, Any]] = []
     shown = text
-    uncited: list[str] = []
+    uncited: list[str] = []        # 模型沒標引用的句子（包括後來系統補上的）
+    still_uncited: list[str] = []  # 補不上、最後還是沒有引用的句子
     if output["answer_status"] == "grounded":
         units = _units(text)
         bad = set()
         for number, unit in enumerate(units):
             if not unit["needs_citation"]:
                 continue
-            ids = [citation_id for citation_id in unit["citation_ids"] if citation_id in known]
+            if _GARBLED.search(unit["sentence"]):
+                garbled.append(unit["sentence"])
+                bad.add(number)
+                continue
+            claim = _CITATION.sub("", unit["sentence"]).strip()
             if not unit["citation_ids"]:
                 uncited.append(unit["sentence"])
+                if auto_cite and scorer is not None and known:
+                    ids = list(known)
+                    scores = scorer.score(claim, [known[citation_id] for citation_id in ids])
+                    best = max(range(len(ids)), key=lambda index: scores[index])
+                    if scores[best] >= AUTO_CITE_MIN_SCORE:
+                        unit["raw"] = _add_citation(unit["raw"], ids[best])
+                        unit["sentence"] = unit["raw"].strip()
+                        unit["citation_ids"] = [ids[best]]
+                        auto_cited.append({"sentence": unit["sentence"], "citation_id": ids[best],
+                                           "score": round(scores[best], 4)})
+                        continue
+                still_uncited.append(unit["sentence"])
                 bad.add(number)
-            elif scorer is not None and ids:
-                claim = _CITATION.sub("", unit["sentence"]).strip()
+                continue
+            ids = [citation_id for citation_id in unit["citation_ids"] if citation_id in known]
+            if scorer is not None and ids:
                 score = round(max(scorer.score(claim, [known[citation_id] for citation_id in ids])), 4)
                 support.append({"sentence": unit["sentence"], "score": score})
                 if score < min_support:
                     unsupported.append({"sentence": unit["sentence"], "score": score})
                     bad.add(number)
         if mode == "block":
-            problems += [f"這句沒有引用：{sentence[:40]}" for sentence in uncited]
+            problems += [f"這句沒有引用：{sentence[:40]}" for sentence in still_uncited]
             problems += [f"引用的原文不支持這句：{item['sentence'][:40]}" for item in unsupported]
+            problems += [f"這句有亂碼：{sentence[:40]}" for sentence in garbled]
         else:
             kept, skip_blank = [], False
             for number, unit in enumerate(units):
@@ -393,8 +464,9 @@ def check_citations(output: dict[str, Any], pack: list[dict[str, Any]], mode: st
             units = kept
         if not any(unit["citation_ids"] and unit["needs_citation"] for unit in units):
             problems.append("答案裡沒有任何有引用、而且被原文支持的句子")
-    return {"problems": problems, "removed": removed, "unsupported": unsupported, "support": support,
-            "answer": shown, "would_block": bool(problems) or bool(uncited) or bool(unsupported)}
+    return {"problems": problems, "removed": removed, "unsupported": unsupported, "garbled": garbled,
+            "auto_cited": auto_cited, "support": support, "answer": shown,
+            "would_block": bool(problems) or bool(uncited) or bool(unsupported) or bool(garbled)}
 
 
 def validate(output: dict[str, Any], pack: list[dict[str, Any]], mode: str = "block") -> list[str]:
@@ -440,13 +512,17 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
     pack = evidence_pack(retrieved, settings.passages, settings.passage_chars)
     started = time.perf_counter()
     try:
-        result, attempts = generate(query, pack, transport, settings)
+        result, attempts, failed_attempts = generate(query, pack, transport, settings)
     except llm.LLMError as error:
         reason = "llm_unavailable" if isinstance(error, llm.LLMUnavailable) else "llm_output_invalid"
         data = _data(retrieved, index_version, "needs_review", True, [TEMPLATE_WARNING, *hint_warning],
                      validation={"passed": None, "problems": error.errors, "llm_called": True},
                      llm={"error_code": error.code, "message": error.message, "processing_ms": _ms(started),
-                          "settings": llm_settings})
+                          "settings": llm_settings,
+                          # 每一次的原始輸出和原因（10/07：查 Q-012 為什麼每次都不合格）
+                          "failed_attempts": getattr(error, "attempts", None) or (
+                              [] if isinstance(error, llm.LLMUnavailable) else
+                              [{"code": error.code, "errors": error.errors, "raw_output": error.raw_output}])})
         data.update(fallback_used=True, fallback_reason=reason)
         # 不是 grounded：沒有經過模型整理的答案，M5 和評估不能把它當成手冊支持的回答（組長 10/01；docs/04 第 4.2、9 節）
         return {"query": query, "answer": None, "answer_status": "insufficient_evidence",
@@ -458,14 +534,16 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
         support_scorer = models.reranker()
     except models.ModelUnavailable:
         support_scorer = None
-    checked = check_citations(output, pack, settings.citation_mode, support_scorer)
+    checked = check_citations(output, pack, settings.citation_mode, support_scorer, auto_cite=settings.auto_cite)
     llm_info = {"model_version": result.model_version, "processing_ms": result.processing_ms, "attempts": attempts,
                 "repaired": result.repaired, "prompt_tokens": result.prompt_tokens, "output_tokens": result.output_tokens,
                 "raw_output": result.raw_output, "model_answer": output.get("answer"),
-                "model_warnings": output.get("warnings", []), "settings": llm_settings, "passages": len(pack)}
+                "model_warnings": output.get("warnings", []), "settings": llm_settings, "passages": len(pack),
+                "failed_attempts": failed_attempts}
     validation = {"passed": not checked["problems"], "problems": checked["problems"], "llm_called": True,
                   "mode": settings.citation_mode, "removed_sentences": checked["removed"],
                   "unsupported_sentences": checked["unsupported"], "support_scores": checked["support"],
+                  "garbled_sentences": checked["garbled"], "auto_cited": checked["auto_cited"],
                   "support_checked": support_scorer is not None, "support_min_score": SUPPORT_MIN_SCORE,
                   "would_block": checked["would_block"]}
 
@@ -485,10 +563,14 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
     removed = checked["removed"]
     warnings = ([f"有 {len(removed)} 句沒有附引用、或引用的原文不支持，已經拿掉不顯示；請打開原文確認有沒有遺漏"]
                 if removed else [])
+    if checked["auto_cited"]:
+        warnings.append(f"有 {len(checked['auto_cited'])} 句的引用編號是系統依原文比對補上的（模型沒有標），請打開原文確認")
+    if checked["garbled"]:
+        warnings.append(f"有 {len(checked['garbled'])} 句出現亂碼，已經拿掉不顯示")
     if support_scorer is None:
         warnings.append("這次沒有核對引用的原文是否支持每一句（reranker 不能用），請人工確認")
     warnings += ([GROUNDED_WARNING] if grounded else []) + hint_warning
-    needs_review = not grounded or bool(removed) or support_scorer is None
+    needs_review = not grounded or bool(removed) or bool(checked["auto_cited"]) or support_scorer is None
     data = _data(retrieved, index_version, "needs_review" if needs_review else "success", needs_review, warnings,
                  validation=validation, llm=llm_info)
     data["models"]["llm"] = result.model_version
