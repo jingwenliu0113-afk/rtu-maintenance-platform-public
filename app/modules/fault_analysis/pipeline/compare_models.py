@@ -1,7 +1,7 @@
 """
-三種模型比較：Random Forest／LightGBM／XGBoost（docs/03 第 6 節、_m3_notes/09）。
+三種模型比較：Random Forest／LightGBM／XGBoost（docs/03 第 6 節、REPORT.md 附錄 A）。
 
-規則在比較之前就先定好，寫在 `_m3_notes/09_三種模型比較的事先規則.md`，不因結果回頭修改：
+規則在比較之前就先定好，寫在 REPORT.md 附錄 A，不因結果回頭修改：
 
   - 三種模型各自用同樣大小（18 組）的超參數網格，只用 train 訓練、只用 validation 挑超參數，
     完全不讀 test；類別不平衡用 balanced（Random Forest／LightGBM 用 class_weight，
@@ -38,7 +38,7 @@ from app.modules.fault_analysis.pipeline.dataset import build_feature_table
 from app.modules.fault_analysis.pipeline.evaluate import classification_metrics, expected_calibration_error
 from app.modules.fault_analysis.service import unobservable_reason
 
-PROTOCOL_PATH = "_m3_notes/09_三種模型比較的事先規則.md"
+PROTOCOL_PATH = "REPORT.md 附錄 A（三種模型比較的事先規則）"
 MANIFEST_PATH = ARTIFACT_DIR / "model_manifest.json"
 REPORT_PATH = ARTIFACT_DIR.parent / "reports" / "validation" / "model_comparison.json"
 

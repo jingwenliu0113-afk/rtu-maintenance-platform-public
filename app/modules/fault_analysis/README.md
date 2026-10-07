@@ -135,7 +135,7 @@ python -m app.common.db seed
    python -m app.modules.fault_analysis.pipeline.compare_models
    ```
 
-   規則寫在 `_m3_notes/09_三種模型比較的事先規則.md`（比較之前先定好，不因結果修改）：三種模型各自 18 組超參數網格，
+   規則寫在 REPORT.md 附錄 A（比較之前先定好，不因結果修改）：三種模型各自 18 組超參數網格，
    只用 train 訓練、只用 validation 挑超參數與比較，完全不讀 test；比較未校準 validation macro-F1，
    只有比 Random Forest 高 0.03 以上才換。結果寫進 `reports/validation/model_comparison.json`，摘要見 REPORT.md
    「三種模型比較（validation）」。**lightgbm、xgboost、narwhals 只有跑這個比較才需要，API 執行與其他測試都不需要**，

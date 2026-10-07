@@ -156,7 +156,7 @@ macro PR-AUC 未達 0.75，主要被 Economizer（0.319）拉低；其他三類�
 ### 三種模型比較（validation）
 
 組長要求比較 Random Forest、LightGBM、XGBoost（docs/03 第 6 節）。規則在跑任何 LightGBM／XGBoost 訓練、
-看到任何結果之前就先定好，寫在 [`_m3_notes/09_三種模型比較的事先規則.md`](../../../_m3_notes/09_三種模型比較的事先規則.md)，
+看到任何結果之前就先定好，寫在本報告[附錄 A](#附錄-a三種模型比較的事先規則)（原本寫在個人筆記 `_m3_notes/09`，那個資料夾不進 Git，所以把內容原樣搬到附錄），
 不因結果回頭修改：三種模型各自 18 組超參數網格（seed 20260928、單執行緒），只用 train 訓練、只用 validation
 挑超參數，完全不讀 test；類別不平衡都用 balanced（Random Forest／LightGBM 用 `class_weight`，XGBoost 用
 balanced sample weight）。挑超參數與比較模型都用**未校準**的 validation macro-F1（和原本挑 Random Forest
@@ -578,6 +578,10 @@ coverage 不低於 A1、誤報與 selective accuracy 在容許範圍、Golden �
 
 **這是看過 test 之後才決定的顯示與人工確認方式，效果不能再用 test 評估。** 模型、特徵、品質規則、校準、拒答門檻、規則門檻都沒有改，test 也不再跑。
 
+**test 分數與正式上線行為的差別**：6.2 的規則版 0.423 與 AI 0.365，都是**沒有套「看不出來就回 unknown」**的原始判斷（6.1 第 1 條「系統輸出的類別，不含拒答」）。
+正式上線時，規則版判 normal／Economizer 而這段時間看不出來，會回 unknown；所以規則版的 coverage（實際給出類別的比例）
+**沒有在 test 上量過**（6.2 表裡規則版的 coverage 是「－」），也不會為了這個再跑 test。
+
 - **正式標籤**：規則版（`rule-baseline-v1`）的判斷，`method=rule_based`，`model_version` 是規則版的版本，信心是 null（規則版沒有機率，不虛構）
 - **AI 對照（第二意見）**：AI 每次照原本的方式算，放在 `data.ai_comparison`：
   - 判斷、校準後信心、四類機率、前兩名、判斷依據（校準前模型的特徵貢獻）、AI 自己的拒答原因
@@ -596,3 +600,31 @@ coverage 不低於 A1、誤報與 selective accuracy 在容許範圍、Golden �
 - **Golden Case**：
   - 主片段兩個方法都判風門卡住，正式結果不變（`success`、不需人工確認），信心改看 AI 對照
   - 反例規則版判感測偏移、AI 低信心 → 標成低信心並請人工確認，符合 golden_case.json「M3 標成低信心或 unknown」
+
+## 附錄 A：三種模型比較的事先規則
+
+原本寫在個人筆記 `_m3_notes/09_三種模型比較的事先規則.md`（那個資料夾不進 Git，別人打不開），2026-10-07 依組長要求原樣搬到這裡；
+內容一字未改，寫於 2026-09-29，**在執行任何 LightGBM／XGBoost 訓練、看到任何比較結果之前**，之後不因結果修改。比較結果見第 3 節「三種模型比較（validation）」。
+
+**為什麼要比**
+
+組長要求比較三種模型。契約 docs/03 第 6 節寫「LightGBM、XGBoost、Random Forest……方法由 Owner 依 validation 結果決定」。
+先前只做了 Random Forest，這次補上另外兩種。
+
+**比較方式（三種完全相同）**
+
+- 候選：Random Forest（沿用原本的 18 組網格）、LightGBM、XGBoost（各自同樣 18 組超參數網格）
+- 資料：同一份 features-v2 特徵表；只用 train 訓練；只用 validation 挑超參數與比較；**完全不讀 test**
+- 類別不平衡：Random Forest、LightGBM 用 `class_weight="balanced"`；XGBoost 用 balanced sample weight
+- seed 20260928；單執行緒（結果可重現）
+- 每種模型先各自用 validation macro-F1 挑出最好的一組超參數，
+  再用和原本相同的流程做校準（sigmoid／temperature／isotonic）與拒答門檻，算出 evaluate.py 的全部 validation 指標
+
+**選擇規則**
+
+1. 比較指標：各模型最佳超參數在 validation 上的 **未校準 macro-F1**（和原本挑 Random Forest 超參數用的指標相同；
+   校準也是用 validation 擬合，校準後的數字對每個模型都偏樂觀，不拿來選）。
+2. **只有比 Random Forest 高 0.03 以上才換**；兩種都高 0.03 以上時選較高的。否則維持 Random Forest。
+   理由：validation 只有 10 個 case file、118 個時窗，小差距可能只是運氣。
+3. 不論選哪個，三種模型的全部指標都照實寫進 REPORT.md 和 MODEL_CARD.md，包括輸的。
+4. 比完就定案，不再為了分數回頭調整特徵、網格或規則。

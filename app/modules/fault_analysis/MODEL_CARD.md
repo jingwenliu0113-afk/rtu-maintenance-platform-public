@@ -68,7 +68,7 @@ macro-F1 0.567、macro PR-AUC 0.644、ECE：validation 0.088（校準器看過�
 ## 為什麼選 Random Forest（三種模型比較）
 
 組長要求比較 Random Forest、LightGBM、XGBoost（契約 docs/03 第 6 節）。規則在比較之前就先定好，寫在
-`_m3_notes/09_三種模型比較的事先規則.md`，不因結果修改：三種模型各自 18 組超參數網格，只用 train 訓練、
+REPORT.md 附錄 A，不因結果修改：三種模型各自 18 組超參數網格，只用 train 訓練、
 只用 validation 挑超參數，完全不讀 test；比較指標是各自最佳超參數在 validation 上的**未校準** macro-F1；
 只有比 Random Forest 高 0.03 以上才換。
 
