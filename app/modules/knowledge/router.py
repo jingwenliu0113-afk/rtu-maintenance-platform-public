@@ -116,8 +116,15 @@ def create_knowledge_query(case_id: str, body: KnowledgeQueryRequest, idempotenc
     依案件問題查核准手冊，存成一筆回答。
     method=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。
     method=baseline：規則版（全文檢索前 5 段原文）。
+    引用的 fault_analysis_id、source_evidence_ids 不存在或屬於別的案件：回 404 並留安全紀錄（docs/06 第 5.2 節）。
     """
     store.check_case_access(case_id, actor, store.QUERY_ROLES)
+    if not store.references_belong_to_case(case_id, body.fault_analysis_id, body.source_evidence_ids):
+        # 引用的故障分析或證據不存在、或屬於別的案件：回 404 並留安全紀錄，只記數量不記 ID（docs/06 第 5.2 節）
+        store.write_security_rejection(case_id, actor, "引用的故障分析或證據不屬於這個案件",
+                                       fault_analysis_count=int(body.fault_analysis_id is not None),
+                                       evidence_count=len(body.source_evidence_ids))
+        raise store.reference_not_found()
     started = time.perf_counter()
     case_context = store.fault_context(case_id, body.fault_analysis_id) if body.fault_analysis_id else None
     retrieved, fallback = None, None

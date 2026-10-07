@@ -47,24 +47,64 @@ def check_case_access(case_id: str, actor: Actor, roles: frozenset[str]) -> None
         raise
 
 
+def _uuid(value: str) -> str | None:
+    try:
+        return str(UUID(str(value)))
+    except ValueError:
+        return None
+
+
+def references_belong_to_case(case_id: str, fault_analysis_id: str | None, source_evidence_ids: list[str]) -> bool:
+    """
+    查詢引用的 fault_analysis_id、source_evidence_ids 都要存在、而且屬於這個案件（docs/06 第 5.2 節）。
+    格式不對、不存在、屬於別的案件都一樣回 False，不區分是哪一種（不洩漏別的案件有沒有這個 ID）。
+    """
+    evidence = {_uuid(evidence_id) for evidence_id in source_evidence_ids}
+    analysis = _uuid(fault_analysis_id) if fault_analysis_id is not None else None
+    if None in evidence or (fault_analysis_id is not None and analysis is None):
+        return False
+    with db.connect() as conn:
+        if analysis is not None and conn.execute(
+                "SELECT 1 FROM fault_analyses WHERE fault_analysis_id = %s AND case_id = %s",
+                (analysis, case_id)).fetchone() is None:
+            return False
+        if evidence:
+            found = conn.execute("SELECT count(*) FROM evidence WHERE case_id = %s AND evidence_id = ANY(%s)",
+                                 (case_id, list(evidence))).fetchone()[0]
+            if found != len(evidence):
+                return False
+    return True
+
+
+def reference_not_found() -> ApiError:
+    return ApiError(404, "REFERENCE_NOT_FOUND", "找不到引用的故障分析或證據", module=MODULE)
+
+
+def write_security_rejection(case_id: str, actor: Actor, reason: str, **extra: Any) -> None:
+    """
+    被擋下的查詢：不存回答，另外開一個交易在這個案件的稽核紀錄留下「誰想做什麼、為什麼被擋」。
+    只記數量，不記引用的 ID（不留下別的案件的資訊；跟 M3、M5 的做法一樣）。
+    """
+    with db.connect() as conn, conn.transaction():
+        if conn.execute("SELECT 1 FROM cases WHERE case_id = %s FOR UPDATE", (case_id,)).fetchone() is None:
+            return
+        snapshot = {"module": MODULE}
+        event = audit.new_event(case_id, "security_rejection", actor, snapshot, snapshot, str(uuid4()),
+                                attempted_action="knowledge_query", reason=reason, **extra)
+        audit.append(conn, MODULE, event)
+
+
 def fault_context(case_id: str, fault_analysis_id: str) -> dict[str, Any]:
     """
-    請求帶的 M3 故障分析（要是這個案件的）。只拿標籤幫忙找段落：還沒人工確認，不交給語言模型、不當答案根據。
-    找不到就回 found=False（不擋查詢，回應裡看得到沒用上）。
+    請求帶的 M3 故障分析（已經確認屬於這個案件）。只拿標籤幫忙找段落：還沒人工確認，不交給語言模型、不當答案根據。
     """
-    context = {"fault_analysis_id": fault_analysis_id, "found": False, "human_confirmed": False,
-               "used_for": "retrieval_only"}
-    try:
-        fault_analysis_id = str(UUID(fault_analysis_id))
-    except ValueError:
-        return context
     with db.connect() as conn:
         row = conn.execute("SELECT label, confidence, model_version FROM fault_analyses "
-                           "WHERE fault_analysis_id = %s AND case_id = %s", (fault_analysis_id, case_id)).fetchone()
-    if row is None:
-        return context
-    return {**context, "found": True, "label": row[0],
-            "confidence": None if row[1] is None else float(row[1]), "model_version": row[2]}
+                           "WHERE fault_analysis_id = %s AND case_id = %s", (_uuid(fault_analysis_id), case_id)).fetchone()
+    return {"fault_analysis_id": fault_analysis_id, "found": row is not None, "human_confirmed": False,
+            "used_for": "retrieval_only", "label": row[0] if row else None,
+            "confidence": None if row is None or row[1] is None else float(row[1]),
+            "model_version": row[2] if row else None}
 
 
 def _fingerprint(request: dict[str, Any]) -> str:
