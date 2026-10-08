@@ -203,6 +203,14 @@ def _validate_manual(changes: dict[str, Any], record: CaseRecord) -> None:
                        details={"field": "asset_id"})
 
 
+class _AlreadyReceived(Exception):
+    """這則訊息已經收過了（重送的舊訊息）：交易整個放棄，不存、不寫稽核紀錄、不補交。"""
+
+
+class _DraftChanged(Exception):
+    """標記缺資料之前，草稿被別的請求改過了：這次不標記，照最新的草稿重新判斷。"""
+
+
 def _supply(case_id: str, actor: Actor, change: Callable[[Any, CaseRecord], None]) -> CaseRecord:
     """
     案件在 NEEDS_INFORMATION：報修者送訊息或改欄位就是補交（case_state 的 supply_information → INTAKE_DRAFT）。
@@ -222,17 +230,34 @@ def _supply(case_id: str, actor: Actor, change: Callable[[Any, CaseRecord], None
     return store.get(case_id)
 
 
-def _mark_missing_if_exhausted(case_id: str, actor: Actor, record: CaseRecord) -> CaseRecord:
+def _mark_missing_if_exhausted(case_id: str, actor: Actor) -> CaseRecord:
     """
     追問到上限還缺資料（draft.status() 是 needs_information）：標記成 NEEDS_INFORMATION
     （case_state 的 mark_information_missing），稽核紀錄列出缺哪些欄位（docs/06 第 4 節）。
     只有報修者本人送訊息時才會標記。
+
+    用資料庫裡最新的草稿判斷：改狀態時（案件已鎖住）再確認一次草稿還是缺同樣的欄位；
+    中間被別的請求改過（例如主管補了欄位），這次不標記，照最新的草稿重新判斷。
     """
-    if actor.role != "reporter" or record.case_state != "INTAKE_DRAFT" or record.draft.status() != "needs_information":
-        return record
-    request_id = str(uuid4())
-    case_state.transition(case_id, "mark_information_missing", actor, request_id, module=MODULE,
-                          idempotency_key=f"intake-missing:{request_id}", missing_fields=record.draft.missing_fields())
+    for _ in range(3):
+        latest = store.get(case_id)
+        if actor.role != "reporter" or latest.case_state != "INTAKE_DRAFT" \
+                or latest.draft.status() != "needs_information":
+            return latest
+        missing = latest.draft.missing_fields()
+
+        def save(conn) -> None:
+            locked = store.lock(conn, case_id)
+            if locked.draft.status() != "needs_information" or locked.draft.missing_fields() != missing:
+                raise _DraftChanged
+
+        request_id = str(uuid4())
+        try:
+            case_state.transition(case_id, "mark_information_missing", actor, request_id, module=MODULE,
+                                  idempotency_key=f"intake-missing:{request_id}", save=save, missing_fields=missing)
+        except _DraftChanged:
+            continue
+        break
     return store.get(case_id)
 
 
@@ -336,7 +361,8 @@ def post_intake_message(case_id: str, body: IntakeMessageRequest,
     """
     收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。
     只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。
-    同一個 message_id 重送只算一次。
+    同一個 message_id 重送只算一次：先認出是重複的，回傳目前的草稿，不存、不寫稽核紀錄，
+    在 NEEDS_INFORMATION 也不算補交。存了新訊息就寫稽核紀錄（哪則訊息、改了哪些欄位），跟草稿在同一個交易。
     """
     started = time.perf_counter()
     _ensure_role(actor, CREATE_ROLES, "送出報修訊息")
@@ -345,17 +371,33 @@ def post_intake_message(case_id: str, body: IntakeMessageRequest,
     if body.sent_at.tzinfo is None:
         raise ApiError(400, "INVALID_REQUEST", "sent_at 要帶時區，例如 2026-09-21T09:10:00+08:00",
                        module=MODULE, details={"fields": [{"field": "body.sent_at"}]})
-    def apply(conn, record: CaseRecord) -> None:
-        record.draft.apply_message(body.message_id, body.text, body.sent_at)
+    request_id = str(uuid4())
 
-    if _record(case_id, actor).case_state == "NEEDS_INFORMATION":
-        return _draft_envelope(_supply(case_id, actor, apply), started)
-    with db.connect() as conn, conn.transaction():
-        record = store.lock(conn, case_id)
-        _ensure_editable(record)
-        apply(conn, record)
-        store.save_draft(conn, record)
-    return _draft_envelope(_mark_missing_if_exhausted(case_id, actor, record), started)
+    def apply(conn, record: CaseRecord) -> None:
+        if body.message_id in record.draft.message_ids:   # 鎖住案件後再確認一次：同一則同時送兩次
+            raise _AlreadyReceived
+        before = record.draft.output_fields()
+        record.draft.apply_message(body.message_id, body.text, body.sent_at)
+        after = record.draft.output_fields()
+        changed = [name for name in after if after[name] != before[name]]
+        audit.append(conn, MODULE, audit.new_event(
+            case_id, "add_intake_message", actor, {name: before[name] for name in changed},
+            {name: after[name] for name in changed}, request_id, details={"message_id": body.message_id}))
+
+    current = _record(case_id, actor)
+    if body.message_id in current.draft.message_ids:
+        return _draft_envelope(current, started)
+    try:
+        if current.case_state == "NEEDS_INFORMATION":
+            return _draft_envelope(_supply(case_id, actor, apply), started)
+        with db.connect() as conn, conn.transaction():
+            record = store.lock(conn, case_id)
+            _ensure_editable(record)
+            apply(conn, record)
+            store.save_draft(conn, record)
+    except _AlreadyReceived:
+        return _draft_envelope(store.get(case_id), started)
+    return _draft_envelope(_mark_missing_if_exhausted(case_id, actor), started)
 
 
 @router.get("/cases/{case_id}/intake", response_model=SuccessEnvelope)

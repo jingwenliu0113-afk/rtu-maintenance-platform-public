@@ -8,7 +8,8 @@ M5 用 intake_id 讀得到（app/modules/work_order/upstream.py；docs/01 第 4.
 
 import pytest
 
-from app.common import audit, db
+from app.common import audit, case_state, db
+from app.modules.intake.store import store
 from app.modules.intake.tests.test_router import CONTRACT_TEXT, login, new_case, send
 from app.modules.work_order.store import set_case_state
 from app.modules.work_order import upstream
@@ -152,4 +153,97 @@ def test_resubmit_after_supervisor_asks_for_more_bumps_the_version():
     assert submit(browser, case_id).status_code == 200
     with db.connect() as conn:
         assert conn.execute("SELECT version FROM case_inputs WHERE case_id = %s", (case_id,)).fetchall() == [(2,)]
+
+
+# ---------- 組長審 #57：重送的舊訊息不算補交、標記缺資料用最新的草稿、一般訊息也寫稽核紀錄 ----------
+
+def actions(case_id):
+    return [e["action"] for e in audit.list_for_case(case_id)]
+
+
+def test_resent_old_message_is_not_a_supply():
+    """NEEDS_INFORMATION 時重送已經收過的訊息（同一個 message_id）：先認出是重複的，不算補交，狀態不變。"""
+    browser = login("reporter_a")
+    case_id = new_case(browser)
+    exhaust(browser, case_id)
+    resent = send(browser, case_id, EXHAUSTING_ANSWERS[0], "msg-0")
+    assert resent.status_code == 200, resent.text
+    assert resent.json()["data"]["case_state"] == "NEEDS_INFORMATION"
+    assert state_of(case_id) == "NEEDS_INFORMATION"
+    assert "supply_information" not in actions(case_id)
+
+
+def change_draft_before_marking(monkeypatch, case_id, fields):
+    """模擬同時有別的請求：送訊息存好草稿之後、標記缺資料之前，主管改了草稿的欄位（只改第一次）。"""
+    real = case_state.transition
+    changed = []
+
+    def transition(target, action, *args, **kwargs):
+        if action == "mark_information_missing" and not changed:
+            changed.append(action)
+            with db.connect() as conn, conn.transaction():
+                locked = store.lock(conn, case_id)
+                locked.draft.apply_manual(fields, "supervisor_a", "supervisor")
+                store.save_draft(conn, locked)
+        return real(target, action, *args, **kwargs)
+
+    monkeypatch.setattr(case_state, "transition", transition)
+
+
+def send_until_last_answer(browser, case_id):
+    for i, text in enumerate(EXHAUSTING_ANSWERS[:-1]):
+        assert send(browser, case_id, text, f"msg-{i}").status_code == 200
+    assert state_of(case_id) == "INTAKE_DRAFT"
+    return send(browser, case_id, EXHAUSTING_ANSWERS[-1], f"msg-{len(EXHAUSTING_ANSWERS) - 1}")
+
+
+def test_marking_lists_missing_fields_from_the_latest_draft(monkeypatch):
+    """標記前草稿被改了（補上地點）：缺漏欄位照最新的草稿列，不能用送訊息當下那份。"""
+    browser = login("reporter_a")
+    case_id = new_case(browser)
+    change_draft_before_marking(monkeypatch, case_id, {"site_code": "TY-PLANT-01"})
+    response = send_until_last_answer(browser, case_id)
+    assert response.status_code == 200, response.text
+    marked = [e for e in audit.list_for_case(case_id) if e["action"] == "mark_information_missing"]
+    assert len(marked) == 1
+    assert marked[0]["details"]["missing_fields"] == ["asset_id", "safety_concern"]
+
+
+def test_not_marked_when_the_latest_draft_is_no_longer_missing(monkeypatch):
+    """標記前缺的欄位都被補齊了：照最新的草稿，不標記，狀態留在 INTAKE_DRAFT。"""
+    browser = login("reporter_a")
+    case_id = new_case(browser)
+    change_draft_before_marking(monkeypatch, case_id,
+                                {"site_code": "TY-PLANT-01", "asset_id": "RTU-03", "safety_concern": False})
+    response = send_until_last_answer(browser, case_id)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["case_state"] == "INTAKE_DRAFT"
+    assert state_of(case_id) == "INTAKE_DRAFT"
+    assert "mark_information_missing" not in actions(case_id)
+
+
+def test_message_writes_an_audit_event():
+    """一般訊息存檔也寫稽核紀錄：哪則訊息、改了哪些欄位（改前改後）；重送同一則不再寫一次。"""
+    browser = login("reporter_a")
+    case_id = new_case(browser)
+    assert send(browser, case_id, SUPPLY_TEXT, "m-1").status_code == 200
+    events = [e for e in audit.list_for_case(case_id) if e["action"] == "add_intake_message"]
+    assert len(events) == 1
+    assert events[0]["details"] == {"message_id": "m-1"}
+    assert (events[0]["before"]["asset_id"], events[0]["after"]["asset_id"]) == (None, "RTU-03")
+    assert events[0]["before"].keys() == events[0]["after"].keys(), "只列有改的欄位"
+
+    assert send(browser, case_id, SUPPLY_TEXT, "m-1").status_code == 200
+    assert actions(case_id).count("add_intake_message") == 1
+
+
+def test_supplying_message_is_audited_too():
+    """補交的訊息一樣寫訊息的稽核紀錄，跟 supply_information 在同一個交易。"""
+    browser = login("reporter_a")
+    case_id = new_case(browser)
+    exhaust(browser, case_id)
+    assert send(browser, case_id, SUPPLY_TEXT, "late").status_code == 200
+    recorded = actions(case_id)
+    assert recorded.count("add_intake_message") == len(EXHAUSTING_ANSWERS) + 1
+    assert recorded[-2:] == ["add_intake_message", "supply_information"]
 

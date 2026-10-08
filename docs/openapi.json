@@ -1674,7 +1674,7 @@
     },
     "/api/v1/cases/{case_id}/intake/messages": {
       "post": {
-        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次。",
+        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次：先認出是重複的，回傳目前的草稿，不存、不寫稽核紀錄，\n在 NEEDS_INFORMATION 也不算補交。存了新訊息就寫稽核紀錄（哪則訊息、改了哪些欄位），跟草稿在同一個交易。",
         "operationId": "post_intake_message_api_v1_cases__case_id__intake_messages_post",
         "parameters": [
           {
