@@ -3,6 +3,10 @@
 > 教學型概念驗證（PoC）。資料來自美國勞倫斯柏克萊國家實驗室（LBNL）公開的 ORNL 實驗型 RTU 資料，
 > 準確率只代表本專題測試條件，**未經真實現場驗證**，不可當成設備故障的確診或因果證明。
 
+> **2026-10-07 起這個模型不是正式判斷**：locked test 上 AI macro-F1 0.365、規則版 0.423（REPORT 6.2），依 REPORT 6.1 第 5 條，
+> 正式判斷改用規則版 `rule-baseline-v1`（信心是 null）。這個模型照常執行，結果放在回應的 `data.ai_comparison` 當第二意見；
+> 兩者判斷不一樣或這個模型沒把握時，系統標「需要人工確認」（REPORT 6.3）。模型檔、校準、拒答門檻都沒有改。
+
 ## 用途
 
 - 輸入一段 2 小時、風機運轉中的 RTU 感測時窗（canonical 欄位，見 `data_factory/releases/draft-v001/m3/column_mapping.yaml`）。
@@ -64,7 +68,7 @@ macro-F1 0.567、macro PR-AUC 0.644、ECE：validation 0.088（校準器看過�
 ## 為什麼選 Random Forest（三種模型比較）
 
 組長要求比較 Random Forest、LightGBM、XGBoost（契約 docs/03 第 6 節）。規則在比較之前就先定好，寫在
-`_m3_notes/09_三種模型比較的事先規則.md`，不因結果修改：三種模型各自 18 組超參數網格，只用 train 訓練、
+REPORT.md 附錄 A，不因結果修改：三種模型各自 18 組超參數網格，只用 train 訓練、
 只用 validation 挑超參數，完全不讀 test；比較指標是各自最佳超參數在 validation 上的**未校準** macro-F1；
 只有比 Random Forest 高 0.03 以上才換。
 
@@ -84,8 +88,8 @@ LightGBM 領先 0.0012、XGBoost 領先 0.0020，都遠低於 0.03 的門檻，�
 回應中列出最多 3 項支持、2 項反對的特徵。它們只是「模型判斷依據」，**不是故障的因果證明**。
 **依據解釋的是校準前的 Random Forest**（組長 10/5 審查 PR #27）：貢獻相加等於校準前模型對該類別的機率，
 不是畫面上校準後的信心；isotonic 校準沒有逐特徵相加的分解，所以採「明確標示＋揭露限制」：
-- 依據一律針對系統輸出的類別；回應 `data.explanation` 寫明解釋的是哪個模型、校準前／後機率、校準前最傾向的類別與限制；展示頁也寫明。
-- 校準改變了類別（校準前最傾向 A、輸出 B）時，依據和最終類別對不上 → 加警告、`needs_human_review=true`；類別與信心不變。
+- 依據一律針對 AI 輸出的類別；`data.ai_comparison.explanation` 寫明解釋的是哪個模型、校準前／後機率、校準前最傾向的類別與限制（10/7 以前在 `data.explanation`）；展示頁的「AI 對照的判斷依據」也寫明。
+- 校準改變了類別（校準前最傾向 A、輸出 B）時，依據和 AI 的類別對不上 → 頁面在 AI 對照區顯示警告；AI 的類別與信心不變。
 - validation：118 個時窗有 91 個被校準改變類別，全部被拒答；有輸出類別的 24 個都一致（校準器用 validation 學的，偏樂觀）。詳見 REPORT 第 3 節。
 
 ## 已知限制

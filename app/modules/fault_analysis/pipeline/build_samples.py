@@ -125,7 +125,7 @@ def main() -> None:
     low = table[~table.kept].iloc[0]
     samples.append(sample("quality", f"低信心／類別接近（{low.window_id}）", low.window_id,
                           load_window(low.archive_member, low.window_id),
-                          "模型信心未達門檻，應回 unknown 並要求人工複核", low.label))
+                          "AI 信心未達門檻或類別接近：正式判斷用規則版（這段規則版判送風溫度感測器偏移），因為 AI 沒把握標成低信心、需人工確認（10/7 切換後不會回 unknown）", low.label))
 
     member = golden.archive_member
     row = next(r for r in manifest_rows({"validation"}) if r["archive_member"] == member)

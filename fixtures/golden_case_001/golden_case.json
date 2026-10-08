@@ -11,10 +11,6 @@
   ],
   "pending": [
     {
-      "owner": "M1",
-      "item": "做完第 2 步後，確認規則抓得到步驟 2 的欄位；定好影響程度的分級後，補上「整層三十幾個人都受影響」的預期"
-    },
-    {
       "owner": "M2",
       "item": "確認辨識得出 inputs/m2_panel_alarm_E23.png 的 RTU-02、警報 E23、SAT 13.9、OAD 100、RAT 20.2"
     },
@@ -65,16 +61,18 @@
         ],
         "fields": {
           "site_code": "TY-OFFICE-01",
-          "site_name": "桃園辦公室",
           "asset_id": "RTU-02",
           "observed_at_unknown": true,
+          "impact_level": "medium",
           "safety_concern": false
         },
         "symptom_mentions": [
           "不冷"
         ],
         "must_see": [
-          "只追問還缺的欄位（地點、設備、症狀等），已經講過的不重問"
+          "只追問還缺的欄位（地點、設備、症狀等），已經講過的不重問",
+          "報修頁的地點顯示代碼和共用名冊裡的名稱「TY-OFFICE-01 桃園辦公室」（site_name 不是 M1 的輸出欄位，名稱是畫面用名冊對出來的）",
+          "影響程度「整層三十幾個人都受影響」判 medium（多人明顯不舒服、工作還能進行；M1 負責人 2026-10-08 確認）"
         ]
       }
     },
