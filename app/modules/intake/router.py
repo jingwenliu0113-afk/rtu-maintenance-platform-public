@@ -4,7 +4,7 @@ M1 報修受理與資料補全 — API 路由
 寫法照 app/modules/fault_analysis/router.py 的範本，端點照 docs/01 第 5.1 節。
 
 第 2 步：報修的 5 個端點改用正式規則版（rules.py 抽取、draft.py 合併與追問），不用 AI（docs/01 第 7.1 節）。
-- 資料先存在記憶體（store.py），伺服器重開就會消失；第 8 步改存共用資料庫、改用 case_state 改狀態
+- 案件、草稿存共用資料庫（store.py）；改狀態一律用 app/common/case_state.py（第 8 步）
 - 地點、設備在不在名冊裡：讀共用的 sites、assets（roster.from_database，第 8 步）
 
 LINE（第 5 步）：真實 webhook 和本機模擬器都呼叫 line.py 的同一套處理（docs/06 第 7 節）。
@@ -21,11 +21,12 @@ import os
 import time
 from datetime import datetime
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.common import audit, case_state, db
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
@@ -36,7 +37,6 @@ from app.modules.intake.store import CaseRecord, store
 router = APIRouter(prefix="/api/v1", tags=["M1 報修受理"])
 
 MODULE = "intake"
-MEMORY_WARNING = "資料目前只存在記憶體，伺服器重開就會消失（第 8 步改存共用資料庫）"
 LINE_VERSION = "line-rules-v1"
 LINE_NOT_CONFIGURED_WARNING = "沒有設定 LINE_CHANNEL_ACCESS_TOKEN，回覆沒有送回 LINE（展示請用本機 LINE 模擬器）"
 LINE_FAILED_WARNING = "有回覆沒有送到 LINE，原因寫在每個事件的 delivery"
@@ -164,7 +164,7 @@ def _ensure_editable(record: CaseRecord) -> None:
 
 def _warnings(record: CaseRecord) -> list[str]:
     draft = record.draft
-    warnings = [MEMORY_WARNING]
+    warnings = []
     if draft.security_flags:
         warnings.append("訊息裡有要求改變規則或取得內部資料的內容，已忽略該句並記錄")
     warnings += [f"{item['value']} 不在設備名冊，沒有填入" for item in draft.rejected_values]
@@ -210,10 +210,10 @@ def _handle_line_events(body: LineWebhookBody, channel: Literal["line", "line_si
     """
     results = []
     for event in body.events:
-        result = line.handle(line.normalize_event(event))
+        result = line.handle(line.normalize_event(event), channel)
         results.append({**result, "delivery": _deliver(event, result, channel).to_data()})
     statuses = {r["delivery"]["status"] for r in results}
-    warnings = [MEMORY_WARNING]
+    warnings = []
     if "not_configured" in statuses:
         warnings.append(LINE_NOT_CONFIGURED_WARNING)
     if "failed" in statuses:
@@ -273,11 +273,13 @@ def create_case(actor: Actor = Depends(current_actor),
     同一個人用同一個 Idempotency-Key 重送，回傳第一次建立的案件，不會開出兩個。
     """
     _ensure_role(actor, CREATE_ROLES, "建立報修案件")
-    record = store.create(actor.actor_id, idempotency_key)
+    request_id = str(uuid4())
+    record = store.create(actor.actor_id, idempotency_key, actor=actor, request_id=request_id)
     return SuccessEnvelope(
         case_id=record.case_id,
         module=MODULE,
         status="success",
+        request_id=request_id,
         data={
             "case_id": record.case_id,
             "intake_id": record.intake_id,
@@ -290,7 +292,7 @@ def create_case(actor: Actor = Depends(current_actor),
         },
         confidence=None,
         needs_human_review=True,
-        warnings=[MEMORY_WARNING],
+        warnings=[],
         model_version=RULE_VERSION,
     )
 
@@ -310,11 +312,13 @@ def post_intake_message(case_id: str, body: IntakeMessageRequest,
     if body.sent_at.tzinfo is None:
         raise ApiError(400, "INVALID_REQUEST", "sent_at 要帶時區，例如 2026-09-21T09:10:00+08:00",
                        module=MODULE, details={"fields": [{"field": "body.sent_at"}]})
-    record = _record(case_id, actor)
-    with store.lock:
+    _record(case_id, actor)
+    with db.connect() as conn, conn.transaction():
+        record = store.lock(conn, case_id)
         _ensure_editable(record)
         record.draft.apply_message(body.message_id, body.text, body.sent_at)
-        return _draft_envelope(record, started)
+        store.save_draft(conn, record)
+    return _draft_envelope(record, started)
 
 
 @router.get("/cases/{case_id}/intake", response_model=SuccessEnvelope)
@@ -332,47 +336,63 @@ def patch_intake(case_id: str, body: IntakePatchRequest,
     """
     儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），
     原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。
-    稽核紀錄在第 8 步接資料庫時一起寫。
+    改了哪些欄位、改前改後，寫進稽核紀錄（docs/01 第 5.1 節），跟草稿在同一個交易。
     """
     started = time.perf_counter()
     _ensure_role(actor, EDIT_ROLES, "修改報修草稿")
-    record = _record(case_id, actor)
+    _record(case_id, actor)
     changes = body.fields.model_dump(mode="json", exclude_unset=True)
     if not changes:
         raise ApiError(400, "INTAKE_NO_CHANGES", "沒有要修改的欄位", module=MODULE)
-    with store.lock:
+    request_id = str(uuid4())
+    with db.connect() as conn, conn.transaction():
+        record = store.lock(conn, case_id)
         _ensure_editable(record)
         _validate_manual(changes, record)
+        before = {name: record.draft.output_fields()[name] for name in changes}
         record.draft.apply_manual(changes, actor.actor_id, actor.role)
-        return _draft_envelope(record, started)
+        store.save_draft(conn, record)
+        after = {name: record.draft.output_fields()[name] for name in changes}
+        audit.append(conn, MODULE, audit.new_event(case_id, "patch_intake", actor, before, after, request_id))
+    return _draft_envelope(record, started)
 
 
 @router.post("/cases/{case_id}/intake/submit", response_model=SuccessEnvelope)
 def submit_intake(case_id: str, body: IntakeSubmitRequest, actor: Actor = Depends(current_actor),
                   idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")) -> SuccessEnvelope:
     """
-    驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS。
+    驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS
+    （app/common/case_state.py 的 submit_intake，草稿跟狀態在同一個交易）。
     只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。
     已經送出的再送一次，回傳目前的結果，不會再改一次。
-    這一步狀態先改在記憶體裡；第 8 步改用 app/common/case_state.py。
     """
     started = time.perf_counter()
     _ensure_role(actor, CREATE_ROLES, "送出報修")
     record = _record(case_id, actor)
-    with store.lock:
-        if record.draft.submitted:
-            return _draft_envelope(record, started)
-        _ensure_editable(record)
-        blockers = record.draft.submit_blockers()
+    if record.draft.submitted and record.case_state != "INTAKE_DRAFT":
+        return _draft_envelope(record, started)
+    _ensure_editable(record)
+    request_id = str(uuid4())
+
+    def save(conn):
+        locked = store.lock(conn, case_id)
+        blockers = locked.draft.submit_blockers()
         if blockers:
             raise ApiError(409, "INTAKE_INCOMPLETE", "報修資料還不完整，不能送出分析", module=MODULE,
-                           details={"missing_fields": record.draft.missing_fields(),
-                                    "conflicts": sorted(record.draft.conflicts),
-                                    "submit_blockers": blockers})
-        record.draft.submitted = True
-        record.draft.asked = None
-        record.case_state = "PENDING_ANALYSIS"
-        return _draft_envelope(record, started)
+                           details={"missing_fields": locked.draft.missing_fields(),
+                                    "conflicts": sorted(locked.draft.conflicts), "submit_blockers": blockers})
+        locked.draft.submitted, locked.draft.asked = True, None
+        store.save_draft(conn, locked)
+
+    try:
+        case_state.transition(case_id, "submit_intake", actor, request_id, module=MODULE,
+                              idempotency_key=idempotency_key or f"intake-submit:{request_id}", save=save)
+    except ApiError as error:
+        latest = store.get(case_id)
+        if error.status_code == 409 and latest.draft.submitted:   # 同時按兩次：第二次回傳目前的結果
+            return _draft_envelope(latest, started)
+        raise
+    return _draft_envelope(store.get(case_id), started)
 
 
 @router.post("/integrations/line/webhook", response_model=SuccessEnvelope)

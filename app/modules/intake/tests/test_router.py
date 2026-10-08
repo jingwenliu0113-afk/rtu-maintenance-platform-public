@@ -4,7 +4,7 @@ M1 報修的 5 個端點（docs/01 第 5.1 節）的 API 測試，走正式規�
 M1 的 router 由組長接進 app/main.py（docs/06 第 2.1 節），還沒接上之前，
 這裡自己組一個小 app：掛上共用錯誤格式、Demo 登入和 M1 的 router。
 
-不需要資料庫（第 2 步資料存在記憶體）。
+要用資料庫（第 8 步：案件存在共用資料庫）：本機先 docker compose up -d；沒啟動會跳過，GitHub 自動檢查一定會跑。
     pytest app/modules/intake/tests -q
 """
 
@@ -31,6 +31,9 @@ def make_app() -> FastAPI:
 
 
 app = make_app()
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 # docs/01 第 4.2 節的必要業務欄位
 FIELDS = {

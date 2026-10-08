@@ -8,7 +8,7 @@ LINE 資料白名單與安全測試（G2）：
 - 真實 webhook 沒設定 secret 回 503、簽章不對回 401，內容完全不處理
 - 模擬器和真實 webhook 走同一套處理
 
-不需要資料庫（第 2 步資料存在記憶體）。
+要用資料庫（第 8 步：案件存在共用資料庫）：本機先 docker compose up -d；沒啟動會跳過，GitHub 自動檢查一定會跑。
     pytest app/modules/intake/tests/test_line.py -q
 """
 
@@ -31,6 +31,7 @@ from app.modules.intake import line
 from app.modules.intake.pages import pages
 from app.modules.intake.router import router
 from app.modules.intake.store import store
+from app.modules.work_order.store import set_case_state
 from app.web import install_web
 
 app = FastAPI()
@@ -46,6 +47,9 @@ USER_2 = "U4af4980629bbbbbbbbbbbbbbbbbbbbbb2"
 SECRET = "test-channel-secret"
 SIMULATOR = "/api/v1/integrations/line-simulator/events"
 WEBHOOK = "/api/v1/integrations/line/webhook"
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 
 @pytest.fixture(autouse=True)
@@ -149,7 +153,7 @@ def test_other_line_user_cannot_query_the_case():
 
 def test_status_follows_the_case_state():
     code = start_case(USER_1)
-    store.get_by_code(code).case_state = "ASSIGNED"
+    set_case_state(store.get_by_code(code).case_id, "ASSIGNED")   # 布置成 M5 已經派工（M5 給測試用的工具）
     assert "已安排技師" in reply_text(simulate(event(f"查詢 {code}", USER_1))), "跟 M5 通知用同一份簡化狀態"
 
 

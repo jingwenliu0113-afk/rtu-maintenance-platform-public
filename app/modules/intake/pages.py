@@ -16,6 +16,7 @@ M1 報修受理 — 展示頁面（docs/01 第 8 節）
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -113,7 +114,7 @@ def intake_page(request: Request, case_code: str | None = None):
     record = store.get_by_code(case_code) if case_code else None
     # 從 LINE 開始的案件還沒有報修者：第一個登入打開連結的報修者就是他（docs/01 第 3 節第 6 點）
     claimed_now = bool(record and record.reporter_id is None and actor.role == "reporter"
-                       and store.claim(record, actor.actor_id))
+                       and store.claim(record, actor, str(uuid4())))
     record = _visible(record, actor)
     recent = store.recent(reporter_id=actor.actor_id if actor.role == "reporter" else None)
     context: dict[str, Any] = {

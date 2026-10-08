@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Literal
 
+from app.common.auth import SYSTEM_AGENT
 from app.modules.intake.rules import INJECTION
 from app.modules.intake.store import CaseRecord, store
 from app.modules.intake.textnorm import normalize
@@ -103,7 +104,7 @@ def build_replies(action: Action, record: CaseRecord | None = None) -> list[dict
     return [{"type": "text", "text": TEMPLATES[action].format(**values)}]
 
 
-def _decide(item: LineInput) -> tuple[Action, CaseRecord | None]:
+def _decide(item: LineInput, channel: str) -> tuple[Action, CaseRecord | None]:
     if item.event_type == "follow":
         return "welcome", None
     if item.event_type != "message":
@@ -113,7 +114,8 @@ def _decide(item: LineInput) -> tuple[Action, CaseRecord | None]:
     if item.message_type != "text":
         return "help", None      # 貼圖、位置……
     if item.text == START_COMMAND:
-        return "case_created", store.create(reporter_id=None, line_user_id=item.line_user_id)
+        return "case_created", store.create(None, actor=SYSTEM_AGENT, request_id=item.event_id,
+                                            line_user_id=item.line_user_id, channel=channel)
     if item.text.startswith(STATUS_COMMAND):
         code = _CODE.search(item.text[len(STATUS_COMMAND):].upper())
         record = store.get_by_code(code.group(0)) if code else None
@@ -140,18 +142,18 @@ def _security_event(item: LineInput) -> dict[str, str] | None:
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
-def handle(item: LineInput) -> dict[str, Any]:
+def handle(item: LineInput, channel: str) -> dict[str, Any]:
     """
     處理一個 LINE 事件，回傳要回覆的內容。同一個事件 ID 重送：回傳第一次的結果，duplicate=true。
     回傳的內容不含 LINE 使用者識別值，也不含任何報修內容。
     越權請求不照做、回一般說明，另外記成安全事件；重送的事件不會重複記。
     """
-    with store.lock:
+    with store.memory_lock:
         previous = store.line_events.get(item.event_id)
         if previous is not None:
             return {**previous, "duplicate": True}
         security = _security_event(item)
-        action, record = ("help", None) if security else _decide(item)
+        action, record = ("help", None) if security else _decide(item, channel)
         result = {"event_id": item.event_id, "duplicate": False, "action": action,
                   "replies": build_replies(action, record), "user": user_tag(item.line_user_id)}
         if security:
@@ -163,10 +165,10 @@ def handle(item: LineInput) -> dict[str, Any]:
 
 def reply_sent(event_id: str) -> bool:
     """這個事件的回覆是不是已經送到 LINE。"""
-    with store.lock:
+    with store.memory_lock:
         return event_id in store.line_replies_sent
 
 
 def mark_reply_sent(event_id: str) -> None:
-    with store.lock:
+    with store.memory_lock:
         store.line_replies_sent.add(event_id)

@@ -1611,7 +1611,7 @@
         ]
       },
       "patch": {
-        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n稽核紀錄在第 8 步接資料庫時一起寫。",
+        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n改了哪些欄位、改前改後，寫進稽核紀錄（docs/01 第 5.1 節），跟草稿在同一個交易。",
         "operationId": "patch_intake_api_v1_cases__case_id__intake_patch",
         "parameters": [
           {
@@ -1737,7 +1737,7 @@
     },
     "/api/v1/cases/{case_id}/intake/submit": {
       "post": {
-        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。\n這一步狀態先改在記憶體裡；第 8 步改用 app/common/case_state.py。",
+        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS\n（app/common/case_state.py 的 submit_intake，草稿跟狀態在同一個交易）。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。",
         "operationId": "submit_intake_api_v1_cases__case_id__intake_submit_post",
         "parameters": [
           {
