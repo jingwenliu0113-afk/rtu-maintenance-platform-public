@@ -20,7 +20,7 @@ import hmac
 import os
 import time
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -203,6 +203,39 @@ def _validate_manual(changes: dict[str, Any], record: CaseRecord) -> None:
                        details={"field": "asset_id"})
 
 
+def _supply(case_id: str, actor: Actor, change: Callable[[Any, CaseRecord], None]) -> CaseRecord:
+    """
+    案件在 NEEDS_INFORMATION：報修者送訊息或改欄位就是補交（case_state 的 supply_information → INTAKE_DRAFT）。
+    新的報修內容（change）跟改狀態在同一個交易（save=）；只有報修者本人可以，case_state 會檢查。
+    """
+    request_id = str(uuid4())
+
+    def save(conn) -> dict[str, Any]:
+        locked = store.lock(conn, case_id)
+        change(conn, locked)
+        locked.draft.reopen()
+        store.save_draft(conn, locked)
+        return {"intake_status": locked.draft.status()}
+
+    case_state.transition(case_id, "supply_information", actor, request_id, module=MODULE,
+                          idempotency_key=f"intake-supply:{request_id}", save=save)
+    return store.get(case_id)
+
+
+def _mark_missing_if_exhausted(case_id: str, actor: Actor, record: CaseRecord) -> CaseRecord:
+    """
+    追問到上限還缺資料（draft.status() 是 needs_information）：標記成 NEEDS_INFORMATION
+    （case_state 的 mark_information_missing），稽核紀錄列出缺哪些欄位（docs/06 第 4 節）。
+    只有報修者本人送訊息時才會標記。
+    """
+    if actor.role != "reporter" or record.case_state != "INTAKE_DRAFT" or record.draft.status() != "needs_information":
+        return record
+    request_id = str(uuid4())
+    case_state.transition(case_id, "mark_information_missing", actor, request_id, module=MODULE,
+                          idempotency_key=f"intake-missing:{request_id}", missing_fields=record.draft.missing_fields())
+    return store.get(case_id)
+
+
 def _handle_line_events(body: LineWebhookBody, channel: Literal["line", "line_simulator"]) -> SuccessEnvelope:
     """
     真實 LINE 和本機模擬器共用：每個事件交給 line.handle（去重、建立案件、白名單回覆）。
@@ -312,13 +345,17 @@ def post_intake_message(case_id: str, body: IntakeMessageRequest,
     if body.sent_at.tzinfo is None:
         raise ApiError(400, "INVALID_REQUEST", "sent_at 要帶時區，例如 2026-09-21T09:10:00+08:00",
                        module=MODULE, details={"fields": [{"field": "body.sent_at"}]})
-    _record(case_id, actor)
+    def apply(conn, record: CaseRecord) -> None:
+        record.draft.apply_message(body.message_id, body.text, body.sent_at)
+
+    if _record(case_id, actor).case_state == "NEEDS_INFORMATION":
+        return _draft_envelope(_supply(case_id, actor, apply), started)
     with db.connect() as conn, conn.transaction():
         record = store.lock(conn, case_id)
         _ensure_editable(record)
-        record.draft.apply_message(body.message_id, body.text, body.sent_at)
+        apply(conn, record)
         store.save_draft(conn, record)
-    return _draft_envelope(record, started)
+    return _draft_envelope(_mark_missing_if_exhausted(case_id, actor, record), started)
 
 
 @router.get("/cases/{case_id}/intake", response_model=SuccessEnvelope)
@@ -340,20 +377,26 @@ def patch_intake(case_id: str, body: IntakePatchRequest,
     """
     started = time.perf_counter()
     _ensure_role(actor, EDIT_ROLES, "修改報修草稿")
-    _record(case_id, actor)
+    current = _record(case_id, actor)
     changes = body.fields.model_dump(mode="json", exclude_unset=True)
     if not changes:
         raise ApiError(400, "INTAKE_NO_CHANGES", "沒有要修改的欄位", module=MODULE)
     request_id = str(uuid4())
-    with db.connect() as conn, conn.transaction():
-        record = store.lock(conn, case_id)
-        _ensure_editable(record)
+
+    def apply(conn, record: CaseRecord) -> None:
         _validate_manual(changes, record)
         before = {name: record.draft.output_fields()[name] for name in changes}
         record.draft.apply_manual(changes, actor.actor_id, actor.role)
-        store.save_draft(conn, record)
         after = {name: record.draft.output_fields()[name] for name in changes}
         audit.append(conn, MODULE, audit.new_event(case_id, "patch_intake", actor, before, after, request_id))
+
+    if current.case_state == "NEEDS_INFORMATION":   # 補交只有報修者本人可以，主管會被 case_state 擋 403
+        return _draft_envelope(_supply(case_id, actor, apply), started)
+    with db.connect() as conn, conn.transaction():
+        record = store.lock(conn, case_id)
+        _ensure_editable(record)
+        apply(conn, record)
+        store.save_draft(conn, record)
     return _draft_envelope(record, started)
 
 

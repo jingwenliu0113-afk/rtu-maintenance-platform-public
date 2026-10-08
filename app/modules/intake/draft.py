@@ -433,6 +433,10 @@ class IntakeDraft:
             return {"level": "warning", "message": "還沒確認現場有沒有煙霧、火花、焦味等安全疑慮。"}
         return None
 
+    def reopen(self) -> None:
+        """退回補資料（NEEDS_INFORMATION → INTAKE_DRAFT）：可以再改、再送出一次。"""
+        self.submitted = False
+
     # 這兩個是集合：JSON 沒有集合，存成排序過的清單，讀回來再轉回集合（沒有型別註記，不是 dataclass 欄位）
     _SET_FIELDS = ("safety_categories", "answered_unknown")
 

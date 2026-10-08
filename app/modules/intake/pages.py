@@ -134,15 +134,19 @@ def intake_page(request: Request, case_code: str | None = None):
     data = record.draft.to_data(record.intake_id, record.case_code, record.case_state)
     editable = record.case_state == "INTAKE_DRAFT"
     is_owner = actor.role == "reporter" and record.reporter_id == actor.actor_id
+    # 需要補充資料：報修者本人送訊息或改欄位就是補交（router 的 _supply，第 8 步）；
+    # 補交是報修者的事，主管這時不能改；補交後回到填寫中，才能再送出分析
+    supplying = record.case_state == "NEEDS_INFORMATION" and is_owner
     context.update({
         "claimed_now": claimed_now,
         "manual_form": record.draft.needs_manual_form(),
         "from_line": record.channel == "line",
         "data": data,
         "cards": _cards(data),
-        "can_message": editable and is_owner,
-        "can_edit": editable and actor.role in EDIT_ROLES,
+        "can_message": (editable or supplying) and is_owner,
+        "can_edit": (editable and actor.role in EDIT_ROLES) or supplying,
         "can_submit": editable and is_owner,
+        "supplying": supplying,
         "sites": SITES,
         "assets": sorted(ASSETS[data["fields"]["site_code"]] if data["fields"]["site_code"] in ASSETS
                          else next(iter(ASSETS.values()))),

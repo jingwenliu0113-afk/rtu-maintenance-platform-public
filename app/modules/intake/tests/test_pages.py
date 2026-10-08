@@ -147,6 +147,20 @@ def test_submitted_case_is_locked():
     assert 'id="message-form"' not in html and 'id="edit-form"' not in html and 'id="submit-form"' not in html
 
 
+def test_reporter_can_supply_information_on_the_page():
+    """追問到上限被標記成「需要補充資料」：報修者本人在頁面上還能輸入（送出就是補交）；主管這時不能改、也不能送出。"""
+    from app.modules.intake.tests.test_submit_db import EXHAUSTING_ANSWERS
+
+    browser = login("reporter_a")
+    case = new_case(browser, *EXHAUSTING_ANSWERS)
+    html = page(browser, case["case_code"]).text
+    assert 'id="supply-information"' in html
+    assert 'id="message-form"' in html and 'id="edit-form"' in html
+    assert 'id="submit-form"' not in html, "補交之後回到填寫中，才可以再送出"
+    supervisor = page(login("supervisor_a"), case["case_code"]).text
+    assert 'id="edit-form"' not in supervisor and 'id="message-form"' not in supervisor
+
+
 def test_user_input_is_escaped():
     browser = login("reporter_a")
     case = new_case(browser, "<script>alert(1)</script> RTU-03 不冷")
