@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.modules.fault_analysis import service
+from app.modules.fault_analysis.domain import KNOWN_LABELS
 from app.modules.fault_analysis.model import MODEL_PATH
 
 from .conftest import analysis_request, make_window, needs_model, new_case
@@ -54,16 +55,23 @@ def analyze_fixture(relative: str) -> dict:
 
 @pytest.mark.skipif(not MODEL_PATH.exists(), reason="沒有模型檔：凍結的 artifacts/rf_model.pkl 在 repo 裡（git pull 取得）；不要為了測試重新訓練，訓練會覆蓋凍結的模型檔")
 def test_golden_case_step_4_gives_expected_label():
-    """docs/06 第 9 節 Golden Case 步驟 4：固定感測片段必須輸出 oa_damper_stuck；反例必須回 unknown。"""
+    """docs/06 第 9 節 Golden Case 步驟 4：固定感測片段必須輸出 oa_damper_stuck；反例必須標成低信心或 unknown。
+    10/7 起正式判斷是規則版（信心 null），信心分數、判斷證據、類別比較看 AI 對照。"""
     golden = json.loads((GOLDEN_DIR / "golden_case.json").read_text(encoding="utf-8"))
     step = next(item for item in golden["steps"] if item["module"] == "M3")
     record = analyze_fixture(step["input"]["sensor_fragment"])
     assert record["label"] == step["expected"]["label"] == "oa_damper_stuck"
-    assert record["status"] == "success" and record["confidence"] is not None
+    assert record["method"] == "rule_based" and record["confidence"] is None
+    assert record["status"] == "success" and record["low_confidence"] is False, "兩個方法都判風門卡住、AI 有把握"
+    ai = record["ai_comparison"]
+    assert ai["label"] == "oa_damper_stuck" and ai["confidence"] is not None          # 信心分數
+    assert len([e for e in ai["evidence"] if e["type"] == "model_feature"]) >= 3       # 判斷的證據
+    assert set(ai["class_probabilities"]) == set(KNOWN_LABELS) and len(ai["top2"]) == 2      # 跟其他類別的比較
 
     example = next(item for item in golden["counterexamples"] if item["kind"] == "unknown_or_low_confidence")
     record = analyze_fixture(example["input"]["sensor_fragment"])
-    assert record["label"] == "unknown" and record["low_confidence"] is True
+    assert record["low_confidence"] is True and record["needs_human_review"] is True    # 「低信心或 unknown」
+    assert record["label"] == "unknown" or any("請人工確認" in w for w in record["warnings"])
 
 
 # ---------- 要登入、要資料庫 ----------
@@ -146,12 +154,34 @@ def test_sample_options_point_to_the_right_sample(browser):
 
 
 @needs_model
-def test_page_says_evidence_comes_from_the_uncalibrated_model(browser):
-    """組長 10/5：依據是校準前模型的特徵貢獻，畫面上的信心是校準後的，要寫清楚。"""
+def test_page_shows_rule_judgement_and_ai_comparison(browser):
+    """組長 10/7：正式判斷是規則版（信心不適用）；AI 對照照樣顯示四類機率、前兩名、判斷依據，並標明是 AI 對照。
+    AI 的依據是校準前模型的特徵貢獻、AI 信心是校準後的機率（組長 10/5），在 AI 對照區寫清楚。"""
     log_in(browser, "supervisor_a")
     case_id = new_case()
     created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses", json=analysis_request(make_window()))
     assert created.status_code == 201
     html = browser.get(f"/demo/fault-analysis?fault_analysis_id={created.json()['data']['fault_analysis_id']}").text
-    for text in ("依據來自<strong>校準前</strong>的 Random Forest", "是<strong>校準後</strong>的機率", "貢獻加總也不等於信心"):
+    for text in ("正式判斷：規則版", "規則版沒有機率", "AI 對照（第二意見）", "AI 前兩名", "四類機率",
+                 "正式判斷的依據（規則版）", "AI 對照的判斷依據",
+                 "依據來自<strong>校準前</strong>的 Random Forest", "是<strong>校準後</strong>的機率", "貢獻加總也不等於信心"):
         assert text in html, f"頁面缺少：{text}"
+
+
+@needs_model
+def test_page_warns_when_the_second_opinion_disagrees_or_is_unsure(browser, monkeypatch):
+    """兩個方法判斷不一樣或 AI 沒把握：頁面上方要看到「需人工確認」和原因。"""
+    from app.modules.fault_analysis import model
+
+    bundle = model.load_model()
+    monkeypatch.setattr(bundle, "confidence_threshold", 1.01)          # AI 一定沒把握
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses", json=analysis_request(make_window(damper=50.0)))
+    assert created.status_code == 201
+    body = created.json()
+    assert body["data"]["low_confidence"] is True
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={body['data']['fault_analysis_id']}").text
+    assert "需人工確認" in html or "需人工複核" in html
+    for warning in body["warnings"]:
+        assert warning in html, f"頁面缺少原因：{warning}"

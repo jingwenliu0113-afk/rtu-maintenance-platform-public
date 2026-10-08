@@ -1,5 +1,5 @@
 {
-  "protocol": "_m3_notes/09_三種模型比較的事先規則.md",
+  "protocol": "REPORT.md 附錄 A（三種模型比較的事先規則）",
   "seed": 20260928,
   "package_versions": {
     "python": "3.14.4",
@@ -18,7 +18,7 @@
       "case_files": 10
     }
   },
-  "selection_rule": "比較未校準 validation macro-F1；只有比 random_forest 高 0.03 以上才換，多個都達標時選最高的（_m3_notes/09_三種模型比較的事先規則.md 規則 1、2）",
+  "selection_rule": "比較未校準 validation macro-F1；只有比 random_forest 高 0.03 以上才換，多個都達標時選最高的（REPORT.md 附錄 A（三種模型比較的事先規則） 規則 1、2）",
   "families": {
     "random_forest": {
       "grid_search": [

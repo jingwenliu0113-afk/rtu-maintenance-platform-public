@@ -112,12 +112,12 @@ def _analyze(window):
 
 @needs_model
 def test_evidence_says_it_explains_the_uncalibrated_model_for_the_output_class():
-    """組長 10/5：類別用校準後機率，依據是校準前模型 → 標示清楚，數字可驗證。"""
+    """組長 10/5：AI 的類別用校準後機率，依據是校準前模型 → 標示清楚，數字可驗證（10/7 起放在 AI 對照裡）。"""
     from app.modules.fault_analysis.quality import QUALITY_RULES
 
     window = make_window(damper=None)
     record = _analyze(window)
-    explanation = record["explanation"]
+    explanation = record["ai_comparison"]["explanation"]
     bundle = load_model()
     x = to_vector(compute_features(check_quality(window).series, min_rows=QUALITY_RULES["min_rows"]))
     calibrated = bundle.calibrator.predict_proba(x.reshape(1, -1))[0]
@@ -125,19 +125,20 @@ def test_evidence_says_it_explains_the_uncalibrated_model_for_the_output_class()
     output_label = bundle.classes[int(np.argmax(calibrated))]
     index = list(bundle.forest.classes_).index(output_label)
     assert explanation["explains"] == "uncalibrated_random_forest"
-    assert explanation["explained_label"] == output_label, "依據要對應系統輸出（校準後）的類別"
+    assert explanation["explained_label"] == output_label, "依據要對應 AI 輸出（校準後）的類別"
     assert explanation["uncalibrated_probability"] == pytest.approx(uncalibrated[index], abs=1e-4)
     assert explanation["calibrated_probability"] == pytest.approx(calibrated.max(), abs=1e-4)
     assert explanation["same_class_before_and_after_calibration"] == (
         bundle.forest.classes_[int(np.argmax(uncalibrated))] == output_label)
     assert any("校準前" in line for line in explanation["limitations"])
-    features = [e for e in record["evidence"] if e["type"] == "model_feature"]
+    features = [e for e in record["evidence"] if e.get("source") == "ai_comparison"]
     assert features and all("校準前的模型" in e["summary"] for e in features)
+    assert features == record["ai_comparison"]["evidence"]
 
 
 @needs_model
-def test_calibration_changing_the_class_is_flagged_without_changing_the_result(monkeypatch):
-    """校準後的類別和校準前不同時：類別、信心照舊，但要警告並請主管確認。"""
+def test_calibration_changing_the_class_is_flagged_in_the_ai_comparison(monkeypatch):
+    """AI 校準後的類別和校準前不同時：AI 對照的類別、信心照舊，explanation 標明對不上（頁面在 AI 對照區顯示警告）。"""
     from dataclasses import replace
 
     from app.modules.fault_analysis import service
@@ -154,12 +155,10 @@ def test_calibration_changing_the_class_is_flagged_without_changing_the_result(m
             return np.array([[0.94 if c == target else 0.02 for c in bundle.classes]] * len(rows))
 
     monkeypatch.setattr(service, "load_model", lambda path: replace(bundle, calibrator=ForcedCalibrator()))
-    record = _analyze(window)
-    assert record["label"] == target and record["confidence"] == 0.94
-    assert record["explanation"]["same_class_before_and_after_calibration"] is False
-    assert record["explanation"]["uncalibrated_top_label"] == raw_top
-    assert record["needs_human_review"] is True and record["status"] == "success"
-    assert any("校準前模型最傾向" in w for w in record["warnings"])
+    ai = _analyze(window)["ai_comparison"]
+    assert ai["label"] == target and ai["confidence"] == 0.94
+    assert ai["explanation"]["same_class_before_and_after_calibration"] is False
+    assert ai["explanation"]["uncalibrated_top_label"] == raw_top
 
 
 @needs_model
@@ -167,5 +166,9 @@ def test_envelope_carries_the_explanation():
     from app.modules.fault_analysis import service
 
     envelope = service.to_envelope(_analyze(make_window(damper=None)), [])
-    assert envelope.data["explanation"]["explains"] == "uncalibrated_random_forest"
-    assert service.to_envelope({**_analyze(make_window(damper=None)), "explanation": None}, []).data["explanation"] is None
+    assert envelope.data["explanation"]["explains"] == "rule_baseline", "正式判斷是規則版"
+    assert envelope.data["ai_comparison"]["explanation"]["explains"] == "uncalibrated_random_forest"
+    old = {**_analyze(make_window(damper=None)), "explanation": None}
+    del old["ai_comparison"]                                    # 10/7 切換前存的分析沒有這兩個欄位
+    data = service.to_envelope(old, []).data
+    assert data["explanation"] is None and data["ai_comparison"] is None
