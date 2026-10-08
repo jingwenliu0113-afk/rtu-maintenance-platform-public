@@ -61,6 +61,7 @@ def _send_one(notification_id: str, actor: Actor, request_id: str) -> dict[str, 
                 store.simulator_outbox.append({
                     "user": line.user_tag(line_user_id),
                     "text": line.build_notification(case_code, label, link)[0]["text"],
+                    "link": link,   # 站內路徑：模擬器頁直接連到本機的報修頁
                     "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
             delivery = line_api.Delivery("sent", "simulator")
         else:

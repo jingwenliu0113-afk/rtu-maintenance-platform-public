@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common import db
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
@@ -214,3 +215,17 @@ def test_safety_concern_shows_the_sop_warning():
     case = new_case(browser, "台中倉庫 RTU-07 剛剛有冒煙，還聞到燒焦味")
     html = page(browser, case["case_code"]).text
     assert "alert-danger" in html and "聯絡主管並手動處置" in html
+
+
+def test_site_and_asset_choices_come_from_the_shared_roster():
+    """第 8 步：修改欄位的地點、設備選單讀共用的 sites、assets（名冊加了新地點，選單就有）。"""
+    with db.connect() as conn:
+        conn.execute("INSERT INTO sites (site_code, site_name) VALUES ('KH-WH-01', '高雄倉庫')")
+        conn.execute("INSERT INTO assets (site_code, asset_id) VALUES ('KH-WH-01', 'RTU-11')")
+    reporter = login("reporter_a")
+    case = new_case(reporter, "空調不冷")
+    assert "高雄倉庫（KH-WH-01）" in page(reporter, case["case_code"]).text
+    response = reporter.patch(f"/api/v1/cases/{case['case_id']}/intake", json={"fields": {"site_code": "KH-WH-01"}})
+    assert response.status_code == 200, response.text
+    assert '<option value="RTU-11"' in page(reporter, case["case_code"]).text
+

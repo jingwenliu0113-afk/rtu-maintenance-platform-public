@@ -58,6 +58,34 @@
   </div>
 </div>
 
+<section class="border rounded p-3 mt-3" id="sim-notifications">
+  <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+    <h2 class="h6 mb-0">這個模擬器收到的狀態通知</h2>
+    <span class="small text-body-secondary">M5 改案件狀態時放進通知表；按「送出待送通知」才會送出（只有案件代碼、概略狀態、內部連結）。</span>
+    <button type="button" class="btn btn-sm btn-primary ms-auto" id="dispatch-button"{% if not can_dispatch %} disabled{% endif %}>送出待送通知</button>
+  </div>
+  {% if not can_dispatch %}<p class="small text-body-secondary mb-2">送出通知要用主管或 Demo 管理登入。</p>{% endif %}
+  <div id="dispatch-result" class="small mb-2" role="status"></div>
+  {% if notifications %}
+  <div class="table-responsive">
+    <table class="table table-sm small align-middle mb-0">
+      <thead><tr><th>時間</th><th>收件人</th><th>內容</th></tr></thead>
+      <tbody>
+        {% for item in notifications %}
+        <tr>
+          <td class="text-nowrap">{{ item.at }}</td>
+          <td class="text-nowrap">{{ item.to }}</td>
+          <td><div class="pre-wrap">{{ item.text }}</div><a href="{{ item.link }}">打開內部報修頁</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="small text-body-secondary mb-0">還沒有收到通知。</p>
+  {% endif %}
+</section>
+
 <script type="application/json" id="sim-config">{{ page_config|tojson }}</script>
 <script>
 /*
@@ -178,6 +206,32 @@
   });
   document.getElementById('quick-bad').addEventListener('click', () => {
     send({ destination: 'Usimulator', events: [{ type: 'message' }] }, '（格式錯誤的事件）', { showMine: false });
+  });
+
+  // 送出待送通知：呼叫通知發送 API（每按一次一個新的 Idempotency-Key），送完重新整理，列出收到的通知
+  const dispatchButton = document.getElementById('dispatch-button');
+  const dispatchResult = document.getElementById('dispatch-result');
+  dispatchButton.addEventListener('click', async () => {
+    dispatchButton.disabled = true;
+    dispatchResult.textContent = '送出中…';
+    try {
+      const response = await fetch('/api/v1/integrations/line/notifications/dispatch', {
+        method: 'POST', headers: { Accept: 'application/json', 'Idempotency-Key': `dispatch-${newId()}` },
+        credentials: 'same-origin',
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        const error = json && json.error;
+        dispatchResult.textContent = `沒有送出：${error ? `${error.message}（${error.code}）` : response.status}`;
+        dispatchButton.disabled = false;
+        return;
+      }
+      dispatchResult.textContent = `送出 ${json.data.sent} 筆，失敗 ${json.data.failed} 筆`;
+      window.setTimeout(() => window.location.reload(), 800);
+    } catch {
+      dispatchResult.textContent = '連不上伺服器';
+      dispatchButton.disabled = false;
+    }
   });
 })();
 </script>
