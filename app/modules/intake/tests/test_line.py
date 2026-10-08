@@ -345,3 +345,21 @@ def test_simulator_page_renders():
     html = login("reporter_a").get("/demo/intake/line-simulator").text
     assert 'id="sim-form"' in html and 'id="sim-offline"' in html and 'id="quick-resend"' in html
     assert TestClient(app).get("/demo/intake/line-simulator").status_code == 401
+
+
+# ---------- 第 8 步：送到 LINE 的連結前面接公司內部／VPN 網址（INTAKE_INTERNAL_BASE_URL） ----------
+
+@pytest.mark.parametrize("base, expected", [
+    (None, "/demo/intake?case_code=ABC234"),
+    ("https://intra.example", "https://intra.example/demo/intake?case_code=ABC234"),
+    ("https://intra.example/rtu/", "https://intra.example/rtu/demo/intake?case_code=ABC234"),
+    ("https://someone:secret@intra.example", "/demo/intake?case_code=ABC234"),   # 不能帶登入資訊
+    ("https://intra.example/?token=abc", "/demo/intake?case_code=ABC234"),
+    ("ftp://intra.example", "/demo/intake?case_code=ABC234"),
+])
+def test_public_link_adds_the_internal_base_url(monkeypatch, base, expected):
+    if base is None:
+        monkeypatch.delenv(line.BASE_URL_ENV, raising=False)
+    else:
+        monkeypatch.setenv(line.BASE_URL_ENV, base)
+    assert line.public_link("ABC234") == expected

@@ -2,7 +2,7 @@
 把回覆真的送回 LINE（docs/01 第 3 節第 6–8 點、第 5.5 節；tasks/M1 第 5 步後半）。
 
 - reply：webhook 收到事件後，用事件的 replyToken 回覆（LINE 規定一個 replyToken 只能用一次）
-- push：主動送一則訊息給某個案件的報修者。第 8 步送 M5 的狀態通知用這個（notify_reporter）
+- push：主動送一則訊息給一個 LINE 使用者。第 8 步送 M5 的狀態通知用這個（notify_reporter，notify.py 呼叫）
 
 規矩：
 - 只送 line.py 白名單模板做出來的句子（案件代碼、簡化狀態、內部連結），不送設備、故障描述或任何報修內容
@@ -23,14 +23,13 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal, Protocol
 
 from app.modules.intake import line
-from app.modules.intake.store import CaseRecord
 
 API_BASE = "https://api.line.me/v2/bot/message"
 API_HOST = "api.line.me"
 TIMEOUT_SECONDS = 5
 TOKEN_ENV = "LINE_CHANNEL_ACCESS_TOKEN"
-# 主動送給報修者的只能是案件狀態（M5 的狀態通知）
-PUSH_TEMPLATES = ("status",)
+# 在內部報修頁開始的案件，不知道報修者的 LINE 帳號
+NO_LINE_USER = "no_line_user"
 
 
 @dataclass(frozen=True)
@@ -97,13 +96,11 @@ def push(line_user_id: str, messages: list[dict[str, str]]) -> Delivery:
     return _send("push", {"to": line_user_id, "messages": messages})
 
 
-def notify_reporter(record: CaseRecord, template: str = "status") -> Delivery:
+def notify_reporter(line_user_id: str | None, case_code: str, status_label: str, link: str) -> Delivery:
     """
-    送一則白名單訊息給這個案件的報修者（第 8 步送 M5 的狀態通知用）。
+    把 M5 的狀態通知（三格）主動送給報修者，只用「查詢」那句白名單模板（line.build_notification）。
     只有從 LINE 開始的案件才知道報修者的 LINE 帳號；在內部報修頁開始的案件不送。
     """
-    if template not in PUSH_TEMPLATES:
-        raise ValueError(f"主動送給報修者的只能是 {'、'.join(PUSH_TEMPLATES)}")
-    if not record.line_user_id:
-        return Delivery("skipped", "no_line_user")
-    return push(record.line_user_id, line.build_replies(template, record))
+    if not line_user_id:
+        return Delivery("skipped", NO_LINE_USER)
+    return push(line_user_id, line.build_notification(case_code, status_label, link))

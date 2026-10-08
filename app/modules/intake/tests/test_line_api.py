@@ -14,7 +14,6 @@ M1 第 5 步後半：把回覆真的送回 LINE（line_api.py；docs/01 第 3 �
 import pytest
 from fastapi.testclient import TestClient
 
-from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT
 from app.modules.intake import line, line_api
 from app.modules.intake.store import store
 from app.modules.intake.tests.test_line import SECRET, SIMULATOR, USER_1, WEBHOOK, app, event, signed
@@ -110,28 +109,19 @@ def test_only_the_line_api_host_is_allowed():
 # --------------------------------------------------------------------------
 
 def test_notify_reporter_pushes_the_whitelisted_status(fake):
-    record = store.create(None, actor=SYSTEM_AGENT, request_id="t1", line_user_id=USER_1, channel="line")
-    delivery = line_api.notify_reporter(record)
+    """M5 通知的三格（案件代碼、簡化狀態、內部連結）套進「查詢」那句白名單模板，主動送給報修者。"""
+    link = "/demo/intake?case_code=ABC234"
+    delivery = line_api.notify_reporter(USER_1, "ABC234", "已安排技師", link)
     assert delivery.status == "sent"
     payload = fake.calls[0]["payload"]
     assert payload["to"] == USER_1
-    assert payload["messages"] == line.build_replies("status", record)
-    text = payload["messages"][0]["text"]
-    assert record.case_code in text and line.link_for(record.case_code) in text
+    assert payload["messages"] == [{"type": "text", "text": line.TEMPLATES["status"].format(
+        case_code="ABC234", status_label="已安排技師", link=link)}]
 
 
 def test_case_started_on_the_internal_page_has_no_line_user(fake):
-    record = store.create("reporter_a", actor=DEMO_ACCOUNTS["reporter_a"], request_id="t2")
-    delivery = line_api.notify_reporter(record)
+    delivery = line_api.notify_reporter(None, "ABC234", "已安排技師", "/demo/intake?case_code=ABC234")
     assert (delivery.status, delivery.detail) == ("skipped", "no_line_user")
-    assert fake.calls == []
-
-
-def test_only_case_templates_can_be_pushed(fake):
-    """主動送的只能是案件狀態，不能拿來送其他句子。"""
-    record = store.create(None, actor=SYSTEM_AGENT, request_id="t3", line_user_id=USER_1, channel="line")
-    with pytest.raises(ValueError):
-        line_api.notify_reporter(record, "help")
     assert fake.calls == []
 
 

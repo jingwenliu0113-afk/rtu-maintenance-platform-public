@@ -12,6 +12,7 @@ LINE（第 5 步）：真實 webhook 和本機模擬器都呼叫 line.py 的同�
 - 用 LINE 事件 ID 去重；「開始報修」建立案件，回案件代碼和內部連結；回覆只用白名單模板
 - 真實 webhook 用 replyToken 把回覆送回 LINE（line_api.py，要 .env 的 LINE_CHANNEL_ACCESS_TOKEN）；
   同一個事件重送不再回一次；沒設定 token 或 LINE 回錯誤，照樣回 200，結果寫在每個事件的 delivery
+- 狀態通知（第 8 步）：M5 放進 notifications 表的通知，用 notify.py 送出（主管、Demo 管理按，或用指令跑）
 """
 
 import base64
@@ -30,7 +31,7 @@ from app.common import audit, case_state, db
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.intake import line, line_api, roster
+from app.modules.intake import line, line_api, notify, roster
 from app.modules.intake.draft import RULE_VERSION, SCHEMA_VERSION
 from app.modules.intake.store import CaseRecord, store
 
@@ -48,7 +49,9 @@ ImpactLevel = Literal["none", "low", "medium", "high", "unknown"]
 CREATE_ROLES = {"reporter"}
 EDIT_ROLES = {"reporter", "supervisor"}
 VIEW_ROLES = {"reporter", "supervisor", "auditor"}
-ROLE_NAMES = {"reporter": "報修者", "supervisor": "主管", "auditor": "稽核"}
+# 送出狀態通知：主管或 Demo 管理（docs/01 第 5 節 API 表）
+DISPATCH_ROLES = {"supervisor", "admin"}
+ROLE_NAMES = {"reporter": "報修者", "supervisor": "主管", "auditor": "稽核", "admin": "Demo 管理"}
 
 
 class IntakeMessageRequest(BaseModel):
@@ -498,6 +501,22 @@ async def line_webhook(request: Request,
     except ValidationError:
         raise ApiError(400, "LINE_EVENT_INVALID", "LINE 事件格式不正確", module=MODULE)
     return _handle_line_events(body, "line")
+
+
+@router.post("/integrations/line/notifications/dispatch", response_model=SuccessEnvelope)
+def dispatch_notifications(actor: Actor = Depends(current_actor),
+                           idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")) -> SuccessEnvelope:
+    """
+    把 M5 放進 notifications 表、還沒送到的狀態通知送出去（notify.py）：只送案件代碼、簡化狀態、內部連結三格。
+    送到了 sent；送不出去 failed、attempts 加一、last_error 寫原因，之後再按會重試（試滿 5 次就不再試）。
+    主管或 Demo 管理可以按（也可以用指令 python -m app.modules.intake.notify）。
+    接受 Idempotency-Key（docs/06 第 5.1 節）：同一個人用同一個 key 重送，回傳第一次的結果，不會再送一次。
+    回應只有每一筆通知的 ID 和結果，不放 LINE 使用者識別值、案件代碼。
+    """
+    _ensure_role(actor, DISPATCH_ROLES, "送出狀態通知")
+    data = notify.dispatch_once(actor, idempotency_key)
+    return SuccessEnvelope(module=MODULE, status="success", data=data, confidence=None,
+                           needs_human_review=False, warnings=[], model_version=LINE_VERSION)
 
 
 @router.post("/integrations/line-simulator/events", response_model=SuccessEnvelope)

@@ -15,10 +15,12 @@ LINE 上只能做這幾件事（docs/01 第 3 節第 7–8 點、第 5.5 節）�
 """
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from app.common.auth import SYSTEM_AGENT
 from app.modules.intake.rules import INJECTION
@@ -28,6 +30,8 @@ from app.modules.work_order.notifications import REPORTER_PAGE
 from app.modules.work_order.notifications import STATUS_LABELS as M5_STATUS_LABELS
 
 START_COMMAND = "開始報修"
+# 送到 LINE 的內部連結前面接的公司內部／VPN 網址（.env；沒設定就只送站內路徑，本機展示用）
+BASE_URL_ENV = "INTAKE_INTERNAL_BASE_URL"
 STATUS_COMMAND = "查詢"
 
 # 報修者看得到的簡化狀態：跟 M5 的通知用同一份（app/modules/work_order/notifications.py），
@@ -73,8 +77,27 @@ def user_tag(line_user_id: str | None) -> str:
 
 
 def link_for(case_code: str) -> str:
-    """內部連結（跟 M5 的通知同一個頁面）。第 8 步送出前再接上公司內部／VPN 的網址。"""
+    """內部連結的站內路徑（跟 M5 的通知同一個頁面）。送到 LINE 的用 public_link。"""
     return f"{REPORTER_PAGE}?case_code={case_code}"
+
+
+def with_base_url(path: str) -> str:
+    """
+    站內路徑前面接上公司內部／VPN 網址（INTAKE_INTERNAL_BASE_URL，docs/01 第 5.5 節）。
+    沒設定，或設定裡帶了帳號密碼、查詢參數（連結不能帶登入資訊），就只送站內路徑。
+    """
+    base = (os.environ.get(BASE_URL_ENV) or "").strip().rstrip("/")
+    if not base:
+        return path
+    parts = urlsplit(base)
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc             or parts.query or parts.fragment:
+        return path
+    return f"{base}{path}"
+
+
+def public_link(case_code: str) -> str:
+    """送到 LINE 的內部連結：公司內部網址＋站內路徑（tasks/M1 第 8 步第 3 點）。"""
+    return with_base_url(link_for(case_code))
 
 
 def normalize_event(event: Any) -> LineInput:
@@ -94,14 +117,23 @@ def status_label(case_state: str) -> str:
 
 
 def build_replies(action: Action, record: CaseRecord | None = None) -> list[dict[str, str]]:
-    """白名單模板做出來的回覆（webhook 回覆和 line_api.notify_reporter 主動送都用這個）。"""
+    """白名單模板做出來的 webhook 回覆。主動送的狀態通知用 build_notification。"""
     if action == "ignored":
         return []
     values = {}
     if record is not None:
         values = {"case_code": record.case_code, "status_label": status_label(record.case_state),
-                  "link": link_for(record.case_code)}
+                  "link": public_link(record.case_code)}
     return [{"type": "text", "text": TEMPLATES[action].format(**values)}]
+
+
+def build_notification(case_code: str, label: str, link: str) -> list[dict[str, str]]:
+    """
+    M5 的狀態通知（notifications 表的三格：案件代碼、簡化狀態、站內路徑）做成 LINE 訊息：
+    跟「查詢」的回覆用同一句白名單模板，連結前面接上公司內部網址。
+    """
+    return [{"type": "text", "text": TEMPLATES["status"].format(case_code=case_code, status_label=label,
+                                                                link=with_base_url(link))}]
 
 
 def _decide(item: LineInput, channel: str) -> tuple[Action, CaseRecord | None]:
