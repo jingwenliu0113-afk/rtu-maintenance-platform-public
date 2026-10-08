@@ -384,3 +384,21 @@ def test_no_failure_is_recorded_when_the_draft_already_has_something():
     """已經抓到東西之後，某一句沒有新資訊（「嗯」）不算抽不出欄位。"""
     assert draft_after("桃園一廠 RTU-03 不冷").extraction_failures == []
     assert draft_after("桃園一廠 RTU-03 不冷", "嗯").extraction_failures == []
+
+
+def test_draft_survives_a_round_trip_through_json():
+    """第 8 步草稿存進資料庫（JSONB）：轉成 JSON 再讀回來，跟原本一模一樣，接著收訊息的結果也一樣。"""
+    import json
+
+    sent = datetime(2026, 9, 21, 9, 10, tzinfo=timezone(timedelta(hours=8)))
+    draft = IntakeDraft(reporter_id="reporter_a")
+    draft.apply_message("m1", "桃園一廠 RTU-03 從今天早上開始送風不冷，有點燒焦味", sent)
+    draft.apply_manual({"impact_level": "high"}, "reporter_a", "reporter")
+
+    restored = IntakeDraft.from_json(json.loads(json.dumps(draft.to_json(), ensure_ascii=False)))
+    assert restored == draft
+
+    later = sent + timedelta(minutes=2)
+    draft.apply_message("m2", "沒有冒煙", later)
+    restored.apply_message("m2", "沒有冒煙", later)
+    assert restored.to_data("i", "C", "INTAKE_DRAFT") == draft.to_data("i", "C", "INTAKE_DRAFT")

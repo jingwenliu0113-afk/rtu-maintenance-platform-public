@@ -18,7 +18,7 @@
 規則版和第 6 步的 AI 比較才是同一套標準。
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
@@ -432,6 +432,26 @@ class IntakeDraft:
         if value is None:
             return {"level": "warning", "message": "還沒確認現場有沒有煙霧、火花、焦味等安全疑慮。"}
         return None
+
+    # 這兩個是集合：JSON 沒有集合，存成排序過的清單，讀回來再轉回集合（沒有型別註記，不是 dataclass 欄位）
+    _SET_FIELDS = ("safety_categories", "answered_unknown")
+
+    def to_json(self) -> dict[str, Any]:
+        """整份草稿轉成可以存進資料庫 JSONB 的樣子（第 8 步：intake_drafts.draft）；from_json 讀回來會一模一樣。"""
+        data = asdict(self)
+        for name in self._SET_FIELDS:
+            data[name] = sorted(data[name])
+        return data
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "IntakeDraft":
+        data = dict(data)
+        data["fields"] = {name: FieldState(**state) for name, state in data["fields"].items()}
+        if data.get("impact_before_safety") is not None:
+            data["impact_before_safety"] = FieldState(**data["impact_before_safety"])
+        for name in cls._SET_FIELDS:
+            data[name] = set(data[name])
+        return cls(**data)
 
     def to_data(self, intake_id: str, case_code: str, case_state: str) -> dict[str, Any]:
         """回應 data 的內容，格式照 docs/01 第 5.3 節。"""
