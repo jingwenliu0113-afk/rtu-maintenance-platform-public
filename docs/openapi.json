@@ -1737,7 +1737,7 @@
     },
     "/api/v1/cases/{case_id}/intake/submit": {
       "post": {
-        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS\n（app/common/case_state.py 的 submit_intake，草稿跟狀態在同一個交易）。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。",
+        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS\n（app/common/case_state.py 的 submit_intake）。同一個交易裡把欄位存進共用的 case_inputs\n（case_input_id 就是 intake_id；再送出 version 加一），M5 用 intake_id 讀。地點、設備對照共用名冊。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。",
         "operationId": "submit_intake_api_v1_cases__case_id__intake_submit_post",
         "parameters": [
           {

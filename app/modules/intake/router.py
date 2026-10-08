@@ -362,7 +362,8 @@ def submit_intake(case_id: str, body: IntakeSubmitRequest, actor: Actor = Depend
                   idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")) -> SuccessEnvelope:
     """
     驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS
-    （app/common/case_state.py 的 submit_intake，草稿跟狀態在同一個交易）。
+    （app/common/case_state.py 的 submit_intake）。同一個交易裡把欄位存進共用的 case_inputs
+    （case_input_id 就是 intake_id；再送出 version 加一），M5 用 intake_id 讀。地點、設備對照共用名冊。
     只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。
     已經送出的再送一次，回傳目前的結果，不會再改一次。
     """
@@ -373,16 +374,18 @@ def submit_intake(case_id: str, body: IntakeSubmitRequest, actor: Actor = Depend
         return _draft_envelope(record, started)
     _ensure_editable(record)
     request_id = str(uuid4())
+    known = roster.from_database()
 
     def save(conn):
         locked = store.lock(conn, case_id)
-        blockers = locked.draft.submit_blockers()
+        blockers = locked.draft.submit_blockers(known)
         if blockers:
             raise ApiError(409, "INTAKE_INCOMPLETE", "報修資料還不完整，不能送出分析", module=MODULE,
                            details={"missing_fields": locked.draft.missing_fields(),
                                     "conflicts": sorted(locked.draft.conflicts), "submit_blockers": blockers})
         locked.draft.submitted, locked.draft.asked = True, None
         store.save_draft(conn, locked)
+        return {"case_input_id": locked.intake_id, "version": store.upsert_case_input(conn, locked)}
 
     try:
         case_state.transition(case_id, "submit_intake", actor, request_id, module=MODULE,
