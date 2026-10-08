@@ -189,18 +189,24 @@ def find_by_idempotency_key(record: dict[str, Any], reviewer_id: str, idempotenc
     return None
 
 
-def find_repeat(record: dict[str, Any], new_review: dict[str, Any]) -> dict[str, Any] | None:
+def find_repeat(record: dict[str, Any], *, ocr_result_id: str, decision: str, corrections: dict[str, Any],
+                reason: str, reviewer_id: str) -> dict[str, Any] | None:
     """
-    沒帶 Idempotency-Key 時：這次的覆核，是不是剛剛那一筆的重送（同一個人、同一次辨識、同樣的決定、修正值和理由）？
+    沒帶 Idempotency-Key 時：這次的請求，是不是剛剛那一筆的重送（同一個人、同一次辨識、同樣的決定、修正值和理由）？
     是的話回傳上一筆，不再新增（docs/02 第 5.5 節：同一請求重送須具冪等性）。
     只比對「最新的一筆」：如果中間有別人改過，就不算重送。
+
+    要在檢查內容（build_review）之前呼叫：同一個「修正」第二次送來時，目前的值已經是第一次修正後的值，
+    內容檢查會以為「修正後跟目前一樣」而回 400 CORRECTIONS_UNCHANGED；先認出是重送，才能回原本的成功結果。
+    corrections 要先用 validate_corrections 整理過（跟存下來的格式一樣才比得起來）。
     """
     reviews = record.get("reviews") or []
     if not reviews:
         return None
     last = reviews[-1]
-    keys = ("ocr_result_id", "decision", "corrections", "reason", "reviewer_id")
-    return last if all(last.get(key) == new_review.get(key) for key in keys) else None
+    request = {"ocr_result_id": ocr_result_id, "decision": decision, "corrections": corrections,
+               "reason": reason.strip(), "reviewer_id": reviewer_id}
+    return last if all(last.get(key) == value for key, value in request.items()) else None
 
 
 def current_review(record: dict[str, Any], ocr_result: dict[str, Any] | None) -> dict[str, Any] | None:

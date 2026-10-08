@@ -19,6 +19,7 @@
 照片 <code class="fs-5">{{ view.evidence_id[:8] }}</code>
 {% if view.kind == "device" %}{{ parts.status_badge(view) }}{% endif %} {{ parts.kind_badge(view) }}
 {% if read_only %}<span class="badge text-bg-light border">唯讀</span>{% endif %}
+{% if case_finished %}<span class="small text-body-secondary ms-1">這個案件已經結束，照片和紀錄只能查看，不能再辨識或覆核。</span>{% endif %}
 {% endblock %}
 {% block subheading %}
 {{ case.case_code or ("案件 " ~ view.case_id[:8]) }}{% if case.state %}・{{ case.state|state_label }}{% endif %}
@@ -46,7 +47,7 @@
 {% endblock %}
 
 {% block m2_content %}
-<div id="m2-detail" data-state-token="{{ view.state_token }}">
+<div id="m2-detail">
 
   {# ---------- 提醒：只有需要的時候才出現 ---------- #}
   {% if is_mock %}

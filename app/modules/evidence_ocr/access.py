@@ -19,8 +19,8 @@ M2 的權限：誰可以上傳、辨識、覆核、查看哪一張照片（docs/
 
      「自己上傳的」看存檔裡的 created_by（組長第 6 點：第 4 步就能檢查，不用等資料庫）。
 
-已結案、已拒絕的案件不能再上傳照片（docs/06 第 4 節：終止狀態，不得竄改歷史案件）。
-這條是暫定做法，組長還沒回覆；要改只要改 CLOSED_STATES。
+已結案、已拒絕的案件不能再上傳照片，也不能重新辨識、覆核或更正（docs/06 第 4 節：終止狀態，不得竄改歷史案件；
+組長 10/8 確認）。照片和以前的辨識、覆核紀錄照樣看得到（稽核要用），只是不能再改。要改哪些狀態算結束，改 CLOSED_STATES。
 """
 
 from typing import Any
@@ -72,9 +72,7 @@ def check_upload(case_id: str, actor: Actor) -> dict[str, Any]:
     if actor.role not in UPLOAD_ROLES:
         raise _forbidden("上傳照片")
     case = lookup_case(case_id, actor)
-    if case.get("state") in CLOSED_STATES:
-        raise ApiError(409, "CASE_CLOSED", "這個案件已經結束，不能再上傳照片；如果設備又有問題，請重新報修",
-                       module=MODULE)
+    _ensure_case_open(case, "上傳照片")
     return case
 
 
@@ -91,6 +89,7 @@ def check_ocr(record: dict[str, Any], actor: Actor) -> dict[str, Any]:
         raise _forbidden("執行照片辨識")
     case = lookup_case(record["case_id"], actor)
     _ensure_own_upload(record, actor, "辨識")
+    _ensure_case_open(case, "重新辨識")
     return case
 
 
@@ -103,6 +102,7 @@ def check_review(record: dict[str, Any], actor: Actor) -> dict[str, Any]:
         raise _forbidden("覆核照片辨識結果")
     case = lookup_case(record["case_id"], actor)
     _ensure_own_upload(record, actor, "覆核")
+    _ensure_case_open(case, "覆核或更正")
     return case
 
 
@@ -111,6 +111,13 @@ def can_review(record: dict[str, Any], actor: Actor | None) -> bool:
     if actor is None or actor.role not in REVIEW_ROLES:
         return False
     return actor.role != "reporter" or record.get("created_by") == actor.actor_id
+
+
+def _ensure_case_open(case: dict[str, Any], action: str) -> None:
+    """已結案、已拒絕的案件（CLOSED_STATES）不能再改：回 409 CASE_CLOSED。"""
+    if case.get("state") in CLOSED_STATES:
+        raise ApiError(409, "CASE_CLOSED", f"這個案件已經結束，不能再{action}；如果設備又有問題，請重新報修",
+                       module=MODULE)
 
 
 def _ensure_own_upload(record: dict[str, Any], actor: Actor, action: str) -> None:

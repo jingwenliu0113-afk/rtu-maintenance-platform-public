@@ -367,8 +367,11 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
     is_mock = record["evidence_id"] == router.MOCK_EVIDENCE_ID
     is_device = view["kind"] == "device"
     own_upload = record["created_by"] == actor.actor_id
-    can_review = not is_mock and is_device and view["has_ocr"] and access.can_review(record, actor)
-    can_ocr = (not is_mock and is_device and actor.role in access.OCR_ROLES
+    # 已結案、已拒絕的案件只能看，不能再辨識、覆核或更正（組長 10/8；API 也會擋，回 409 CASE_CLOSED）
+    case_finished = (case or {}).get("state") in access.CLOSED_STATES
+    can_review = (not is_mock and not case_finished and is_device and view["has_ocr"]
+                  and access.can_review(record, actor))
+    can_ocr = (not is_mock and not case_finished and is_device and actor.role in access.OCR_ROLES
                and (actor.role != "reporter" or own_upload))
     case_records = [] if is_mock else evidence_store.list_case_records(record["case_id"])
     latest_usable = next((views.evidence_view(other) for other in reversed(case_records)
@@ -400,6 +403,7 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
         "role": actor.role,
         "can_review": can_review,
         "can_ocr": can_ocr,
+        "case_finished": case_finished,
         "read_only": not can_review,
         "from_review": from_review,
         "navigation": navigation,
@@ -418,7 +422,6 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
             "imageUrl": f"{detail_url}/image",
             "width": view["width"],
             "height": view["height"],
-            "stateToken": view["state_token"],
             "expectedVersion": view["version"],
             "canReview": can_review,
             # 每一格：警報碼和 SAT、RAT、OAD（模型沒讀到的 value 是 null，一樣要核對）

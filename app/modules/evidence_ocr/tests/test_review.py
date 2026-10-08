@@ -329,3 +329,33 @@ def test_retry_after_success_returns_original_even_with_old_version(supervisor, 
 def test_expected_version_is_optional(supervisor, evidence_id):
     """expected_version 選填（組長核准必填前，舊的呼叫方式照常可用）。"""
     assert send(supervisor, evidence_id, "confirm").status_code == 200
+
+
+# ---------- 組長 10/5 晚間複查 PR #34（fbef17e） ----------
+
+def test_identical_correction_resend_without_key_returns_original(supervisor, evidence_id):
+    """
+    沒帶 Idempotency-Key 的同一個「修正」重送：第二次要認出是同一個請求、回原本的成功結果，只留 1 筆。
+    （之前第二次會回 400 CORRECTIONS_UNCHANGED：第一次存好後，目前的值已經是修正後的值。）
+    """
+    first = send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, "反光，放大確認是 E01")
+    second = send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, "反光，放大確認是 E01")
+    assert (first.status_code, second.status_code) == (200, 200), second.text
+    assert second.json()["data"] == first.json()["data"]
+    assert len(evidence_store.load_record(evidence_id)["reviews"]) == 1
+
+
+def test_lost_response_retry_with_same_key_and_old_version_returns_original(supervisor, evidence_id):
+    """
+    第一次已經存好、只是回應沒收到：頁面用同一個 key、同一個（已經過期的）版本重送。
+    伺服器先看 key → 回原本那一筆（200），不是 409 VERSION_CONFLICT，也不會多存一筆。
+    """
+    seen = current(supervisor, evidence_id)["version"]
+    first = send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, "反光", key="page-1",
+                 expected_version=seen)
+    retry = send(supervisor, evidence_id, "correct", {"alarm_code": "E01"}, "反光", key="page-1",
+                 expected_version=seen)
+    assert (first.status_code, retry.status_code) == (200, 200), retry.text
+    assert retry.json()["data"] == first.json()["data"]
+    assert len(evidence_store.load_record(evidence_id)["reviews"]) == 1
+

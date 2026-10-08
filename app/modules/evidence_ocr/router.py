@@ -402,6 +402,7 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     看不到的案件一律 404。
     OCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。
     每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。
+    案件已結案或已拒絕回 409 CASE_CLOSED（不能再重新辨識）。
     """
     if evidence_id == MOCK_EVIDENCE_ID:
         _ensure_role(actor, access.OCR_ROLES, "執行照片辨識")
@@ -519,6 +520,7 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest, idempotency_k
     修正以目前的有效值為基底：沒填的欄位沿用上一次確認或修正後的值，不會被還原成模型的值。
     權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」
     （不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。
+    案件已結案或已拒絕回 409 CASE_CLOSED（照片和紀錄照樣看得到，只是不能再改）。
     還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；
     選了修正但值跟目前的值一樣回 400 CORRECTIONS_UNCHANGED。
     有帶 expected_version 而且跟現在的版本不一樣，回 409 VERSION_CONFLICT（有人先重新辨識或覆核過了）。
@@ -567,8 +569,9 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
                  actor: Actor) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     覆核的「讀出 → 檢查 → 存」，要在 evidence_store.locked() 裡呼叫。回傳 (證據紀錄, 存下來或原本的那一筆覆核)。
-    順序：權限 → 有沒有辨識過 → 同一個 Idempotency-Key 送過了沒 → 內容檢查 → 沒帶 key 的重送 → 版本 → 存。
-    重送放在版本檢查前面：第一次已經存好、只是回應沒收到的人重送，版本當然已經變了，要回原本那一筆而不是 409。
+    順序：權限 → 有沒有辨識過 → 重送（有 key 看 key；沒 key 看是不是跟最新一筆一模一樣）→ 內容檢查 → 版本 → 存。
+    重送放在內容檢查和版本檢查前面：第一次已經存好、只是回應沒收到的人重送，
+    目前的值和版本都已經被第一次改掉了，要先認出是同一個請求、回原本那一筆，而不是 400 或 409。
     """
     record = _load_record_or_404(evidence_id)
     access.check_review(record, actor)
@@ -585,14 +588,17 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
         if repeat:
             return record, repeat
 
+    else:                                                    # 沒帶 key：跟最新一筆一模一樣才算重送
+        repeat = review.find_repeat(record, ocr_result_id=latest["ocr_result_id"], decision=body.decision,
+                                    corrections=review.validate_corrections(body.corrections),
+                                    reason=body.reason, reviewer_id=actor.actor_id)
+        if repeat:
+            return record, repeat
+
     new_review = review.build_review(
         ocr_result=latest, decision=body.decision, corrections=body.corrections, reason=body.reason,
         reviewer_id=actor.actor_id, role=actor.role, request_id=str(uuid4()),
         previous=review.current_review(record, latest), idempotency_key=idempotency_key, fingerprint=fingerprint)
-    if idempotency_key is None:
-        repeat = review.find_repeat(record, new_review)     # 沒帶 key：跟最新一筆一模一樣才算重送
-        if repeat:
-            return record, repeat
 
     current_version = evidence_store.record_version(record)
     if body.expected_version is not None and body.expected_version != current_version:

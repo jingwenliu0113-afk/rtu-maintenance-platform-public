@@ -183,3 +183,43 @@ def test_same_photo_twice_in_a_case_is_flagged():
 def test_same_photo_in_another_case_is_not_a_duplicate():
     upload(login("supervisor_a"), CASE_OF_REPORTER_A)
     assert upload(login("supervisor_a"), CASE_OF_REPORTER_B).json()["warnings"] == []
+
+
+# ---------- 組長 10/8：已結案、已拒絕的案件，重新辨識、覆核、更正都要擋掉 ----------
+
+def close_case(monkeypatch, state):
+    """照片上傳、辨識之後，案件才結束（模擬真實流程：上傳時案件還開著）。"""
+    from app.modules.evidence_ocr.tests import conftest
+    monkeypatch.setitem(conftest.FAKE_CASES[CASE_OF_REPORTER_A], "state", state)
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "REJECTED"])
+def test_cannot_rerun_ocr_after_case_finished(monkeypatch, state):
+    supervisor = login("supervisor_a")
+    evidence_id = uploaded(supervisor)
+    assert supervisor.post(f"/api/v1/evidence/{evidence_id}/ocr").status_code == 200
+    close_case(monkeypatch, state)
+    assert_error(supervisor.post(f"/api/v1/evidence/{evidence_id}/ocr"), 409, "CASE_CLOSED")
+    assert len(evidence_store.load_record(evidence_id)["ocr_results"]) == 1, "沒有多存一筆辨識結果"
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "REJECTED"])
+@pytest.mark.parametrize("decision", ["confirm", "correct", "reject", "request_recapture"])
+def test_cannot_review_or_correct_after_case_finished(monkeypatch, state, decision):
+    supervisor = login("supervisor_a")
+    evidence_id = uploaded(supervisor)
+    supervisor.post(f"/api/v1/evidence/{evidence_id}/ocr")
+    close_case(monkeypatch, state)
+    body = {"reviewer_id": "supervisor_a", "decision": decision, "reason": "對照原圖",
+            "corrections": {"alarm_code": "E01"} if decision == "correct" else {}}
+    assert_error(supervisor.patch(f"/api/v1/evidence/{evidence_id}/review", json=body), 409, "CASE_CLOSED")
+    assert evidence_store.load_record(evidence_id).get("reviews", []) == [], "沒有存下任何覆核"
+
+
+def test_finished_case_photo_can_still_be_viewed(monkeypatch):
+    """結案後照片還是看得到（稽核要用），只是不能再改。"""
+    supervisor = login("supervisor_a")
+    evidence_id = uploaded(supervisor)
+    supervisor.post(f"/api/v1/evidence/{evidence_id}/ocr")
+    close_case(monkeypatch, "CLOSED")
+    assert supervisor.get(f"/api/v1/evidence/{evidence_id}").status_code == 200

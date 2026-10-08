@@ -377,16 +377,9 @@
   });
 
   // ---------- 送出 ----------
-  // 防呆 R11：送出前重新讀一次這張照片，有人先改過就提醒（不改 API：讀的是同一個頁面）
-  async function changedByOthers() {
-    try {
-      const response = await fetch(config.pageUrl, { credentials: 'same-origin' });
-      const match = (await response.text()).match(/data-state-token="([^"]+)"/);
-      return match !== null && match[1] !== config.stateToken;
-    } catch {
-      return false;                               // 讀不到就交給 API 判斷
-    }
-  }
+  // 防呆 R11「有人先改過就提醒」交給伺服器判斷：伺服器先看 Idempotency-Key（自己剛剛存好、只是沒收到回應的，
+  // 原樣回成功），再比對 expected_version（別人先改過才回 409 VERSION_CONFLICT）。
+  // 頁面不自己先比版本：第一次其實存好了的話，版本已經被自己改掉，頁面會誤以為是別人改的，擋住原 key 的重送。
 
   function showSubmitError(button, message, withReload) {
     const target = button === confirmButton ? confirmError : panelError;
@@ -406,10 +399,6 @@
     button.disabled = true;
     button.textContent = '送出中…';
     try {
-      if (await changedByOthers()) {
-        showSubmitError(button, '有人剛剛更新了這張照片的辨識或覆核結果，請重新整理看過最新的內容再覆核。', true);
-        return;
-      }
       const response = await fetch(config.reviewUrl, {
         method: 'PATCH',
         credentials: 'same-origin',
@@ -428,6 +417,9 @@
         showSubmitError(button, '登入的帳號已經切換，請重新整理後再覆核。', true);
       } else if (response.status === 409 && error && error.code === 'VERSION_CONFLICT') {
         showSubmitError(button, '有人剛剛更新了這張照片的辨識或覆核結果，請重新整理看過最新的內容再覆核。', true);
+      } else if (response.status === 409 && error && error.code === 'IDEMPOTENCY_KEY_REUSED') {
+        // 剛剛那次其實已經存好了（只是沒收到回應），之後又改了內容再送：先看存好的結果，要改再重新覆核
+        showSubmitError(button, '你剛剛送出的覆核已經存好了，畫面上的內容又改過。請重新整理看存好的結果，需要的話再覆核一次。', true);
       } else {
         showSubmitError(button, `覆核沒有成功：${error ? error.message : `伺服器回應 ${response.status}`}`);  // 填好的內容保留（R17）
       }

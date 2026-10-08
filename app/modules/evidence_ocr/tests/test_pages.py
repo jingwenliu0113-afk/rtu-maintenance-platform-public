@@ -382,3 +382,27 @@ def test_screen_option_never_disappears():
     assert "baseline 不找螢幕，改良版才會有" in baseline_page
     golden_page = browser.get(f"/demo/evidence/{MOCK_EVIDENCE_ID}").text
     assert 'id="m2-layer-screen" data-m2-layer="screen"\n             checked' in golden_page
+
+
+def test_detail_page_lets_the_server_decide_retries():
+    """
+    組長 10/5 晚間複查 PR #34：照片頁不再自己先比版本（第一次其實存好了的話，版本已被自己改掉，
+    頁面會誤以為是別人改的、擋住原 key 的重送），交給伺服器先判 Idempotency-Key、再比 expected_version。
+    """
+    browser = login("supervisor_a")
+    evidence_id = ocr_done(browser)
+    html = browser.get(f"/demo/evidence/{evidence_id}").text
+    assert "changedByOthers" not in html and "data-state-token" not in html
+    assert "IDEMPOTENCY_KEY_REUSED" in html and "VERSION_CONFLICT" in html
+
+
+@pytest.mark.parametrize("state", ["CLOSED", "REJECTED"])
+def test_finished_case_page_is_read_only(monkeypatch, state):
+    """組長 10/8：案件結束後照片頁只能看：不顯示覆核和重新辨識，並說明原因（API 也會擋，見 test_access.py）。"""
+    from app.modules.evidence_ocr.tests import conftest
+    browser = login("supervisor_a")
+    evidence_id = ocr_done(browser)
+    monkeypatch.setitem(conftest.FAKE_CASES[CASE_OF_REPORTER_A], "state", state)
+    html = browser.get(f"/demo/evidence/{evidence_id}").text
+    assert "案件已經結束" in html
+    assert ">重新辨識</button>" not in html and ">執行辨識</button>" not in html and 'id="m2-decision"' not in html

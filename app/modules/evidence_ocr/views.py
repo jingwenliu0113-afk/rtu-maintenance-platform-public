@@ -114,7 +114,6 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
         reviews           覆核紀錄（新的在前），每筆有修改前後的差異
         version           「現在的版本」（evidence_store.record_version）：覆核時當 expected_version 送出，
                           有人先重新辨識或覆核過，後端會回 409（防呆 R11）
-        state_token       同一個版本的文字；送出前頁面先用它檢查一次有沒有人先改過
     """
     latest = evidence_store.latest_ocr_result(record)
     current = review.current_review(record, latest)
@@ -159,7 +158,6 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
                       "alarm_code": run["data"].get("alarm_code"), "processing_ms": run["processing_ms"]}
                      for run in reversed(record.get("ocr_results") or [])],
         "version": evidence_store.record_version(record),
-        "state_token": str(evidence_store.record_version(record)),
     }
 
 

@@ -2193,7 +2193,7 @@
     },
     "/api/v1/evidence/{evidence_id}/ocr": {
       "post": {
-        "description": "對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，\n不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。\n\n權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；\n看不到的案件一律 404。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。",
+        "description": "對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，\n不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。\n\n權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；\n看不到的案件一律 404。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。\n案件已結案或已拒絕回 409 CASE_CLOSED（不能再重新辨識）。",
         "operationId": "run_evidence_ocr_api_v1_evidence__evidence_id__ocr_post",
         "parameters": [
           {
@@ -2417,7 +2417,7 @@
     },
     "/api/v1/evidence/{evidence_id}/review": {
       "patch": {
-        "description": "人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。\n\nmodel_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。\n修正以目前的有效值為基底：沒填的欄位沿用上一次確認或修正後的值，不會被還原成模型的值。\n權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」\n（不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。\n還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；\n選了修正但值跟目前的值一樣回 400 CORRECTIONS_UNCHANGED。\n有帶 expected_version 而且跟現在的版本不一樣，回 409 VERSION_CONFLICT（有人先重新辨識或覆核過了）。\n重送：同一個人用同一個 Idempotency-Key 重送，回傳原本那一筆（中間有別人覆核過也一樣，不會蓋掉）；\n同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。沒帶 key 時，跟最新一筆一模一樣才算重送。\n從讀取到存檔整段鎖住這筆證據：兩個人同時覆核，兩筆都會留下（或其中一個因為版本不符被擋下）。",
+        "description": "人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。\n\nmodel_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。\n修正以目前的有效值為基底：沒填的欄位沿用上一次確認或修正後的值，不會被還原成模型的值。\n權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」\n（不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。\n案件已結案或已拒絕回 409 CASE_CLOSED（照片和紀錄照樣看得到，只是不能再改）。\n還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；\n選了修正但值跟目前的值一樣回 400 CORRECTIONS_UNCHANGED。\n有帶 expected_version 而且跟現在的版本不一樣，回 409 VERSION_CONFLICT（有人先重新辨識或覆核過了）。\n重送：同一個人用同一個 Idempotency-Key 重送，回傳原本那一筆（中間有別人覆核過也一樣，不會蓋掉）；\n同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。沒帶 key 時，跟最新一筆一模一樣才算重送。\n從讀取到存檔整段鎖住這筆證據：兩個人同時覆核，兩筆都會留下（或其中一個因為版本不符被擋下）。",
         "operationId": "review_evidence_api_v1_evidence__evidence_id__review_patch",
         "parameters": [
           {
