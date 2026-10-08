@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from app.modules.intake import roster
+from app.modules.intake.roster import SEED, Roster
 from app.modules.intake.rules import GENERAL, IMPACT_ORDER, Extraction, Finding, extract
 
 SCHEMA_VERSION = "1.0"
@@ -377,8 +377,8 @@ class IntakeDraft:
         """問過兩次還是沒有答案的欄位：交給人工，案件要轉「需要補充資料」。"""
         return sorted(name for name in self.missing_fields() if self.ask_counts.get(name, 0) >= MAX_ASKS)
 
-    def submit_blockers(self) -> list[str]:
-        """不能送出分析的原因（docs/01 第 4.3 節），空的才可以送。"""
+    def submit_blockers(self, roster: Roster = SEED) -> list[str]:
+        """不能送出分析的原因（docs/01 第 4.3 節），空的才可以送。正式送出時傳入讀自資料庫的名冊。"""
         missing = set(self.missing_fields())
         fields = self.output_fields()
         blockers = []

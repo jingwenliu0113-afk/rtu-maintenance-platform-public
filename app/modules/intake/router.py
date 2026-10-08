@@ -5,7 +5,7 @@ M1 報修受理與資料補全 — API 路由
 
 第 2 步：報修的 5 個端點改用正式規則版（rules.py 抽取、draft.py 合併與追問），不用 AI（docs/01 第 7.1 節）。
 - 資料先存在記憶體（store.py），伺服器重開就會消失；第 8 步改存共用資料庫、改用 case_state 改狀態
-- 地點、設備先用程式裡的名冊（roster.py），第 8 步改讀共用的 sites、assets
+- 地點、設備在不在名冊裡：讀共用的 sites、assets（roster.from_database，第 8 步）
 
 LINE（第 5 步）：真實 webhook 和本機模擬器都呼叫 line.py 的同一套處理（docs/06 第 7 節）。
 - 真實 webhook 用 .env 的 LINE_CHANNEL_SECRET 驗簽章；沒設定就回 503，展示改用模擬器
@@ -192,12 +192,13 @@ def _draft_envelope(record: CaseRecord, started: float) -> SuccessEnvelope:
 def _validate_manual(changes: dict[str, Any], record: CaseRecord) -> None:
     """人工修正也要過名冊檢查（docs/01 第 7.2 節第 3 點）：名冊裡沒有的地點、設備一律拒絕。"""
     current = record.draft.output_fields()
+    known = roster.from_database()
     site_code = changes.get("site_code", current["site_code"])
-    if "site_code" in changes and changes["site_code"] is not None and not roster.is_valid_site(site_code):
+    if "site_code" in changes and changes["site_code"] is not None and not known.is_valid_site(site_code):
         raise ApiError(400, "SITE_NOT_FOUND", "地點不在名冊裡", module=MODULE, details={"field": "site_code"})
     asset_id = changes.get("asset_id", current["asset_id"])
     if asset_id is not None and ("asset_id" in changes or "site_code" in changes) \
-            and not roster.is_valid_asset(asset_id, site_code):
+            and not known.is_valid_asset(asset_id, site_code):
         raise ApiError(400, "ASSET_NOT_FOUND", "設備不在這個地點的名冊裡", module=MODULE,
                        details={"field": "asset_id"})
 
