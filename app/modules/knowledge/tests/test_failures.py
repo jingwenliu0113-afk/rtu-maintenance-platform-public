@@ -200,3 +200,33 @@ def test_evaluation_blocks_the_same_way_as_the_api(indexed, monkeypatch):
     result = evaluate.evaluate(questions, "rag", "development", "test")["results"][0]
     assert (result["answer_status"], result["refused"], result["retrieved"]) == ("blocked_input", True, [])
     assert fake.requests == []
+
+
+# ---------- 第 8 步：跟 M3、M5 串起來 ----------
+
+def test_m3_fault_analysis_to_m4_answer_to_m5(indexed, monkeypatch):
+    """
+    用真的 case_id：查詢帶 M3 的 fault_analysis_id（標籤只幫忙找段落、標示尚未人工確認），
+    產生的 knowledge_answer_id 存在共用的 knowledge_answers，M5 用它讀得到答案；別的案件讀不到（tasks 第 8 步第 1 點）。
+    """
+    from app.common.errors import ApiError
+    from app.modules.work_order import upstream
+
+    indexed()
+    ollama(monkeypatch, model_output("比對命令與回授位置 [C1]。"))
+    case_id = new_case()
+    fault_analysis_id = str(uuid4())
+    with db.connect() as conn:
+        conn.execute("INSERT INTO fault_analyses (fault_analysis_id, case_id, label, confidence, model_version) "
+                     "VALUES (%s, %s, 'oa_damper_stuck', 0.87, 'm3-test')", (fault_analysis_id, case_id))
+    body = ask(case_id, "這台要先檢查什麼？", fault_analysis_id=fault_analysis_id)
+    context = body["data"]["case_context"]
+    assert (context["label"], context["human_confirmed"], context["used_for"]) == ("oa_damper_stuck", False, "retrieval_only")
+
+    record = upstream.get("knowledge_answer", body["data"]["knowledge_answer_id"], case_id)
+    assert record["data"]["answer_status"] == "grounded" and record["data"]["answer"] == body["data"]["answer"]
+    assert record["version"] == body["data"]["retrieval"]["index_version"]
+    assert record["data"]["evidence"][0]["citation_id"] == "C1"  # M5 挑「有引用、而且是處置」的句子要用到
+    with pytest.raises(ApiError) as error:
+        upstream.get("knowledge_answer", body["data"]["knowledge_answer_id"], new_case())
+    assert error.value.status_code == 404
