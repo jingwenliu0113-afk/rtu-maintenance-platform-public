@@ -1,5 +1,6 @@
 """
-M2 五個端點（docs/02 第 5.1 節）的假資料版本測試。
+M2 五個端點（docs/02 第 5.1 節）的測試：權限、上傳檢查、假資料（Golden Case）那一筆。
+真的上傳 → 辨識 → 查詢的完整流程在 test_evidence_flow.py。
 
 M2 的 router 由組長接進 app/main.py（docs/06 第 2.1 節），還沒接上之前，
 這裡自己組一個小 app：掛上共用錯誤格式、Demo 登入和 M2 的 router。
@@ -29,28 +30,18 @@ from app.modules.evidence_ocr.router import (
     MOCK_SHA256,
     MOCK_SIZE_BYTES,
     READ_CHUNK_BYTES,
-    _image_size,
+    _read_upload,
     router,
 )
+from app.modules.evidence_ocr import evidence_store
+from app.modules.evidence_ocr.tests.contract_checks import OCR_FIELDS, assert_ocr_data
+from app.modules.evidence_ocr.tests.m2_images import png_bytes, png_of_size
 
 ROOT = Path(__file__).resolve().parents[4]
 GOLDEN_DIR = ROOT / "fixtures" / "golden_case_001"
 GOLDEN_IMAGE = GOLDEN_DIR / "inputs" / "m2_panel_alarm_E23.png"
 
 CASE_ID = "11111111-1111-4111-8111-111111111111"
-OCR_FIELDS = {
-    "evidence_id",
-    "sha256",
-    "quality_status",
-    "quality_issues",
-    "screen_region",
-    "raw_text",
-    "normalized_text",
-    "alarm_code",
-    "readings",
-    "field_confidence",
-    "review_status",
-}
 # 會改資料的動作只限報修者與主管（docs/06 第 3 節第 76 行）
 ALLOWED_ACCOUNTS = ("reporter_a", "supervisor_a")
 OTHER_ACCOUNTS = ("technician_a", "auditor", "admin")
@@ -67,6 +58,13 @@ def make_app() -> FastAPI:
 
 app = make_app()
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolated_evidence_dir(tmp_path, monkeypatch):
+    """每個測試都把上傳的圖存到暫存資料夾，不會寫進真的 runtime/evidence/。"""
+    monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
+    return tmp_path / "evidence"
 
 
 def login(account_id=None):
@@ -115,13 +113,15 @@ def test_mock_data_matches_golden_case_image():
     data = run_ocr(login("reporter_a")).json()["data"]
     assert data["alarm_code"] == expected["alarm_code"] == "E23"
     assert {r["name"]: r["value"] for r in data["readings"]} == expected["readings"]
+    assert_ocr_data(data, 640, 360)             # Golden Case 圖片是 640×360，所有框都要在裡面
+    assert data["alarm_box"] == [163, 150, 214, 171], "只框 E23 那個字（從圖片像素量出來的位置）"
 
 
 # ---------- 上傳 ----------
 
 
 @pytest.mark.parametrize("account_id", ALLOWED_ACCOUNTS)
-def test_upload_image_returns_201_with_file_info(account_id):
+def test_upload_image_saves_file_and_returns_201(account_id, isolated_evidence_dir):
     content = GOLDEN_IMAGE.read_bytes()
     response = upload(login(account_id), GOLDEN_IMAGE.name, content)
     assert response.status_code == 201, response.text
@@ -129,21 +129,14 @@ def test_upload_image_returns_201_with_file_info(account_id):
     envelope = SuccessEnvelope.model_validate(response.json())
     assert (envelope.case_id, envelope.module) == (CASE_ID, "evidence_ocr")
     data = envelope.data
-    assert data["evidence_id"] == MOCK_EVIDENCE_ID
-    assert (data["filename"], data["content_type"], data["size_bytes"]) == (
-        GOLDEN_IMAGE.name,
-        "image/png",
-        len(content),
-    )
-    assert data["uploaded_by"] == account_id
-    assert data["review_status"] == "unreviewed"
-    assert response.json()["evidence"][0] == {
-        "type": "image",
-        "id": MOCK_EVIDENCE_ID,
-        "sha256": MOCK_SHA256,
-        "locator": None,
-        "score": None,
-    }
+    assert data["evidence_id"] != MOCK_EVIDENCE_ID, "真的上傳要產生新的 evidence_id"
+    assert data["sha256"] == hashlib.sha256(content).hexdigest()
+    assert (data["filename"], data["content_type"], data["size_bytes"]) == (GOLDEN_IMAGE.name, "image/png", len(content))
+    assert (data["width"], data["height"]) == (640, 360)
+    assert data["uploaded_by"] == account_id and data["review_status"] == "unreviewed"
+    assert response.json()["evidence"][0]["sha256"] == data["sha256"]
+    saved = isolated_evidence_dir / data["evidence_id"] / "original.png"
+    assert saved.read_bytes() == content, "原檔一個位元組都不改"
 
 
 def test_upload_without_login_returns_401():
@@ -162,7 +155,7 @@ def test_upload_rejects_non_image():
 
 
 def test_upload_exactly_10_mb_is_accepted():
-    response = upload(login("reporter_a"), content=b"\0" * MAX_IMAGE_BYTES)
+    response = upload(login("reporter_a"), content=png_of_size(MAX_IMAGE_BYTES))
     assert response.status_code == 201, response.text
     assert response.json()["data"]["size_bytes"] == MAX_IMAGE_BYTES
 
@@ -177,9 +170,20 @@ def test_size_check_stops_reading_once_over_10_mb():
     """讀到超過 10 MB 就停：20 MB 的檔案，最多只讀到 10 MB 再多一段。"""
     file = UploadFile(file=io.BytesIO(b"\0" * (2 * MAX_IMAGE_BYTES)), filename="big.png")
     with pytest.raises(ApiError) as error:
-        asyncio.run(_image_size(file))
+        asyncio.run(_read_upload(file))
     assert error.value.code == "IMAGE_TOO_LARGE"
     assert file.file.tell() <= MAX_IMAGE_BYTES + READ_CHUNK_BYTES
+
+
+@pytest.mark.parametrize("content, content_type, code", [
+    (b"just text pretending to be a png", "image/png", "UNSUPPORTED_IMAGE_TYPE"),   # 宣稱是 PNG，開頭卻不是
+    (b"\x89PNG\r\n\x1a\n" + b"broken", "image/png", "IMAGE_DECODE_FAILED"),      # 開頭像 PNG，內容是壞的
+    (png_bytes(150, 100), "image/png", "IMAGE_TOO_SMALL"),                            # 短邊不到 200 px
+])
+def test_bad_images_are_rejected_and_not_saved(content, content_type, code, isolated_evidence_dir):
+    response = upload(login("reporter_a"), content=content, content_type=content_type)
+    assert_error(response, 400, code)
+    assert not isolated_evidence_dir.exists() or not any(isolated_evidence_dir.iterdir()), "不合格的檔案不能存"
 
 
 def test_upload_without_file_returns_400():
@@ -332,3 +336,14 @@ def test_invalid_decision_returns_400():
     assert_error(
         review(login("supervisor_a"), "supervisor_a", "approve"), 400, "INVALID_REQUEST"
     )
+
+
+def test_openapi_example_shows_the_full_ocr_format():
+    """規格檔（/docs）上的辨識範例要有完整欄位，而且通過同一套格式規則（組長 10/5：OpenAPI 跟著更新）。"""
+    from app.modules.evidence_ocr.router import OCR_RESPONSE_EXAMPLE
+    spec = json.loads((ROOT / "docs" / "openapi.json").read_text(encoding="utf-8"))
+    example = spec["paths"]["/api/v1/evidence/{evidence_id}/ocr"]["post"]["responses"]["200"]["content"][
+        "application/json"]["example"]
+    assert example == OCR_RESPONSE_EXAMPLE, "規格檔過期了：執行 python -m app.common.openapi"
+    assert_ocr_data(example["data"], 640, 360)
+    SuccessEnvelope.model_validate(example)

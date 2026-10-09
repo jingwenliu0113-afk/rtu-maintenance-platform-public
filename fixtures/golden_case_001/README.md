@@ -29,7 +29,7 @@
 
 | 反例 | 輸入 | 應該怎樣 |
 |---|---|---|
-| 低品質圖片 | `inputs/m2_panel_blurred.png` | M2 拒絕辨識或要求人工確認 |
+| 低品質圖片 | `inputs/m2_panel_blurred.jpeg` | M2 拒絕辨識或要求人工確認 |
 | 缺欄位 | 只說「空調不冷」 | M1 追問地點和設備；補齊前停在 `INTAKE_DRAFT` |
 | 未知故障／低信心 | 分不出類別的感測片段 `inputs/m3_sensor_fragment_unknown.json` | M3 標低信心；M5 草稿加警告 |
 | 手冊沒有依據 | 問「這台 RTU 的壓縮機保固還剩幾年？」（M4 評估題 `M4-Q-041`） | M4 拒答；M5 不自己寫維修步驟 |
@@ -41,7 +41,7 @@
 | 素材 | 狀態 | 來源 | SHA-256 |
 |---|---|---|---|
 | `inputs/m2_panel_alarm_E23.png` | ✅ 已放進來 | 組長用 `data_factory/generators/golden_case_panel.py` 畫的合成圖（跟 M2 資料工廠同一套版面），讀數取 M3 感測片段最後一筆 | `aeacf8af…` |
-| `inputs/m2_panel_blurred.png` | ✅ 已放進來 | M2 資料草稿 `M2-NEG-001`（合成的模糊負例，development） | `b89e8c7a…` |
+| `inputs/m2_panel_blurred.jpeg` | ✅ 已放進來 | M2 資料 `M2-NEG-001`（手機實拍的模糊負例，development；10/6 從合成圖換成實拍） | `01910710…` |
 | `inputs/m3_sensor_fragment_oa_damper_stuck.json` | ✅ 已放進來 | LBNL RTU（ORNL）`OA_damper_stuck_100_Spring_2021` 時窗 `20210406T1200`，M3 validation（非鎖定測試） | `8ae339b6…` |
 | `inputs/m3_sensor_fragment_unknown.json` | ✅ 已放進來 | LBNL RTU（ORNL）`ERTU_Fall_2020` 時窗 `20200912T1600`，M3 validation；模型低信心回 unknown | `00cf7f39…` |
 | ReliaTel 手冊 `TRANE-RELIATEL-SERVICE-RT-SVD03N-EN` | ✅ 頁碼已補（9/30） | Trane 官方公開下載；**PDF 不放進 repo**（docs/04），網址、授權和雜湊記在 M4 清冊 `document_manifest.csv`；步驟 5 引用第 64、90 頁 | `92ca5ec5…` |
@@ -66,6 +66,7 @@
   - 以上只看了章節名稱，還沒看內文。待 M4 負責人讀過手冊，確認頁碼、問得到、拒答得了。
   - 9/30 更新：步驟 5 就是 M4 評估題 `M4-Q-001`，頁碼用它的第 64、90 頁；「保固」那題就是 `M4-Q-041`（應拒答）。兩題都是開發用的，不是鎖定測試；組長的 AI 對照 PDF 原文核對過。
   - 9/30 在 Mac 上用真的手冊索引跑規則版（M4 第 4 步）：Q-001 前 5 段**沒有**第 64、90 頁（找到的是第 148、70 頁等講風門的段落），Q-041 沒有拒答（規則版找得到段落就不會拒答，是預期中的）。要等 M4 第 6 步的 AI 版再確認；不為了配合系統改這兩個問題。
+- **低品質圖片的反例**（10/6 換）：M2 的 `M2-NEG-001` 在 PR #36 從合成的模糊圖換成手機實拍（整個螢幕晃動模糊、字讀不出來），Golden Case 跟著換成同一張，副檔名照實用 `.jpeg`；一樣是 development，不是鎖定測試。
 
 ## 怎麼定稿
 

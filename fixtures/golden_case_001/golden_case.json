@@ -237,7 +237,7 @@
       "kind": "low_quality_image",
       "module": "M2",
       "input": {
-        "image": "inputs/m2_panel_blurred.png"
+        "image": "inputs/m2_panel_blurred.jpeg"
       },
       "expected": "拒絕辨識或要求人工確認，不硬猜文字"
     },
@@ -297,12 +297,12 @@
     {
       "asset_id": "m2_panel_blurred",
       "status": "ready",
-      "path": "inputs/m2_panel_blurred.png",
-      "source": "data_factory/releases/draft-v001/m2/images/negative/m2_negative_001.png（合成的模糊負例）",
+      "path": "inputs/m2_panel_blurred.jpeg",
+      "source": "data_factory/releases/draft-v001/m2/images/negative/m2_negative_001.jpeg（手機實拍的模糊負例：整個螢幕晃動模糊、字讀不出來；development；10/6 PR #36 從合成圖換成實拍，Golden Case 跟著換）",
       "source_version": "draft-v001",
       "data_factory_id": "M2-NEG-001",
       "owner": "組長",
-      "sha256": "b89e8c7a44cb37196a44b492bc3fdb3f041603ac7a66a6033d2944e956cdcb29"
+      "sha256": "01910710a69fd86a599c777616943ca51d04c6ddf0b4183f4c877d4557171ad3"
     },
     {
       "asset_id": "m3_sensor_fragment",
