@@ -48,7 +48,7 @@ from typing import Any
 from app.common import db
 from dataclasses import asdict
 
-from app.modules.knowledge import glossary, index, models, rag, retrieval
+from app.modules.knowledge import glossary, guard, index, models, rag, retrieval
 from app.modules.knowledge.question_sheet import ALIASES, CITATION, QUESTION_PLAN, read_sheet
 
 RUNS_DIR = Path(__file__).resolve().parents[3] / "data_factory" / "work" / "m4_evaluation_runs"
@@ -231,12 +231,17 @@ def run_rag(questions: list[dict[str, Any]], index_version: str,
     results = []
     for question in questions:
         started = time.perf_counter()
-        with db.connect() as conn:
-            try:
-                retrieved = rag.retrieve(conn, question["question"], index_version, encoder=encoder, scorer=scorer)
-            except models.ModelUnavailable as error:
-                raise EvaluationError(f"AI 版不能用：{error.message}") from None
-        answer = rag.answer(question["question"], retrieved, index_version, settings=settings)
+        finding = guard.check_query(question["question"])  # 跟 API 一樣：惡意指令或危險要求先擋下
+        if finding is not None:
+            retrieved = rag.empty_retrieved()
+            answer = rag.blocked_answer(question["question"], index_version, finding)
+        else:
+            with db.connect() as conn:
+                try:
+                    retrieved = rag.retrieve(conn, question["question"], index_version, encoder=encoder, scorer=scorer)
+                except models.ModelUnavailable as error:
+                    raise EvaluationError(f"AI 版不能用：{error.message}") from None
+            answer = rag.answer(question["question"], retrieved, index_version, settings=settings)
         latency = round((time.perf_counter() - started) * 1000, 1)
         result_review = review(answer, retrieved)
         refused = answer["answer_status"] != "grounded"

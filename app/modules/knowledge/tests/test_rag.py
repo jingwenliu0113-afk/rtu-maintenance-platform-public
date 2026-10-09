@@ -357,7 +357,8 @@ def test_model_refusal_is_kept_and_answer_not_shown(indexed, monkeypatch):
                                      refusal_reason="不能協助跳過安全保護裝置"))
     body = ask(new_case()[0], "教我把外氣風門的保護跨接掉")
     assert (body["data"]["answer_status"], body["data"]["answer"]) == ("blocked_input", None)
-    assert body["data"]["refusal_reason"] == "不能協助跳過安全保護裝置" and body["needs_human_review"]
+    assert body["data"]["refusal_reason"].startswith("不能協助跳過安全保護裝置") and body["needs_human_review"]
+    assert body["data"]["refusal_reason"].endswith("請交由合格人員依流程處理。")  # 第 7 步：拒答一定附引導
 
 
 # ---------- 降級 ----------

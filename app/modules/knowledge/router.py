@@ -21,7 +21,7 @@ from app.common import audit, db
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.knowledge import glossary, index, models, rag, retrieval, store
+from app.modules.knowledge import glossary, guard, index, models, rag, retrieval, store
 from app.modules.knowledge.store import MODULE
 
 router = APIRouter(prefix="/api/v1", tags=["M4 維修知識查證"])
@@ -97,6 +97,9 @@ def answer_envelope(record: dict[str, Any]) -> SuccessEnvelope:
             "models": data.get("models"),
             "validation": data.get("validation"),
             "case_context": data.get("case_context"),
+            "conflict": data.get("conflict"),
+            "blocked": data.get("blocked"),
+            "excluded_passages": data.get("excluded_passages", []),
         },
         confidence=None,
         evidence=data["evidence"],
@@ -117,6 +120,8 @@ def create_knowledge_query(case_id: str, body: KnowledgeQueryRequest, idempotenc
     method=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。
     method=baseline：規則版（全文檢索前 5 段原文）。
     引用的 fault_analysis_id、source_evidence_ids 不存在或屬於別的案件：回 404 並留安全紀錄（docs/06 第 5.2 節）。
+    AI 版的問題裡有惡意指令或危險要求（guard.py）：回 blocked_input，不檢索、不叫語言模型，並留安全紀錄（docs/04 第 9 節）。
+    規則版是不用 AI 的對照組，只列原文段落，不做這個檢查。
     """
     store.check_case_access(case_id, actor, store.QUERY_ROLES)
     if not store.references_belong_to_case(case_id, body.fault_analysis_id, body.source_evidence_ids):
@@ -127,21 +132,27 @@ def create_knowledge_query(case_id: str, body: KnowledgeQueryRequest, idempotenc
         raise store.reference_not_found()
     started = time.perf_counter()
     case_context = store.fault_context(case_id, body.fault_analysis_id) if body.fault_analysis_id else None
+    finding = guard.check_query(body.query) if body.method == "rag" else None
     retrieved, fallback = None, None
     with db.connect() as conn:
         version = index.active_version(conn)
         if version is None:
             raise ApiError(503, "INDEX_NOT_READY", "知識庫還沒建立索引，請 Demo 管理重建索引", module=MODULE,
                            retryable=True)
-        if body.method == "rag":
+        if body.method == "rag" and finding is None:
             try:
                 retrieved = rag.retrieve(conn, body.query, version, body.top_k,
                                          label=(case_context or {}).get("label"))
             except models.ModelUnavailable as error:
                 fallback = error
-        if retrieved is None:
+        if retrieved is None and finding is None:
             phrases, hits = retrieval.keyword_search(conn, body.query, version, body.top_k)
-    if retrieved is not None:  # 叫語言模型要好幾秒，不要佔著資料庫連線
+    if finding is not None:
+        # 安全紀錄只記類別，不記問題原文（docs/06 第 3 節：稽核紀錄不放不必要的內容）
+        store.write_security_rejection(case_id, actor, "問題含有惡意指令或危險要求，查手冊不照做",
+                                       blocked_category=finding.category)
+        answer = rag.blocked_answer(body.query, version, finding)
+    elif retrieved is not None:  # 叫語言模型要好幾秒，不要佔著資料庫連線
         answer = rag.answer(body.query, retrieved, version, case_hint_used=bool(retrieved.hint_phrases))
     else:
         answer = baseline_answer(body.query, phrases, hits, version)

@@ -247,6 +247,16 @@
       const heading = data.fallback_used ? '系統這次沒有產生答案。' : (REFUSAL[data.answer_status] || '系統沒有產生答案。');
       refusal.append(el('strong', 'd-block mb-1', heading));
       refusal.append(el('span', '', data.refusal_reason));
+      if (data.conflict && data.conflict.sources && data.conflict.sources.length) {
+        // 文件互相衝突或版本不明：列出來源、版本與頁碼，不替人決定（docs/04 第 9 節第 2 點）
+        refusal.append(el('strong', 'd-block mt-2 mb-1', data.conflict.version_unknown ? '版本不明的來源：' : '互相衝突的來源：'));
+        const list = el('ul', 'mb-0');
+        data.conflict.sources.forEach((item) => {
+          list.append(el('li', '', `${item.citation_id}　${item.document_title}（版本 ${item.document_version || '不明'}）`
+            + `　PDF 第 ${item.page} 頁　${item.section || ''}`));
+        });
+        refusal.append(list);
+      }
       resultBox.append(refusal);
     }
     if (envelope.warnings && envelope.warnings.length) {
