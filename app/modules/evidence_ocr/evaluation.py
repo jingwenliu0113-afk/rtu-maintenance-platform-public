@@ -7,6 +7,10 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
     python -m app.modules.evidence_ocr.evaluation --split validation
 
     結果會印在畫面上，並存成 runtime\\m2_evaluation\\<split>_<時間>\\ 底下的 report.md（給人看）和 report.json（逐張輸出）。
+    runtime\\ 只留在自己電腦（.gitignore 擋整個 /runtime/）。
+
+    要提交的開發組、驗證組報告（組長 10/9）：加 --publish，另外存一份到 app\\modules\\evidence_ocr\\reports\\<split>\\
+    的 report.md 和 metrics.json（只有彙總數字、失敗案例和版本，不含逐張讀到的文字）。holdout 不能 --publish，只留本機。
 
 鎖定測試組（holdout）的規則（docs/02 第 6.2 節、第 9 節）：
     - 只能在最後由組長正式評分時跑：要多加 --final-holdout，否則直接拒絕。
@@ -21,6 +25,11 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
                           限制：輸出多讀出來的雜字不扣分。
     cer_whole             字元錯誤率（對照）：整段輸出文字跟整段答案直接算編輯距離 ÷ 答案字數。閱讀順序不同也算錯，會偏高。
     reading_accuracy      可讀照片的每一個答案讀值，名稱、數值、單位全對才算對；沒輸出算沒對。另外列出「輸出了但錯」的筆數。
+                          正確率的分母一律是「應該有的值」全部（組長 10/9：不能靠拒答讓數字變好看）。
+    output_rate           有輸出的比例：應該有警報碼的照片中，有輸出警報碼（不管對錯）的比例；讀值同理。
+                          跟正確率一起看，才知道「沒答對」是拒答還是答錯。
+    readable_false_reject_rate
+                          可讀照片被誤拒的比例：答案是 readable，系統卻判成 needs_recapture 或 unrelated 的比例。
     unreadable_recall     應重拍或無關的照片中，系統判成不是 readable 的比例（擋得夠不夠多）。
     unreadable_precision  系統判成不是 readable 的照片中，真的應重拍或無關的比例（有沒有擋錯好照片）。
     high_confidence_error_rate
@@ -34,7 +43,8 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
     latency               每張的 processing_ms（方法自己量的時間，不含讀檔、解碼）。第一張先「暖機」跑一次，不算進 p95，
                           另外列出（契約第 12 節：首次載入時間要另外報告）。在 Windows 量的只能參考，正式數字要在 Mac 量。
 
-注意：人工覆核後的值不會進來（這裡只跑模型），符合契約第 9 節「人工修正後的結果不得計入模型辨識指標」。
+注意：這裡只算「模型原始結果」，人工覆核後的值不會進來，符合契約第 9 節「人工修正後的結果不得計入模型辨識指標」。
+「人工覆核後的資料品質」要另外從覆核紀錄算（docs/02 第 9 節要求兩者分開報），目前資料集沒有覆核紀錄，報告上會註明。
 """
 
 import argparse
@@ -58,6 +68,8 @@ ROOT = Path(__file__).resolve().parents[3]
 RELEASE_DIR = ROOT / "data_factory" / "releases" / "draft-v001" / "m2"
 LABELS_FILE = RELEASE_DIR / "labels.jsonl"
 OUTPUT_DIR = ROOT / "runtime" / "m2_evaluation"
+# 要提交的報告（只有 development、validation）
+PUBLISH_DIR = Path(__file__).resolve().parent / "reports"
 
 SPLITS = ("development", "validation", "holdout")
 # 契約第 9 節的最低門檻（報告上標「是否達標」用）
@@ -288,6 +300,9 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
         reading_counter.update(reading_outcomes(truth["readings"], data["readings"]))
     reading_total = sum(reading_counter.values())
 
+    alarm_outputs = sum(alarm_of(out(r).data["alarm_code"]) is not None for r in with_alarm)
+    readable_rejected = sum(1 for r in readable if out(r).data["quality_status"] != "readable")
+
     rejected = [r for r in rows if out(r).data["quality_status"] != "readable"]
     caught = sum(1 for r in unreadable if out(r).data["quality_status"] != "readable")
     correctly_rejected = sum(1 for r in rejected if r["quality_status"] != "readable")
@@ -303,6 +318,9 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
                       "rate": round(whole_errors / whole_chars, 4) if whole_chars else None},
         "reading_accuracy": _ratio(reading_counter["correct"], reading_total),
         "reading_outcomes": {key: reading_counter[key] for key in ("correct", "wrong", "missed")},
+        "output_rate": {"alarm_code": _ratio(alarm_outputs, len(with_alarm)),
+                        "readings": _ratio(reading_counter["correct"] + reading_counter["wrong"], reading_total)},
+        "readable_false_reject_rate": _ratio(readable_rejected, len(readable)),
         "unreadable_recall": _ratio(caught, len(unreadable)),
         "unreadable_precision": _ratio(correctly_rejected, len(rejected)),
         "high_confidence_error_rate": {**_ratio(len(unflagged_errors), len(rows)), "image_ids": unflagged_errors},
@@ -408,10 +426,18 @@ def markdown_report(report: dict[str, Any]) -> str:
         mark = _target_mark(key, main[key].get("rate")) if main else "—"
         lines.append(f"| {label} | {target} | {cells} | {mark} |")
     lines.append("| CER（整段，對照） | — | " + " | ".join(_fmt_rate(metrics[n]["cer_whole"]) for n in names) + " | — |")
+    lines.append("| 有輸出的比例（警報碼） | — | "
+                 + " | ".join(_fmt_rate(metrics[n]["output_rate"]["alarm_code"]) for n in names) + " | — |")
+    lines.append("| 有輸出的比例（讀值） | — | "
+                 + " | ".join(_fmt_rate(metrics[n]["output_rate"]["readings"]) for n in names) + " | — |")
+    lines.append("| 可讀照片被誤拒的比例 | — | "
+                 + " | ".join(_fmt_rate(metrics[n]["readable_false_reject_rate"]) for n in names) + " | — |")
     p95 = [metrics[n]["latency_ms"]["p95"] for n in names]
     mark = _target_mark("latency_p95_ms", main["latency_ms"]["p95"]) if main else "—"
     lines.append("| 單張處理時間 p95（毫秒） | ≤ 5000（Mac） | " + " | ".join(str(v) for v in p95)
                  + f" | {mark}（非 Mac 僅供參考） |")
+    lines += ["", "- 正確率的分母是「應該有的值」全部，沒輸出也算沒答對；「有輸出的比例」看拒答了多少。",
+              "- 這份只有**模型原始結果**。人工覆核後的資料品質要從覆核紀錄另外算（docs/02 第 9 節），目前資料集沒有覆核紀錄。"]
     if "relative_improvement" in report:
         rel = report["relative_improvement"]
         lines += ["", "## 改良版相對 baseline 的改善", "",
@@ -475,12 +501,36 @@ def evaluate(split: str, *, final_holdout: bool = False, labels_file: Path = LAB
     return report
 
 
+def publishable(report: dict[str, Any]) -> dict[str, Any]:
+    """
+    要提交的版本：彙總數字、失敗案例、版本、暖機與執行條件，拿掉逐張的 OCR 輸出（per_image）。
+    逐張輸出含照片裡讀到的文字，只留在本機的 runtime/（組長 10/9）。
+    """
+    methods = {name: {key: value for key, value in result.items() if key != "per_image"}
+               for name, result in report["methods"].items()}
+    return {**report, "methods": methods}
+
+
+def publish(report: dict[str, Any], publish_dir: Path = PUBLISH_DIR) -> Path:
+    """把開發組或驗證組的報告存到 reports/<split>/（report.md、metrics.json）。holdout 一律拒絕。"""
+    if report["split"] not in ("development", "validation"):
+        raise ValueError("只有 development、validation 的報告可以提交；holdout 的結果只留在本機")
+    out_dir = publish_dir / report["split"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "report.md").write_text(markdown_report(report), encoding="utf-8")
+    content = json.dumps(publishable(report), ensure_ascii=False, indent=2, default=str)
+    (out_dir / "metrics.json").write_text(content + "\n", encoding="utf-8")
+    return out_dir
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="M2 評估：baseline 與改良版跑同一批照片，算契約第 9 節的指標")
     parser.add_argument("--split", required=True, choices=SPLITS)
     parser.add_argument("--final-holdout", action="store_true",
                         help="只有組長最後正式評分時才加；跑過 holdout 之後不能再調整任何規則或門檻")
     parser.add_argument("--out", type=Path, default=None, help="報告存放的資料夾（預設 runtime/m2_evaluation/）")
+    parser.add_argument("--publish", action="store_true",
+                        help="另外存一份要提交的報告到 app/modules/evidence_ocr/reports/<split>/（只限 development、validation）")
     args = parser.parse_args()
     try:
         report = evaluate(args.split, final_holdout=args.final_holdout)
@@ -496,6 +546,12 @@ def main() -> int:
                                          encoding="utf-8")
     print(markdown)
     print(f"報告已存到：{out_dir}")
+    if args.publish:
+        try:
+            print(f"要提交的報告已存到：{publish(report)}")
+        except ValueError as error:
+            print(error, file=sys.stderr)
+            return 2
     return 0
 
 

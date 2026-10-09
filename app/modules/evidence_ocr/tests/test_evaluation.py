@@ -142,3 +142,38 @@ def test_calibration_only_reads_validation(labels_file):
     assert content["selected_on"] == "validation" and content["images"] == 1 and seen == [7]
     assert content["candidates"]["alarm_code"] == [{"image_id": "V1", "confidence": 0.8, "correct": True}]
     assert content["alarm_code"] == 0.0
+
+
+# ---------- 組長 10/9 要求多列的數字、提交用的報告 ----------
+
+def test_output_rate_and_false_reject_rate():
+    """有輸出的比例（不管對錯）、可讀照片被誤拒的比例；正確率的分母仍是全部應該有的值。"""
+    readings = [{"name": "SAT", "value": 12.0, "unit": "C"}, {"name": "RAT", "value": 22.0, "unit": "C"}]
+    rows = [label("A", "development", alarm="E07", readings=readings),
+            label("B", "development", alarm="E12", readings=readings),
+            label("C", "development", alarm="E23")]
+    outputs = {"A": output("E07", readings=[{"name": "SAT", "value": 12.0, "unit": "C"}]),
+               "B": output(None, status="needs_review"),
+               "C": output(None, status="needs_review", quality="needs_recapture")}
+    metrics = evaluation.compute_metrics(rows, outputs)
+    assert (metrics["output_rate"]["alarm_code"]["successes"], metrics["output_rate"]["alarm_code"]["total"]) == (1, 3)
+    assert (metrics["output_rate"]["readings"]["successes"], metrics["output_rate"]["readings"]["total"]) == (1, 4)
+    assert (metrics["alarm_accuracy"]["successes"], metrics["alarm_accuracy"]["total"]) == (1, 3), "拒答也算沒答對"
+    assert (metrics["readable_false_reject_rate"]["successes"],
+            metrics["readable_false_reject_rate"]["total"]) == (1, 3)
+
+
+def test_published_report_has_no_per_image_text(tmp_path, labels_file):
+    report = evaluation.evaluate("development", labels_file=labels_file,
+                                 load=lambda row: np.zeros((2, 2, 3), np.uint8),
+                                 methods={"improved": lambda pixels: output("E07", text="SECRET TEXT")})
+    out_dir = evaluation.publish(report, tmp_path)
+    assert out_dir == tmp_path / "development"
+    metrics = (out_dir / "metrics.json").read_text(encoding="utf-8")
+    assert "per_image" not in metrics and "SECRET TEXT" not in metrics, "逐張讀到的文字只留本機"
+    assert "有輸出的比例" in (out_dir / "report.md").read_text(encoding="utf-8")
+
+
+def test_holdout_report_cannot_be_published(tmp_path):
+    with pytest.raises(ValueError, match="holdout"):
+        evaluation.publish({"split": "holdout", "methods": {}}, tmp_path)

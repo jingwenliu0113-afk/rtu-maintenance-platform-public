@@ -33,7 +33,8 @@ python -m app.modules.evidence_ocr.evaluation --split validation
 ```
 
 - holdout 只在最後由組長正式評分時跑（`--split holdout --final-holdout`），跑過就不能再調任何規則或門檻。
-- 評估報告存在 `runtime\m2_evaluation\`（只留自己電腦，不提交）。
+- 評估報告：逐張輸出存在 `runtime\m2_evaluation\`（只留自己電腦）；加 `--publish` 另存要提交的版本到 `reports\<split>\`。
+- 第 5 步評估報告：[REPORT.md](REPORT.md)
 - 已知限制：面板的點陣字型把 0 寫成 Ø，Tesseract 常讀成 8，讀錯的信心跟讀對的差不多，所以讀值門檻很高、大多不輸出。
 
 安裝、啟動、測試與限制的完整說明，第 8 步再補齊。
