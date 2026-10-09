@@ -185,9 +185,9 @@ def reread_fields(image: np.ndarray, words: list[OcrWord]) -> tuple[list[OcrWord
     result = list(words)
     log: list[dict[str, Any]] = []
 
-    def replace(index: int, field_name: str, reader) -> None:
+    def replace(index: int, field_name: str, reader, pitch: float | None) -> None:
         word = result[index]
-        reading = reader(_crop(image, word.bbox))
+        reading = reader(_crop(image, word.bbox), pitch)
         text = reading.text if reading.text is not None else word.text
         confidence = reading.confidence if reading.text is not None else 0.0
         result[index] = OcrWord(text=text, confidence=round(confidence, 4), bbox=word.bbox, line_id=word.line_id)
@@ -212,12 +212,15 @@ def reread_fields(image: np.ndarray, words: list[OcrWord]) -> tuple[list[OcrWord
         # 緊接在後、同一行、而且本身不是另一個關鍵字的字（例如單位被漏讀時，後面的 OAD 不能被當成單位重認）
         following = [k for k in (index + 1, index + 2) if k < len(words) and words[k].line_id == word.line_id
                      and words[k].text.upper() not in ANCHOR_WORDS]
+        if (name == "ALARM" or name in READING_NAMES) and following:
+            # 修正 2：用這個名稱（字數已知）量這一行的字距，切字時才不會把被拉寬的單一個字誤當成兩個字
+            pitch = dot_matrix.line_pitch(_crop(image, word.bbox, pad=0), len(name))
         if name == "ALARM" and following:
-            replace(following[0], "alarm_code", dot_matrix.read_alarm)
+            replace(following[0], "alarm_code", dot_matrix.read_alarm, pitch)
         elif name in READING_NAMES and following:
-            replace(following[0], f"{name}.value", dot_matrix.read_value)
+            replace(following[0], f"{name}.value", dot_matrix.read_value, pitch)
             if len(following) > 1 and following[1] == following[0] + 1 and len(words[following[1]].text) <= 2:
-                replace(following[1], f"{name}.unit", dot_matrix.read_unit)
+                replace(following[1], f"{name}.unit", dot_matrix.read_unit, pitch)
     return result, log
 
 

@@ -38,6 +38,10 @@ M2 改良版：用「5×7 點陣字型模板比對」重新認讀值和警報碼
     切出來要剛好 3 個字元，而且每個位置的字母都要比「其他所有字母和數字」更像（例如第一個位置的 O 要贏過 0、Q、D…），
     才算是那個名稱。這是看像素認出來的，不是把 0AD 改成 OAD：真的寫著 0AD（零）的圖會被拒絕（測試有這一項）。
 
+修正 2（2026-10-09）：等寬切字（_split_touching、_local_bottom）
+    手機照片糊掉時相鄰的字會黏成一塊（22.0 認成 2.0），整行是斜的時小數點會被當成雜點（25.0 認成 250）。
+    字型每個字固定占 6 格寬，所以太寬的一塊照字距切開；小數點改跟左右兩個字的底部比高度。
+
 為什麼不是骨架化（skeletonization）：
     骨架化可以分析端點、分岔點、洞的位置（例如 Ø 的分岔點在對角、8 的在腰部），但手機照片上的字只有十幾～四十像素高，
     骨架容易長出雜枝；這個字型的格子是已知的，直接比整個字形比較直接、也比較穩。
@@ -49,7 +53,7 @@ import cv2
 import numpy as np
 
 # 版本：模板、切字或比對規則改了就改版號，會寫進 model_version
-DOT_MATRIX_VERSION = "dotmatrix-v2"
+DOT_MATRIX_VERSION = "dotmatrix-v3"
 
 # 面板的 5×7 點陣字型（抄自 data_factory/generators/generate_m2.py 的 FONT）：% 、0～9、A～Z。
 # 小數點、負號不比模板（看形狀和位置）。A～Z 全部放進來，是為了認名稱時「每個位置要比其他所有字母和數字都像」才算數（修正 1）。
@@ -113,6 +117,12 @@ DOT_MAX_WIDTH_RATIO = 0.5
 # 負號：高度小於字高的 30%、寬度至少字高的 40%、中心在整排字的中間高度附近
 MINUS_MAX_HEIGHT_RATIO = 0.3
 MINUS_MIN_WIDTH_RATIO = 0.4
+# 等寬切字（修正 2）：字型每個字占 6 格寬（5 格字＋1 格空隙），也就是一個「字距」。
+# 一塊超過 1.25 個字距寬，就當成好幾個字黏在一起（單一個字約 5/6 ≈ 0.83 字距，黏住的兩個字約 11/6 ≈ 1.83 字距）。
+# 字距優先用同一行名稱的寬度量（line_pitch）；量不到時用字高估計（字高 ÷ 7 × 6），但畫面被橫向拉寬時會估太小
+# （development PHONE-010：單一個字就有 7.4～7.7 格寬，用字高估會被誤切）。
+PITCH_CELLS = 6
+SPLIT_MIN_WIDTH_PITCHES = 1.25
 # 比字高一半還矮、又不是小數點或負號的小塊當雜點丟掉
 NOISE_MAX_HEIGHT_RATIO = 0.5
 
@@ -180,7 +190,7 @@ def _binarize(gray: np.ndarray) -> np.ndarray:
     return 255 - binary if (binary > 0).mean() > 0.5 else binary
 
 
-def segment(gray: np.ndarray) -> list[Glyph]:
+def segment(gray: np.ndarray, pitch: float | None = None) -> list[Glyph]:
     """
     把一個字（例如 "12.0" 的那一小塊灰階圖）切成一個個字元，由左到右。做法見檔案開頭第 1 點。
     """
@@ -209,14 +219,16 @@ def segment(gray: np.ndarray) -> list[Glyph]:
         merged.append(box)
 
     tallest = max(box[3] for box in merged)
+    merged = _split_touching(binary, merged, tallest, pitch)
     top = min(box[1] for box in merged)
     bottom = max(box[1] + box[3] for box in merged)
     middle = (top + bottom) / 2
+    chars = [box for box in merged if box[3] >= NOISE_MAX_HEIGHT_RATIO * tallest]
     glyphs = []
     for x, y, w, h in merged:
         image = binary[y:y + h, x:x + w]
         if (h < DOT_MAX_HEIGHT_RATIO * tallest and w < DOT_MAX_WIDTH_RATIO * tallest
-                and y + h >= bottom - 0.2 * tallest):
+                and y + h >= _local_bottom(chars, x + w / 2, bottom) - 0.2 * tallest):
             glyphs.append(Glyph("dot", image))
         elif (not glyphs and h < MINUS_MAX_HEIGHT_RATIO * tallest and w >= MINUS_MIN_WIDTH_RATIO * tallest
               and abs((y + h / 2) - middle) < 0.2 * tallest):
@@ -228,9 +240,72 @@ def segment(gray: np.ndarray) -> list[Glyph]:
     return glyphs
 
 
-def read_value(gray: np.ndarray) -> TokenReading:
-    """認讀值（例如 "12.0"、"-3.5"、"35"）：字元只在 0～9 裡比，小數點和負號靠位置和形狀判斷。"""
-    glyphs = segment(gray)
+def _local_bottom(chars: list[list[int]], center_x: float, fallback: int) -> float:
+    """
+    小數點附近的「底線」（修正 2）：左右最靠近的兩個字元底部的平均。
+    整行是斜的時（手機照片轉正後還殘留一點傾斜），小數點要跟旁邊的字比，不能跟整排最低的字比
+    （development PHONE-012：25.0 的小數點比最左邊的 2 高，被當成雜點丟掉，認成 250）。
+    """
+    left = [box for box in chars if box[0] + box[2] / 2 < center_x]
+    right = [box for box in chars if box[0] + box[2] / 2 > center_x]
+    near = ([max(left, key=lambda box: box[0])] if left else []) + ([min(right, key=lambda box: box[0])] if right else [])
+    if not near:
+        return fallback
+    return sum(box[1] + box[3] for box in near) / len(near)
+
+
+def _split_touching(binary: np.ndarray, boxes: list[list[int]], tallest: int,
+                    pitch: float | None = None) -> list[list[int]]:
+    """
+    等寬切字（修正 2）：太寬的一塊，照字型的固定字距切開。
+
+    這個字型每個字占 6 格寬（5 格字＋1 格空隙）、7 格高。「字距」優先用傳進來的 pitch（同一行名稱量到的），
+    沒有的話用字高估計（字高 ÷ 7 × 6）。手機照片糊掉時，相鄰兩個字會黏成一塊
+    （development PHONE-006：22.0 的兩個 2 黏成一塊，認成 2.0）。一塊寬度超過 1.25 個字距，就當成好幾個字：
+      1. 估計有幾個字：k = round((寬 + 1 格) ÷ 字距)，至少 2 個
+      2. 照等寬算出每個切點的位置，再在切點左右 1 格內，找「直的一整排白色像素最少」的那一行切（字跟字的縫）
+      3. 每一段再裁掉上下左右沒有筆畫的地方
+    """
+    pitch = pitch or tallest / 7 * PITCH_CELLS
+    gap = pitch / PITCH_CELLS                            # 一格（字跟字之間的空隙）
+    result: list[list[int]] = []
+    for x, y, w, h in boxes:
+        if h < NOISE_MAX_HEIGHT_RATIO * tallest or w <= SPLIT_MIN_WIDTH_PITCHES * pitch:
+            result.append([x, y, w, h])
+            continue
+        count = max(2, round((w + gap) / pitch))
+        char_width = (w - (count - 1) * gap) / count
+        columns = (binary[y:y + h, x:x + w] > 0).sum(axis=0)
+        cuts = [0]
+        for index in range(1, count):
+            nominal = int(round(index * (char_width + gap) - gap / 2))
+            low, high = max(cuts[-1] + 1, nominal - int(gap)), min(w - 1, nominal + int(gap))
+            cuts.append(low + int(np.argmin(columns[low:high + 1])) if high >= low else nominal)
+        cuts.append(w)
+        for left, right in zip(cuts, cuts[1:]):
+            piece = binary[y:y + h, x + left:x + right]
+            ys, xs = np.nonzero(piece)
+            if xs.size:
+                result.append([x + left + int(xs.min()), y + int(ys.min()),
+                               int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)])
+    return result
+
+
+def line_pitch(gray: np.ndarray, characters: int) -> float | None:
+    """
+    用一個「字數已知」的字（例如名稱 SAT 是 3 個字、ALARM 是 5 個字）量這一行的字距（修正 2）。
+    n 個字的筆畫寬度 ＝ n 個字距 − 1 格空隙 ＝ (n − 1/6) 個字距，所以 字距 ＝ 筆畫寬度 ÷ (n − 1/6)。
+    畫面被橫向拉寬、壓窄時，這樣量出來的字距跟著變，比用字高估計準。量不到（沒有筆畫）回 None。
+    """
+    _, xs = np.nonzero(_binarize(gray))
+    if xs.size == 0 or characters < 1:
+        return None
+    return float(xs.max() - xs.min() + 1) / (characters - 1 / PITCH_CELLS)
+
+
+def read_value(gray: np.ndarray, pitch: float | None = None) -> TokenReading:
+    """認讀值（例如 "12.0"、"-3.5"、"35"）：字元只在 0～9 裡比，小數點和負號靠位置和形狀判斷。pitch 見 segment。"""
+    glyphs = segment(gray, pitch)
     chars = [glyph for glyph in glyphs if glyph.kind == "char"]
     if not chars or len([g for g in glyphs if g.kind == "dot"]) > 1:
         return TokenReading(None, 0.0)
@@ -247,21 +322,21 @@ def read_value(gray: np.ndarray) -> TokenReading:
     return TokenReading(text, min(item["confidence"] for item in details), details)
 
 
-def read_unit(gray: np.ndarray) -> TokenReading:
+def read_unit(gray: np.ndarray, pitch: float | None = None) -> TokenReading:
     """認單位：只能是一個字元，C 或 %。"""
-    chars = [glyph for glyph in segment(gray) if glyph.kind == "char"]
+    chars = [glyph for glyph in segment(gray, pitch) if glyph.kind == "char"]
     if len(chars) != 1:
         return TokenReading(None, 0.0)
     result = _match(chars[0].image, UNIT_CHARS)
     return TokenReading(result["char"], result["confidence"], [result])
 
 
-def read_alarm(gray: np.ndarray) -> TokenReading:
+def read_alarm(gray: np.ndarray, pitch: float | None = None) -> TokenReading:
     """
     認警報碼：只接受兩種格式。3 個字元 → 第 1 個比 E（跟 0～9 一起比，要 E 贏才算）、後 2 個比 0～9；
     4 個字元 → 照 N、O、N、E 的位置比（要每個位置都是該字母贏才算 NONE）。其他字元數 → 認不出來。
     """
-    chars = [glyph for glyph in segment(gray) if glyph.kind == "char"]
+    chars = [glyph for glyph in segment(gray, pitch) if glyph.kind == "char"]
     if len(chars) == 3:
         first = _match(chars[0].image, "E" + DIGITS)
         rest = [_match(glyph.image, DIGITS) for glyph in chars[1:]]

@@ -16,18 +16,19 @@ from data_factory.generators.generate_m2 import FONT as GENERATOR_FONT
 CELL = 6        # 每一格點陣畫成 6×6 像素（字高 42 像素，跟改良版轉正後的字高接近）
 
 
-def render(text: str, cell: int = CELL, margin: int = 8) -> np.ndarray:
+def render(text: str, cell: int = CELL, margin: int = 8, pitch: int = 6) -> np.ndarray:
     """
-    用 5×7 點陣畫出一串字：深色底、亮色字（跟面板一樣），每個字占 6 格寬。
+    用 5×7 點陣畫出一串字：深色底、亮色字（跟面板一樣），每個字占 pitch 格寬（面板是 6：5 格字＋1 格空隙）。
+    pitch=5 時字跟字之間沒有空隙，用來模擬手機照片糊掉、相鄰的字黏成一塊。
     字形用產生器原本的定義（generate_m2.FONT），不用 dot_matrix 裡抄的那份，測試才是獨立的對照。
     """
-    image = np.full((7 * cell + 2 * margin, 6 * cell * len(text) + 2 * margin), 30, np.uint8)
+    image = np.full((7 * cell + 2 * margin, pitch * cell * len(text) + 2 * margin), 30, np.uint8)
     for index, char in enumerate(text):
         rows = GENERATOR_FONT[char]
         for y, line in enumerate(rows):
             for x, bit in enumerate(line):
                 if bit == "1":
-                    left, top = margin + (index * 6 + x) * cell, margin + y * cell
+                    left, top = margin + (index * pitch + x) * cell, margin + y * cell
                     image[top:top + cell, left:left + cell] = 220
     return image
 
@@ -172,4 +173,76 @@ def test_word_without_anything_after_it_is_not_checked_as_a_name():
     words = [OcrWord("5AT", 0.6, [4, 4, line.shape[1] - 4, line.shape[0] - 4], (1, 1, 1))]
     reread, log = improved.reread_fields(line, words)
     assert reread[0].text == "5AT" and log == []
+
+
+# ---------- 修正 2（10/9）：等寬切字 ----------
+# development 的手機照片有相鄰的字黏成一塊（PHONE-006 的 22.0 認成 2.0、PHONE-009 的 23.5 認成 9.5），
+# 以及整行是斜的、小數點比最左邊的字高，被當成雜點丟掉（PHONE-012 的 25.0 認成 250）。
+
+def touching(text: str) -> np.ndarray:
+    """字跟字之間沒有空隙（黏在一起），再稍微糊一點，像手機照片。"""
+    return cv2.GaussianBlur(render(text, pitch=5), (0, 0), 0.8)
+
+
+@pytest.mark.parametrize("text", ["22.0", "23.5", "24.0", "123", "15.2"])
+def test_touching_digits_are_split_by_the_fixed_pitch(text):
+    assert dot_matrix.read_value(touching(text)).text == text
+
+
+def test_separate_digits_are_not_split():
+    """本來就分開的字不能被切錯：窄的 1、寬的 0、8、% 都維持一個字元。"""
+    for text in ["11.1", "10.8", "88"]:
+        assert dot_matrix.read_value(render(text)).text == text
+    assert dot_matrix.read_unit(render("%")).text == "%"
+
+
+def test_decimal_point_on_a_tilted_line_is_kept():
+    """整行斜斜往右上（左邊比較低）：小數點要跟旁邊的字比高度，不能跟整排最低的字比。"""
+    image = render("25.0")
+    height, width = image.shape
+    # 斜率 0.15：每往右 1 像素往上 0.15 像素（0.12 時還不會出錯，0.15 起現在的程式會把小數點丟掉）
+    shear = np.float32([[1, 0, 0], [-0.15, 1, 0.15 * width]])
+    tilted = cv2.warpAffine(image, shear, (width, height + int(0.15 * width)), borderValue=30)
+    assert dot_matrix.read_value(tilted).text == "25.0"
+
+
+def stretched_line(parts: list[str], stretch: float) -> tuple[np.ndarray, list[OcrWord]]:
+    """畫一行字（每個詞之間空一格），整行橫向拉寬 stretch 倍，回傳 (圖, 每個詞的框)。"""
+    images = [render(text) for text in parts]
+    line = np.hstack(images)
+    line = cv2.resize(line, (int(line.shape[1] * stretch), line.shape[0]), interpolation=cv2.INTER_LINEAR)
+    edges = np.cumsum([0] + [image.shape[1] for image in images]) * stretch
+    height = line.shape[0]
+    words = [OcrWord(text, 0.9, [int(edges[i]) + 6, 6, int(edges[i + 1]) - 6, height - 6], (1, 1, 1))
+             for i, text in enumerate(parts)]
+    return line, words
+
+
+def test_horizontally_stretched_line_is_not_cut_into_too_many_characters():
+    """
+    畫面被橫向拉寬時（development PHONE-010：曲面螢幕，轉正後每個字 7.4～7.7 格寬），
+    不能把單一個字誤當成兩個字黏在一起而切開。字距改用同一行名稱（字數已知）的寬度來量。
+    """
+    line, words = stretched_line(["ALARM", "E07"], 1.6)
+    words[1] = OcrWord("Eee", 0.5, words[1].bbox, words[1].line_id)
+    reread, _ = improved.reread_fields(line, words)
+    assert reread[1].text == "E07"
+
+    line, words = stretched_line(["OAD", "5", "%"], 1.6)
+    reread, _ = improved.reread_fields(line, words)
+    assert [w.text for w in reread] == ["OAD", "5", "%"]
+
+
+def test_touching_digits_on_a_stretched_line_are_still_split():
+    """拉寬的畫面上，真的黏在一起的兩個字（寬度約兩個字距）還是要切開。"""
+    value = cv2.GaussianBlur(render("22.0", pitch=5), (0, 0), 0.8)
+    name = render("RAT")
+    line = np.hstack([name, value])
+    line = cv2.resize(line, (int(line.shape[1] * 1.6), line.shape[0]), interpolation=cv2.INTER_LINEAR)
+    split = int(name.shape[1] * 1.6)
+    height = line.shape[0]
+    words = [OcrWord("RAT", 0.9, [6, 6, split - 6, height - 6], (1, 1, 1)),
+             OcrWord("2.0", 0.6, [split + 6, 6, line.shape[1] - 6, height - 6], (1, 1, 1))]
+    reread, _ = improved.reread_fields(line, words)
+    assert reread[1].text == "22.0"
 
