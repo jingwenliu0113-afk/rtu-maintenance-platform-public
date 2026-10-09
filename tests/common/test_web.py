@@ -142,9 +142,9 @@ def test_nav_links_point_to_real_pages():
 
 
 def test_every_module_page_has_a_nav_link():
-    """接上主程式的模組頁面，上方導覽都有入口，不用自己打網址（M1、M3、M4、M5 和整合頁）。"""
+    """接上主程式的模組頁面，上方導覽都有入口，不用自己打網址（M1、M2、M3、M4、M5 和整合頁）。"""
     urls = {link["url"] for link in web.NAV_LINKS}
-    assert {"/demo/intake", "/demo/fault-analysis", "/demo/knowledge", "/demo/supervisor/work-orders",
+    assert {"/demo/intake", "/demo/evidence", "/demo/fault-analysis", "/demo/knowledge", "/demo/supervisor/work-orders",
             "/demo/technician/work-orders", "/demo/cases"} <= urls
 
 
