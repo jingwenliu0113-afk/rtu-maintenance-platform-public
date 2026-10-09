@@ -67,6 +67,9 @@ M5 改案件狀態時，會在共用的 `notifications` 表放一筆待送的通
 - 送到了 `sent`；送不出去 `failed`、`attempts` 加一、`last_error` 寫原因（HTTP 狀態碼或原因代號），
   下次再按會重試，試滿 5 次就不再試
 - 同時有兩個人按，同一筆也只會送一次；每送一筆寫一筆稽核紀錄（不含 LINE 使用者識別值）
+- LINE 收下了但回應沒收到、或寫回資料庫時中斷，重按會再送一次：每筆通知帶固定的 retry key
+  （`notification_id`）放在 `X-Line-Retry-Key`，LINE 擋掉重複並回 409，系統當成送到（`detail` 是 `already_accepted`）。
+  LINE 的 retry key 只在 24 小時內有效，超過 24 小時才重按就擋不住
 
 ## 限制
 

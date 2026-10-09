@@ -54,7 +54,7 @@ def row(record):
 def fake_push(monkeypatch, status, detail=None):
     calls = []
 
-    def push(line_user_id, messages):
+    def push(line_user_id, messages, retry_key=None):
         calls.append({"to": line_user_id, "messages": messages})
         return line_api.Delivery(status, detail)
 
@@ -191,3 +191,99 @@ def test_each_send_writes_an_audit_event_without_the_line_user(monkeypatch):
     assert event["before"] == {"delivery_status": "queued", "attempts": 0}
     assert event["after"] == {"delivery_status": "failed", "attempts": 1, "last_error": "HTTP 500"}
     assert REAL_USER not in str(audit.list_for_case(record.case_id))
+
+
+# ---------- 組長 10/9：送到了但回應沒收到、或資料庫寫回中斷，重跑不能再送一次（X-Line-Retry-Key） ----------
+
+class OnceOnlyLine:
+    """
+    假的 LINE，照 LINE 的規則：同一個 X-Line-Retry-Key 只收一次，之後回 409（已經收過）。
+    lose_response=True：第一次收下之後假裝回應沒傳回來（連線逾時）。
+    """
+
+    def __init__(self, lose_response=False):
+        self.keys, self.delivered, self.lose_response = [], [], lose_response
+
+    def post(self, url, payload, token, timeout, retry_key=None):
+        self.keys.append(retry_key)
+        if retry_key in self.delivered:
+            return 409
+        self.delivered.append(retry_key)
+        if self.lose_response:
+            self.lose_response = False
+            raise TimeoutError("回應沒收到")
+        return 200
+
+
+@pytest.fixture
+def once_only_line(monkeypatch):
+    def make(**kwargs):
+        fake = OnceOnlyLine(**kwargs)
+        monkeypatch.setattr(line_api, "transport", fake)
+        monkeypatch.setenv(line_api.TOKEN_ENV, "test-access-token")
+        return fake
+    return make
+
+
+def notification_id(record):
+    with db.connect() as conn:
+        return conn.execute("SELECT notification_id::text FROM notifications WHERE case_id = %s",
+                            (record.case_id,)).fetchone()[0]
+
+
+def break_db_write_once(monkeypatch):
+    """送出之後、寫回送達狀態時資料庫出錯一次（整個交易復原，通知還是 queued）。"""
+    real, broken = audit.append, []
+
+    def append(conn, module, event):
+        if event["action"] == "send_notification" and not broken:
+            broken.append(event)
+            raise RuntimeError("資料庫寫回中斷")
+        return real(conn, module, event)
+
+    monkeypatch.setattr(audit, "append", append)
+
+
+def test_every_attempt_uses_the_notifications_fixed_retry_key(once_only_line):
+    fake = once_only_line(lose_response=True)
+    record = queue(line_case(channel="line", line_user=REAL_USER))
+    notify.dispatch()
+    notify.dispatch()
+    assert fake.keys == [notification_id(record)] * 2, "每次重試都帶同一個 retry key（就是這筆通知的 UUID）"
+
+
+def test_response_lost_is_not_sent_twice(once_only_line):
+    """LINE 收到了，但回應沒傳回來：記 failed；重跑時 LINE 回 409（已經收過）→ 算送到，報修者只收到一則。"""
+    fake = once_only_line(lose_response=True)
+    record = queue(line_case(channel="line", line_user=REAL_USER))
+    notify.dispatch()
+    assert row(record) == ("failed", 1, "連不上 LINE")
+    notify.dispatch()
+    assert row(record) == ("sent", 2, None)
+    assert fake.delivered == [notification_id(record)]
+
+
+def test_db_write_interrupted_after_sending_is_not_sent_twice(monkeypatch, once_only_line):
+    """LINE 送到了，但寫回資料庫時中斷（還是 queued）：重跑時帶同一個 retry key，LINE 擋掉重複，只收到一則。"""
+    fake = once_only_line()
+    record = queue(line_case(channel="line", line_user=REAL_USER))
+    break_db_write_once(monkeypatch)
+    with pytest.raises(RuntimeError):
+        notify.dispatch()
+    assert row(record) == ("queued", 0, None)
+    notify.dispatch()
+    assert row(record) == ("sent", 1, None)
+    assert fake.delivered == [notification_id(record)]
+    [event] = [e for e in audit.list_for_case(record.case_id) if e["action"] == "send_notification"]
+    assert event["after"]["delivery_status"] == "sent"
+
+
+def test_simulator_does_not_show_the_same_notification_twice(monkeypatch):
+    """模擬器跟 LINE 一樣：同一筆通知（同一個 retry key）只收一次。"""
+    record = queue(line_case())
+    break_db_write_once(monkeypatch)
+    with pytest.raises(RuntimeError):
+        notify.dispatch()
+    notify.dispatch()
+    assert row(record) == ("sent", 1, None)
+    assert len(store.simulator_outbox) == 1

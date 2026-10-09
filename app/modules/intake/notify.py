@@ -7,6 +7,9 @@ M1 送出 M5 放進共用 notifications 表的狀態通知（tasks/M1 第 8 步�
 - 送到了：sent；送不出去：failed、attempts 加一、last_error 寫原因（只寫原因代號或 HTTP 狀態碼，不寫 token、LINE 使用者識別值）
 - failed 的之後可以重試，試滿 MAX_ATTEMPTS 次就不再試；內部報修頁開始的案件沒有 LINE 帳號，記一次 no_line_user 就不再試
 - 一筆一個交易，一筆出錯不影響其他筆；同時有兩個人按送出，SKIP LOCKED 讓同一筆只送一次
+- LINE 收下了但回應沒收到、或寫回資料庫時中斷：重跑時會再送，所以每筆通知帶固定的 retry key
+  （就是 notification_id，資料庫裡固定的 UUID）放在 X-Line-Retry-Key，LINE 會擋掉重複、回 409（當成送到）。
+  模擬器照同一個規則：同一個 retry key 只收一次。LINE 的 retry key 只在 24 小時內有效
 - 每送一筆寫一筆稽核紀錄（送達狀態改前改後），跟更新送達狀態在同一個交易
 
     python -m app.modules.intake.notify      送出全部待送的通知
@@ -56,16 +59,11 @@ def _send_one(notification_id: str, actor: Actor, request_id: str) -> dict[str, 
         if row is None:
             return None
         case_id, case_code, label, link, before_status, attempts, line_user_id, channel = row
+        retry_key = notification_id   # 每筆通知固定的 UUID，每次重試都帶同一個
         if line_user_id and channel == "line_simulator":
-            with store.memory_lock:
-                store.simulator_outbox.append({
-                    "user": line.user_tag(line_user_id),
-                    "text": line.build_notification(case_code, label, link)[0]["text"],
-                    "link": link,   # 站內路徑：模擬器頁直接連到本機的報修頁
-                    "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
-            delivery = line_api.Delivery("sent", "simulator")
+            delivery = _to_simulator(line_user_id, case_code, label, link, retry_key)
         else:
-            delivery = line_api.notify_reporter(line_user_id, case_code, label, link)
+            delivery = line_api.notify_reporter(line_user_id, case_code, label, link, retry_key)
         sent = delivery.status == "sent"
         status, error = ("sent", None) if sent else ("failed", delivery.detail or delivery.status)
 
@@ -77,6 +75,20 @@ def _send_one(notification_id: str, actor: Actor, request_id: str) -> dict[str, 
             {"delivery_status": status, "attempts": attempts + 1, "last_error": error}, request_id,
             details={"notification_id": notification_id, "status_label": label, "channel": channel or "internal_web"}))
     return {"notification_id": notification_id, "status": status, "detail": delivery.detail or ""}
+
+
+def _to_simulator(line_user_id: str, case_code: str, label: str, link: str, retry_key: str) -> line_api.Delivery:
+    """放進本機模擬器的收件匣（不打真的 LINE）。跟 LINE 一樣：同一個 retry key 只收一次。"""
+    with store.memory_lock:
+        if any(item.get("retry_key") == retry_key for item in store.simulator_outbox):
+            return line_api.Delivery("sent", line_api.ALREADY_ACCEPTED)
+        store.simulator_outbox.append({
+            "user": line.user_tag(line_user_id),
+            "text": line.build_notification(case_code, label, link)[0]["text"],
+            "link": link,   # 站內路徑：模擬器頁直接連到本機的報修頁
+            "retry_key": retry_key,
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    return line_api.Delivery("sent", "simulator")
 
 
 def summarize(results: list[dict[str, str]]) -> dict[str, Any]:
