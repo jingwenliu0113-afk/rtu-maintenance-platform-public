@@ -3,6 +3,7 @@ M4 評估：用評估題目算 Recall@5 等指標（M4 第 4 步；docs/04 第 5
 
     python -m app.modules.knowledge.evaluate                          development 題目（question_plan.jsonl），規則版
     python -m app.modules.knowledge.evaluate --method rag             同一批題目跑 AI 版（整條流程：檢索＋重新排序＋Gemma 4）
+    python -m app.modules.knowledge.evaluate --method rag --questions M4-Q-019,M4-Q-021   只跑這幾題
     python -m app.modules.knowledge.evaluate --method rag --llm-passages 5 --passage-chars 0 --max-answer-chars 0
                                                                       換交給 Gemma 的方式比較（見 rag.LLMSettings；0＝不限）
     python -m app.modules.knowledge.evaluate --sheet 題目表.csv        用 development 題目表先試跑（還沒核對的草稿也行）
@@ -274,14 +275,19 @@ def review(answer: dict[str, Any], retrieved: rag.Retrieved) -> dict[str, Any]:
                                "page": hit.page, "section": hit.section,
                                "text": rag.trim_passage(retrieved.texts[hit.chunk_id], phrases, limit)}
                 for number, hit in enumerate(retrieved.hits[:given], start=1)}
-    removed = set((answer["data"].get("validation") or {}).get("removed_sentences") or [])
-    # 看 Gemma 寫的完整答案（拿掉沒有引用的句子之前），每句標出有沒有顯示
-    full = llm_info.get("model_answer") if answer["answer_status"] == "grounded" else answer["answer"]
-    claims = []
-    for item in rag.sentences(full or ""):
-        claims.append({**item, "shown": item["sentence"] not in removed,
-                       "cited_passages": [passages[citation_id] for citation_id in item["citation_ids"]
-                                          if citation_id in passages]})
+    validation = answer["data"].get("validation") or {}
+    auto_cited = {item["sentence"] for item in validation.get("auto_cited") or []}
+
+    def claim(item: dict[str, Any], shown: bool) -> dict[str, Any]:
+        return {**item, "shown": shown, "auto_cited": item["sentence"] in auto_cited,
+                "cited_passages": [passages[citation_id] for citation_id in item["citation_ids"]
+                                   if citation_id in passages]}
+
+    # 跟畫面顯示的答案一致（系統補上的引用看得到，標 auto_cited；10/07 組長指出原本記的是模型原本的句子）；
+    # 拿掉、沒顯示的句子另外列在後面，標 shown=false
+    claims = [claim(item, True) for item in rag.sentences(answer["answer"] or "")]
+    claims += [claim(item, False) for sentence in validation.get("removed_sentences") or []
+               for item in rag.sentences(sentence)]
     return {"answer_sentences": claims, "refusal_reason": answer["refusal_reason"],
             "evidence_pack": [{key: value for key, value in passage.items() if key != "text"}
                               for passage in passages.values()],
@@ -322,14 +328,22 @@ def main() -> int:
     parser.add_argument("--split", choices=("development", "holdout"), default="development")
     parser.add_argument("--official", action="store_true", help="鎖定測試的正式評分（只給組長用）")
     parser.add_argument("--sheet", type=Path, help="改用 development 題目表（CSV）")
+    parser.add_argument("--questions", help="只跑這幾題（題號用逗號分開，例如 M4-Q-019,M4-Q-021；先快速看某幾題用）")
     parser.add_argument("--method", choices=("baseline", "rag"), default="baseline",
                         help="baseline＝規則版；rag＝AI 版（要裝 requirements-m4-models.txt、下載模型，Gemma 4 沒開時會列原文）")
     defaults = rag.DEFAULT_LLM_SETTINGS
     parser.add_argument("--llm-passages", type=int, default=defaults.passages, help="AI 版：交給 Gemma 幾段（1～5）")
-    parser.add_argument("--prompt", choices=("v1", "v2", "v3"), default=defaults.prompt,
-                        help="AI 版：v1＝選型時的提示詞；v2＝每一句都要標引用；v3＝v2＋專有名詞保留英文")
+    parser.add_argument("--prompt", choices=("v1", "v2", "v3", "v4"), default=defaults.prompt,
+                        help="AI 版：v1＝選型時的提示詞；v2＝每一句都要標引用；v3＝v2＋專有名詞保留英文；"
+                             "v4＝v3＋寫成一段、題目沒問的不要加")
     parser.add_argument("--auto-cite", action=argparse.BooleanOptionalAction, default=defaults.auto_cite,
                         help="AI 版：模型沒標引用的句子，由 reranker 找支持的段落補上編號")
+    parser.add_argument("--answer-max-length", type=int, default=defaults.answer_max_length,
+                        help="AI 版：JSON Schema 裡 answer 的 maxLength（0＝不用；先跑 check_ollama_schema 確認 Ollama 會照做）")
+    parser.add_argument("--single-paragraph", action=argparse.BooleanOptionalAction, default=defaults.single_paragraph,
+                        help="AI 版：JSON Schema 規定 answer 寫成一段、不能換行")
+    parser.add_argument("--length-in-pattern", action=argparse.BooleanOptionalAction, default=defaults.length_in_pattern,
+                        help="AI 版：長度上限也寫進 pattern（check_ollama_schema 說要加時才加）")
     parser.add_argument("--max-answer-chars", type=int, default=defaults.max_answer_chars,
                         help="AI 版：答案最多幾個字（0＝不限；不加＝正式設定）")
     parser.add_argument("--passage-chars", type=int, default=defaults.passage_chars,
@@ -346,11 +360,20 @@ def main() -> int:
             questions, source = questions_from_sheet(args.sheet), f"sheet:{args.sheet.name}"
         else:
             questions, source = questions_from_plan(QUESTION_PLAN, args.split), "question_plan.jsonl"
+        if args.questions:
+            wanted = {item.strip() for item in args.questions.split(",") if item.strip()}
+            missing = wanted - {question["question_id"] for question in questions}
+            if missing:
+                raise EvaluationError(f"這個 split 裡沒有這些題號：{'、'.join(sorted(missing))}")
+            questions = [question for question in questions if question["question_id"] in wanted]
+            source += f"（只跑 {len(questions)} 題）"
         if not 1 <= args.llm_passages <= 5:
             raise EvaluationError("--llm-passages 要是 1～5")
         settings = rag.LLMSettings(passages=args.llm_passages, prompt=args.prompt,
                                    max_answer_chars=args.max_answer_chars or None, citation_mode=args.citation_mode,
-                                   passage_chars=args.passage_chars or None, auto_cite=args.auto_cite)
+                                   passage_chars=args.passage_chars or None, auto_cite=args.auto_cite,
+                                   answer_max_length=args.answer_max_length or None,
+                                   single_paragraph=args.single_paragraph, length_in_pattern=args.length_in_pattern)
         report = evaluate(questions, args.method, args.split, source, settings)
     except (EvaluationError, RuntimeError) as error:
         print(f"沒有完成：{error}", file=sys.stderr)
@@ -363,8 +386,12 @@ def main() -> int:
         tag = (f"_p{settings.passages}_{settings.prompt}_{settings.citation_mode}"
                + (f"_c{settings.max_answer_chars}" if settings.max_answer_chars else "")
                + (f"_t{settings.passage_chars}" if settings.passage_chars else "")
-               + ("_ac" if settings.auto_cite else ""))
-    output = RUNS_DIR / f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}.json"
+               + ("_ac" if settings.auto_cite else "")
+               + (f"_m{settings.answer_max_length}" if settings.answer_max_length else "")
+               + ("_1p" if settings.single_paragraph else "")
+               + ("_lp" if settings.length_in_pattern else ""))
+    output = RUNS_DIR / (f"{stamp}_{args.method}{tag}_{args.split}{'_sheet' if args.sheet else ''}"
+                         f"{'_partial' if args.questions else ''}.json")
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     summary = report["summary"]

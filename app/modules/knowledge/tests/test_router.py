@@ -112,7 +112,11 @@ def test_invalid_query_returns_400(body, field):
 def test_baseline_returns_manual_passages_with_citations(indexed):
     act_as("supervisor_a")
     case_id = new_case()
-    response = ask(case_id, fault_analysis_id=str(uuid4()))
+    fault_analysis_id = str(uuid4())  # 引用的故障分析要真的屬於這個案件，不然回 404
+    with db.connect() as conn:
+        conn.execute("INSERT INTO fault_analyses (fault_analysis_id, case_id, label, confidence, model_version) "
+                     "VALUES (%s, %s, 'oa_damper_stuck', 0.87, 'test-model')", (fault_analysis_id, case_id))
+    response = ask(case_id, fault_analysis_id=fault_analysis_id)
     assert response.status_code == 201, response.text
     envelope = SuccessEnvelope.model_validate(response.json())
     assert (envelope.case_id, envelope.module, envelope.model_version) == (

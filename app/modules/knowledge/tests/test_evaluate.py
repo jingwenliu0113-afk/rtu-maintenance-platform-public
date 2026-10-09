@@ -139,3 +139,25 @@ def test_p95_of_30_questions_is_the_29th():
     results = [{**evaluate.score_question(question("answerable_direct", [(GUIDE, 10)], f"Q{n}"), [hit(GUIDE, 10)], False),
                 "latency_ms": float(n)} for n in range(1, 31)]
     assert evaluate.summarize(results)["latency_ms_p95"] == 29.0
+
+
+def test_questions_option_runs_only_the_listed_questions(monkeypatch, tmp_path):
+    """--questions 只跑指定的題號（只在選的 split 裡找；holdout 一樣要 --official）。"""
+    plan = tmp_path / "plan.jsonl"
+    rows = [{"question_id": f"Q{n}", "question_type": "answerable_direct", "split": "development", "question": f"題目{n}",
+             "expected_pages_or_sections": [], "annotation_status": "approved"} for n in (1, 2, 3)]
+    plan.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    class Picked(Exception):
+        pass
+
+    def fake_evaluate(questions, *args):
+        raise Picked([question["question_id"] for question in questions])
+
+    monkeypatch.setattr(evaluate, "QUESTION_PLAN", plan)
+    monkeypatch.setattr(evaluate, "evaluate", fake_evaluate)
+    monkeypatch.setattr(sys, "argv", ["evaluate", "--questions", "Q1,Q3"])
+    with pytest.raises(Picked) as picked:
+        evaluate.main()
+    assert picked.value.args[0] == ["Q1", "Q3"]
+    monkeypatch.setattr(sys, "argv", ["evaluate", "--questions", "Q9"])
+    assert evaluate.main() == 1  # 沒有這個題號
