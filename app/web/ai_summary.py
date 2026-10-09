@@ -4,7 +4,8 @@
 - 主管或稽核在整合頁按一下，用選定的本機模型（app/common/llm.py）把這個案件的紀錄整理成最多 6 句
 - 給模型的不是原始檔案，是整合頁已經在顯示的重點（facts_from_view）：案件狀態、M1～M5 各自的重點欄位；
   沒有資料的模組不會出現，檔案位置、雜湊也不會給模型
-- 每一句都要標來源模組；引用了「還沒有資料」的模組的句子直接丟掉（check_lines），畫面只顯示留下來的
+- 每一句都要標來源模組；引用了「還沒有資料」的模組、寫到案件沒走過的狀態、或含建議／處置字眼的句子直接丟掉
+  （check_lines），畫面只顯示留下來的。這是最低限度的檢查，擋不住所有編造，所以每句都標來源給人對照
 - 只讀：不寫入資料庫、不改任何狀態、不留稽核紀錄以外的東西；AI 不做任何決定，決定還是在人工決策那一段
 - 模型沒開 → llm.LLMUnavailable；輸出不合格 → llm.LLMOutputInvalid；都由頁面接住顯示說明
 """
@@ -92,14 +93,40 @@ def available_modules(view: dict[str, Any]) -> set[str]:
     return set(facts_from_view(view))
 
 
-def check_lines(lines: list[dict[str, Any]], available: set[str]) -> tuple[list[dict[str, Any]], int]:
-    """只留下有內容、而且每個來源都真的有資料的句子；回傳 (留下的, 丟掉幾句)。"""
+# AI 不做決定、不建議處置（處置由 M5 和主管決定）：句子裡有這些字就丟掉
+ADVICE_WORDS = ("建議", "應該", "應立即", "請技師", "請主管", "請盡快", "需更換", "需要更換", "必須更換", "處置：")
+
+
+def _allowed_state_labels(facts: dict[str, Any]) -> set[str]:
+    """這個案件走過的狀態名稱（現在的狀態＋歷程裡出現過的）。"""
+    allowed = {facts["case"].get("state_label") or ""}
+    for item in facts["case"].get("transitions") or []:
+        allowed.add(item.split("（", 1)[0])
+    return {label for label in allowed if label}
+
+
+def _contradicts(text: str, facts: dict[str, Any] | None) -> bool:
+    """句子提到的案件狀態不是這個案件走過的狀態（例如還在待核准卻寫「已結案」）就算矛盾。"""
+    if not facts:
+        return False
+    allowed = _allowed_state_labels(facts)
+    return any(label in text for label in web.STATE_LABELS.values() if label not in allowed)
+
+
+def check_lines(lines: list[dict[str, Any]], available: set[str],
+                facts: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], int]:
+    """
+    只留下站得住的句子；回傳 (留下的, 丟掉幾句)。丟掉的情況：
+    空句子；來源不是資料裡有的模組；寫到這個案件沒走過的狀態（跟資料矛盾）；含建議、處置這類字（AI 不做決定）。
+    這只是最低限度的檢查，擋不住所有編造；所以畫面上每句都標來源，給人對照用。
+    """
     kept: list[dict[str, Any]] = []
     dropped = 0
     for line in lines[:MAX_LINES]:
         text = str(line.get("text") or "").strip()
         sources = [s for s in (line.get("sources") or []) if s in MODULE_LABELS]
-        if not text or not sources or any(s not in available for s in sources):
+        if (not text or not sources or any(s not in available for s in sources)
+                or any(word in text for word in ADVICE_WORDS) or _contradicts(text, facts)):
             dropped += 1
             continue
         kept.append({"text": text, "sources": sources, "labels": [MODULE_LABELS[s] for s in sources]})
@@ -115,6 +142,6 @@ def generate(view: dict[str, Any]) -> dict[str, Any]:
     """產生一次摘要。模型的問題（沒開、輸出不合格）直接往外丟，由頁面顯示說明。"""
     facts = facts_from_view(view)
     result = ask_model(SYSTEM, json.dumps(facts, ensure_ascii=False, indent=1), SCHEMA)
-    kept, dropped = check_lines(list(result.data.get("lines") or []), set(facts))
+    kept, dropped = check_lines(list(result.data.get("lines") or []), set(facts), facts=facts)
     return {"lines": kept, "dropped": dropped, "model_version": result.model_version,
             "processing_ms": result.processing_ms}

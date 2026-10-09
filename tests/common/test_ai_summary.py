@@ -108,3 +108,23 @@ def test_model_problems_are_passed_through(monkeypatch):
 def test_web_module_is_allowed_to_use_the_shared_model():
     """整合頁摘要用共用模型介面的 web 這個模組代號（docs/11 選型只給 M4、M5；組長 10/10 決定整合頁也用）。"""
     assert "web" in llm.NUM_PREDICT
+
+
+def test_lines_that_contradict_the_case_state_are_dropped():
+    """案件還在「待主管核准」，模型卻寫「已結案」：狀態名稱跟資料對不上，丟掉。寫到資料裡有的狀態（待分析）可以留。"""
+    lines = [
+        {"text": "案件已結案，技師完工。", "sources": ["case"]},
+        {"text": "案件已送出報修，從待分析進到待主管核准。", "sources": ["case"]},
+    ]
+    kept, dropped = ai_summary.check_lines(lines, {"case", "m1"}, facts=ai_summary.facts_from_view(VIEW))
+    assert [line["text"][:6] for line in kept] == ["案件已送出報"] and dropped == 1
+
+
+def test_lines_with_advice_or_decisions_are_dropped():
+    """AI 不做決定、不建議處置：含「建議」「應該」「請技師」這類字的句子丟掉。"""
+    lines = [
+        {"text": "建議更換風門致動器。", "sources": ["m3"]},
+        {"text": "故障分析判斷外氣風門卡住，沒有信心數值。", "sources": ["m3"]},
+    ]
+    kept, dropped = ai_summary.check_lines(lines, {"m3"}, facts=ai_summary.facts_from_view(VIEW))
+    assert len(kept) == 1 and kept[0]["text"].startswith("故障分析") and dropped == 1

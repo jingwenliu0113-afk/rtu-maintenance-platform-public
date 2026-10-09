@@ -297,7 +297,7 @@ def test_ai_summary_is_for_supervisors_and_auditors_only(monkeypatch):
     monkeypatch.setattr(ai_summary, "ask_model", fake_summary([{"text": "x", "sources": ["case"]}]))
     assert as_user("technician_a").post(f"/demo/cases/{case_id}/ai-summary").status_code == 403
     assert as_user().post(f"/demo/cases/{case_id}/ai-summary").status_code == 401
-    assert as_user("auditor_a").post(f"/demo/cases/{case_id}/ai-summary").status_code == 200
+    assert as_user("auditor").post(f"/demo/cases/{case_id}/ai-summary").status_code == 200
     assert as_user("supervisor_a").post(f"/demo/cases/{uuid4()}/ai-summary").status_code == 404
 
 
