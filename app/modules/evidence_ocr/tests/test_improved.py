@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.common.schemas import SuccessEnvelope
-from app.modules.evidence_ocr import evidence_store, improved, ocr_engine, preprocess, quality, router, screen
+from app.modules.evidence_ocr import dot_matrix, evidence_store, improved, ocr_engine, preprocess, quality, router, screen
 from app.modules.evidence_ocr.ocr_engine import OcrOutput, OcrWord
 from app.modules.evidence_ocr.tests.contract_checks import assert_ocr_data
 from app.modules.evidence_ocr.tests.m2_images import panel_photo, png_bytes
@@ -44,6 +44,15 @@ def fake_ocr(lines=PANEL_TEXT, confidence=0.95, engine="tesseract-5.5.0"):
     return read
 
 
+@pytest.fixture(autouse=True)
+def tesseract_fields_only(monkeypatch):
+    """
+    這個檔案測的是「門檻、讀不懂就不輸出、品質擋下」的規則，假 OCR 的字沒有真的畫在圖上，
+    所以關掉點陣重新認字（它在 test_dot_matrix.py 另外測）。
+    """
+    monkeypatch.setattr(improved, "reread_fields", lambda image, words: (list(words), []))
+
+
 def run(photo=None, **kwargs):
     photo = panel_photo()[0] if photo is None else photo
     return improved.run_improved(photo, evidence_id="e-1", sha256="abc", **kwargs)
@@ -67,7 +76,8 @@ def test_readable_panel_outputs_contract_fields_with_boxes_on_the_original_photo
 def test_model_version_names_every_stage():
     result = run(ocr=fake_ocr(), thresholds=LOW)
     assert result.model_version == (f"improved+{screen.SCREEN_VERSION}+{quality.QUALITY_VERSION}+"
-                                    f"{preprocess.PREPROCESS_VERSION}+tesseract-5.5.0+psm6+regex-v2+thr-test")
+                                    f"{preprocess.PREPROCESS_VERSION}+tesseract-5.5.0+psm6+"
+                                    f"{dot_matrix.DOT_MATRIX_VERSION}+regex-v2+thr-test")
 
 
 # ---------- 信心門檻與讀不懂的欄位：不輸出、標示人工確認 ----------

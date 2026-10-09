@@ -8,6 +8,7 @@ M2 改良版：品質檢查 → 找螢幕、轉正、增強 → OCR → 結構�
         → quality.measure/precheck  空白、模糊、過曝、找不到螢幕 → 直接回 needs_recapture／unrelated，不讀字
         → preprocess.rectify        透視校正、字高統一 40 像素、選灰階通道、必要時去雜訊、拉開對比
         → ocr_engine.run_tesseract  Tesseract 第 6 種版面模式（整塊是排好的文字）
+        → dot_matrix                讀值、單位、警報碼那幾個字改用 5×7 點陣模板比對重新認（Tesseract 不認得這種字型）
         → screen.map_box_to_original  OCR 的框用反矩陣映回原圖座標
         → parsing.parse_words       跟 baseline 同一套正規表示式抽警報碼和讀值（不猜、不改字）
         → quality.final_check       讀不到設備關鍵字 → unrelated／needs_recapture；反光太大、字被切到 → needs_recapture
@@ -24,9 +25,12 @@ M2 改良版：品質檢查 → 找螢幕、轉正、增強 → OCR → 結構�
     parsing.py 只接受完全符合格式的字（例如 "E07"）。OCR 讀成 "E@?"、"EO7" 時，這裡不會把它改成 "E07"，
     而是讓 alarm_code = null、狀態標成 needs_review，並在 warnings 說明「讀到 ALARM 但後面的代碼讀不懂，請人工對照原圖」。
 
-已知限制（開發組看到的，誠實列出）：
-    面板的點陣字型把 0 寫成中間有斜線的「Ø」，Tesseract 常把它讀成 8（12.0 → 12.8）、3 讀成 S，而且這種錯的信心
-    跟讀對的差不多（0.6～0.8），信心門檻擋不乾淨。改善方法要先經組長同意，列在 TODO.md。
+點陣字型（第 5 步第二輪，2026-10-09）：
+    面板的 5×7 點陣字型把 0 寫成中間有斜線的「Ø」，Tesseract 常把它讀成 8（12.0 → 12.8）、3 讀成 S，
+    而且讀錯的信心跟讀對的差不多，信心門檻擋不乾淨。所以 Tesseract 只負責「找到 SAT、RAT、OAD、ALARM 後面是哪個字」，
+    那幾個字改用 dot_matrix.py 的模板比對重新認，信心也改用比對的把握度（方法與限制見 dot_matrix.py）。
+    raw_text、normalized_text、text_blocks 仍是 Tesseract 的原始結果（docs/02 第 4.2 節：原始文字不改）；
+    每個重新認的字，Tesseract 讀成什麼、模板認成什麼，都記在 details["reread"]。
 """
 
 import argparse
@@ -41,7 +45,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from app.modules.evidence_ocr import ocr_engine, preprocess, quality, screen
+from app.modules.evidence_ocr import dot_matrix, ocr_engine, preprocess, quality, screen
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image
 from app.modules.evidence_ocr.ocr_engine import OcrOutput, OcrWord
 from app.modules.evidence_ocr.parsing import PARSER_VERSION, READING_NAMES, ParsedText, parse_words
@@ -115,8 +119,8 @@ class ImprovedResult:
 def build_model_version(engine_version: str, thresholds: Thresholds) -> str:
     """model_version 包含方法、每一段的版本、OCR 引擎、解析規則與門檻版本（docs/02 第 4.2 節、第 7.2 節第 6 點）。"""
     return "+".join([IMPROVED_NAME, screen.SCREEN_VERSION, quality.QUALITY_VERSION, preprocess.PREPROCESS_VERSION,
-                     engine_version, f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}", PARSER_VERSION,
-                     thresholds.version])
+                     engine_version, f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
+                     dot_matrix.DOT_MATRIX_VERSION, PARSER_VERSION, thresholds.version])
 
 
 def _default_ocr(image: np.ndarray) -> OcrOutput:
@@ -159,6 +163,48 @@ def _map_words(words: list[OcrWord], inverse: np.ndarray, width: int, height: in
     return [OcrWord(text=word.text, confidence=word.confidence, line_id=word.line_id,
                     bbox=screen.map_box_to_original(preprocess.unpad_box(word.bbox), inverse, width, height))
             for word in words]
+
+
+def _crop(image: np.ndarray, box: list[int], pad: int = 3) -> np.ndarray:
+    """從轉正後的圖裁出一個字的範圍（四周多留 pad 像素，避免切到筆畫邊緣）。"""
+    height, width = image.shape[:2]
+    x0, y0, x1, y1 = box
+    return image[max(0, y0 - pad):min(height, y1 + pad), max(0, x0 - pad):min(width, x1 + pad)]
+
+
+def reread_fields(image: np.ndarray, words: list[OcrWord]) -> tuple[list[OcrWord], list[dict[str, Any]]]:
+    """
+    把「SAT／RAT／OAD 後面的數值和單位」、「ALARM 後面的代碼」改用點陣模板比對重新認。
+
+    只處理同一行、緊接在關鍵字後面的字（Tesseract 負責排版和找位置，模板比對負責認字）。
+    模板認不出來（切字失敗、不符合格式）時，文字保留 Tesseract 的，但信心設成 0：
+    Tesseract 對這種字型的信心不可信，寧可交給信心門檻擋下、請人工確認。
+    回傳 (換過的字清單, 每個重新認的字的紀錄)。words 本身不會被改。
+    """
+    result = list(words)
+    log: list[dict[str, Any]] = []
+
+    def replace(index: int, field_name: str, reader) -> None:
+        word = result[index]
+        reading = reader(_crop(image, word.bbox))
+        text = reading.text if reading.text is not None else word.text
+        confidence = reading.confidence if reading.text is not None else 0.0
+        result[index] = OcrWord(text=text, confidence=round(confidence, 4), bbox=word.bbox, line_id=word.line_id)
+        log.append({"field": field_name, "tesseract": word.text, "tesseract_confidence": word.confidence,
+                    "dot_matrix": reading.text, "confidence": round(confidence, 4)})
+
+    for index, word in enumerate(words):
+        name = word.text.upper()
+        # 緊接在後、同一行、而且本身不是另一個關鍵字的字（例如單位被漏讀時，後面的 OAD 不能被當成單位重認）
+        following = [k for k in (index + 1, index + 2) if k < len(words) and words[k].line_id == word.line_id
+                     and words[k].text.upper() not in ANCHOR_WORDS]
+        if name == "ALARM" and following:
+            replace(following[0], "alarm_code", dot_matrix.read_alarm)
+        elif name in READING_NAMES and following:
+            replace(following[0], f"{name}.value", dot_matrix.read_value)
+            if len(following) > 1 and following[1] == following[0] + 1 and len(words[following[1]].text) <= 2:
+                replace(following[1], f"{name}.unit", dot_matrix.read_unit)
+    return result, log
 
 
 def count_anchor_words(normalized_text: str) -> int:
@@ -252,14 +298,16 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     # ---- 2. 轉正、增強、OCR；框映回原圖 ----
     rectified = preprocess.rectify(pixels, found.quad, found.char_height)
     output = read_text(rectified.image)
-    words = _map_words(output.words, rectified.inverse, width, height)
-    parsed = parse_words(words)
+    # 原始文字（raw_text、normalized_text、text_blocks）用 Tesseract 讀到的；欄位（警報碼、讀值）用重新認過的
+    parsed_text = parse_words(_map_words(output.words, rectified.inverse, width, height))
+    reread_words, reread_log = reread_fields(rectified.image, output.words)
+    parsed = parse_words(_map_words(reread_words, rectified.inverse, width, height))
 
     # ---- 3. 讀完字再判一次品質（是不是設備畫面、反光、裁切、字太小）----
-    report = quality.final_check(metrics, count_anchor_words(parsed.normalized_text))
+    report = quality.final_check(metrics, count_anchor_words(parsed_text.normalized_text))
     if report.status != "readable":
-        return _rejected(evidence_id, sha256, report, screen_region, (output, parsed, rectified), thresholds, ocr,
-                         started)
+        return _rejected(evidence_id, sha256, report, screen_region, (output, parsed_text, rectified), thresholds,
+                         ocr, started)
 
     # ---- 4. 信心門檻、解析衝突 ----
     candidates = {"alarm_code": parsed.alarm_code, "alarm_confidence": parsed.alarm_confidence,
@@ -279,11 +327,11 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         "quality_issues": report.issues,
         "screen_region": screen_region,
         "raw_text": output.raw_text,
-        "normalized_text": parsed.normalized_text,
+        "normalized_text": parsed_text.normalized_text,
         "alarm_code": parsed.alarm_code,
         "alarm_box": parsed.alarm_box,
         "readings": [reading.as_dict() for reading in parsed.readings],
-        "text_blocks": [block.as_dict() for block in parsed.text_blocks],
+        "text_blocks": [block.as_dict() for block in parsed_text.text_blocks],
         "field_confidence": field_confidence,
         "review_status": "unreviewed",
     }
@@ -295,7 +343,7 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         processing_ms=round((time.perf_counter() - started) * 1000),
         warnings=report.advice + threshold_warnings,
         details={"quality_metrics": report.metrics.as_dict(), "preprocess": rectified.params,
-                 "screen_candidates": found.candidates, "withheld": withheld,
+                 "screen_candidates": found.candidates, "withheld": withheld, "reread": reread_log,
                  "thresholds": {"alarm_code": thresholds.alarm_code, "reading": thresholds.reading}},
         candidates=candidates,
     )
