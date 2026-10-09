@@ -6,6 +6,7 @@ baseline、改良版、Golden Case 假資料都要通過同一套檢查（組長
   2. alarm_code 是 None 時，alarm_box 也要是 None；有警報碼就一定有 alarm_box
   3. 信心都在 0～1；field_confidence 有警報碼與每個讀值的信心
   4. text_blocks 每一筆都有 text、confidence、bbox；沒有文字時是 []
+  5. screen_region 是 None，或 4 個 [x, y] 整數點，每個點都在圖片裡（TODO.md 第 5 步）
 """
 
 from typing import Any
@@ -45,6 +46,13 @@ def assert_ocr_data(data: dict[str, Any], width: int, height: int) -> None:
         assert_box(reading["bbox"], width, height, f"讀值 {reading['name']}")
         assert_confidence(reading["confidence"], reading["name"])
         assert data["field_confidence"][reading["name"]] == reading["confidence"]
+
+    # 規則 5：螢幕範圍
+    if data["screen_region"] is not None:
+        region = data["screen_region"]
+        assert isinstance(region, list) and len(region) == 4, f"screen_region 要 4 個點：{region}"
+        for x, y in region:
+            assert isinstance(x, int) and isinstance(y, int) and 0 <= x <= width and 0 <= y <= height,                 f"screen_region 的點超出圖片：{region}"
 
     # 規則 4：文字區塊
     assert isinstance(data["text_blocks"], list)

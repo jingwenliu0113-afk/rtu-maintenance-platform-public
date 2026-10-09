@@ -5,7 +5,7 @@ M2 設備畫面與警報碼 OCR — API 路由（docs/02 第 5.1 節的 5 個端
 真正的工作交給其他檔案：
 
     POST /cases/{case_id}/evidence/images   上傳 → image_files.check_image 檢查 → evidence_store.save_upload 存檔
-    POST /evidence/{evidence_id}/ocr        辨識 → baseline.run_baseline（整張原圖 OCR） → evidence_store.add_ocr_result
+    POST /evidence/{evidence_id}/ocr        辨識 → improved.run_improved（第 5 步改良版） → evidence_store.add_ocr_result
     GET  /evidence/{evidence_id}            查詢 → evidence_store.load_record（原圖資訊＋最新一次 OCR 結果）
     GET  /cases/{case_id}/evidence          列表 → evidence_store.list_case_records
     PATCH /evidence/{evidence_id}/review    人工覆核 → review.build_review 檢查內容 → evidence_store.add_review
@@ -13,6 +13,8 @@ M2 設備畫面與警報碼 OCR — API 路由（docs/02 第 5.1 節的 5 個端
 第 3 步（baseline）：上傳真的存檔、算 SHA-256、建立 evidence_id；OCR 用整張原圖直接辨識（docs/02 第 7.1 節）。
 第 4 步：權限照 access.py（案件權限問共用的 cases.get_case_view；上傳、辨識、覆核、查看分開），
 人工覆核真的存下來（review.py）。資料先存成檔案（runtime/evidence/），第 8 步再接資料庫。
+第 5 步：OCR 端點改用改良版（improved.py：品質檢查、找螢幕、轉正增強、信心門檻，docs/02 第 7.2 節）；
+baseline 保留給評估比較（evaluation.py）。要換回 baseline，把 OCR_METHOD 改成 "baseline"。
 
 假資料（mock）那一筆還保留：evidence_id 是 22222222-…，內容取自 Golden Case 圖片
 fixtures/golden_case_001/inputs/m2_panel_alarm_E23.png（golden_case.json 步驟 3），
@@ -31,7 +33,7 @@ from pydantic import BaseModel, Field
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.evidence_ocr import access, evidence_store, review
+from app.modules.evidence_ocr import access, evidence_store, improved, review
 from app.modules.evidence_ocr.baseline import run_baseline
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image, decode_image
 from app.modules.evidence_ocr.ocr_engine import OcrEngineError
@@ -41,6 +43,10 @@ router = APIRouter(prefix="/api/v1", tags=["M2 設備畫面與警報碼 OCR"])
 MODULE = "evidence_ocr"
 MOCK_WARNING = "目前為假資料（mock），尚未接上 OCR"
 MOCK_MODEL_VERSION = "mock-v0"
+
+# OCR 端點用哪個方法："improved"（第 5 步改良版，預設）或 "baseline"（第 3 步對照組）。
+# 兩個方法輸出同一種格式（組長 10/5）；測試流程、覆核的舊測試把它固定成 baseline，結果才跟原本一樣。
+OCR_METHOD = "improved"
 
 # 假資料用的固定編號（Golden Case 用）。review 目前只認得這個 evidence_id，第 4 步再接真的。
 MOCK_CASE_ID = "11111111-1111-4111-8111-111111111111"
@@ -183,11 +189,13 @@ def _ocr_envelope(record: dict[str, Any], ocr_result: dict[str, Any], *, include
     return SuccessEnvelope(
         case_id=record["case_id"],
         module=MODULE,
-        status="success",
         data=data,
         confidence=ocr_result["confidence"],
         evidence=_image_evidence(record["evidence_id"], record["sha256"]),
-        needs_human_review=True,            # baseline 沒有品質檢查和拒答，一律要人工確認
+        # 還沒人工覆核的結果一律要人工確認（docs/02 第 5.5 節：後續模組用未覆核結果，必須收到 needs_human_review）；
+        # 要重拍、非設備畫面、有欄位沒輸出時 status 是 needs_review（docs/02 第 5.3 節）。舊紀錄沒有 status，當成 success
+        status=ocr_result.get("status", "success"),
+        needs_human_review=True,
         warnings=ocr_result["warnings"],
         model_version=ocr_result["model_version"],
         processing_ms=ocr_result["processing_ms"],
@@ -395,8 +403,12 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
 @router.post("/evidence/{evidence_id}/ocr", response_model=SuccessEnvelope, status_code=200, responses=OCR_RESPONSES)
 def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
-    對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，
-    不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。
+    對一張已上傳的圖片做辨識，輸出格式照 docs/02 第 4.2 節。用的是改良版（docs/02 第 7.2 節）：
+    先檢查品質（模糊、過曝、反光、傾斜、裁切、非設備畫面），再找出螢幕、轉正、增強對比後 OCR，
+    最後用驗證組選出的信心門檻決定要不要輸出警報碼和讀值。
+    照片不能用時 status=needs_review、quality_status=needs_recapture 或 unrelated、alarm_code=null、readings=[]，
+    warnings 有具體的重拍建議（docs/02 第 5.3 節）；信心不夠或代碼讀不懂時 alarm_code=null、status=needs_review，
+    不會用規則猜一個代碼。
 
     權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；
     看不到的案件一律 404。
@@ -415,7 +427,12 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     if pixels is None:                      # 上傳時檢查過，正常不會發生；檔案在電腦上被弄壞才會
         raise ApiError(409, "IMAGE_DECODE_FAILED", "存下來的原圖讀不出來，請重新上傳", module=MODULE)
     try:
-        result = run_baseline(pixels, evidence_id=evidence_id, sha256=record["sha256"])
+        if OCR_METHOD == "baseline":
+            result = run_baseline(pixels, evidence_id=evidence_id, sha256=record["sha256"])
+            status, details = "success", {}
+        else:
+            result = improved.run_improved(pixels, evidence_id=evidence_id, sha256=record["sha256"])
+            status, details = result.status, result.details
     except OcrEngineError as error:
         raise ApiError(503, error.code, error.message, module=MODULE, retryable=True)
 
@@ -423,7 +440,7 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     try:
         ocr_result = evidence_store.add_ocr_result(
             evidence_id, model_version=result.model_version, data=result.data, confidence=result.confidence,
-            processing_ms=result.processing_ms, warnings=result.warnings)
+            processing_ms=result.processing_ms, warnings=result.warnings, status=status, details=details)
     except evidence_store.RecordBusy:
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再辨識一次", module=MODULE,
                        retryable=True) from None

@@ -1,0 +1,139 @@
+"""
+M2 改良版的信心門檻：只用驗證組（validation）選出來，存成 improved_thresholds.json（docs/02 第 6.1 節、第 7.2 節第 4 點）。
+
+怎麼跑（Windows 命令提示字元）：
+
+    python -m app.modules.evidence_ocr.calibrate
+
+    會印出每個候選門檻的結果表，並更新 app\\modules\\evidence_ocr\\improved_thresholds.json（要一起提交）。
+
+為什麼只能用驗證組：
+    契約第 6.1 節把資料分成三份：開發組（70 張）用來設計方法與規則、驗證組（20 張）用來調信心門檻、
+    鎖定測試組（30 張）留給組長最後正式評分。這支程式寫死只讀 validation，沒有參數可以改成別的組；
+    讀資料時也是先用文字挑出 validation 的那幾行才解析（evaluation.load_split），holdout 完全不會被讀到。
+
+怎麼選（事先定好的規則，不是看結果挑一個好看的）：
+
+    1. 驗證組每一張都跑一次改良版，但「先不套門檻」（improved.NO_THRESHOLDS），記下每個候選欄位的信心和對錯：
+         警報碼：改良版想輸出的警報碼 vs 答案（答案沒有警報碼、卻想輸出 → 算錯）
+         讀值：  每個想輸出的讀值 vs 答案裡同名的讀值（名稱、數值、單位全對才算對；答案沒有這個名稱 → 算錯）
+       被品質檢查擋下的照片沒有候選欄位，不影響門檻。
+    2. 候選門檻 0.00、0.05、0.10、…、1.00。每個門檻 t：信心 ≥ t 的欄位會輸出，算「輸出的欄位裡有幾 % 是錯的」。
+    3. 選「錯的比例 ≤ 5%」的門檻裡最小的那個（門檻越小，輸出越多、需要人工補的越少）。
+       5% 來自契約第 9 節「高信心錯誤率 ≤ 5%」：寧可多請人工確認，也不要安靜地輸出錯的值。
+       門檻 1.00 時幾乎什麼都不輸出，錯的比例一定是 0，所以一定選得出來；選到很高的門檻就代表「信心分不出對錯」，報告要照實寫。
+    警報碼和讀值分開選（兩種欄位的信心分布不一樣）。
+
+限制（要寫進報告）：
+    驗證組只有 20 張（可讀 15 張）；2026-10-09 這次只有 4 個候選警報碼（全部讀對）、27 個候選讀值，門檻的估計很粗。
+    警報碼 4 個全對，規則選出 0.00，等於信心門檻沒有擋任何警報碼，把關靠的是「格式不對就不輸出」；
+    正式成績以組長在鎖定測試組跑的結果為準。
+"""
+
+import hashlib
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from app.modules.evidence_ocr import evaluation, improved
+
+SPLIT = "validation"                 # 寫死：信心門檻只能用驗證組選
+GRID = [round(step * 0.05, 2) for step in range(21)]       # 0.00、0.05、…、1.00
+MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限（契約第 9 節高信心錯誤率 ≤ 5%）
+THRESHOLDS_VERSION = "thr-v1"
+
+
+def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],
+                       load: Callable[[dict[str, Any]], np.ndarray]) -> dict[str, list[dict[str, Any]]]:
+    """
+    每一張跑一次「不套門檻」的改良版，收集候選欄位：{"alarm_code": [...], "reading": [...]}，
+    每一筆是 {"image_id", "confidence", "correct"}。
+    """
+    alarms: list[dict[str, Any]] = []
+    readings: list[dict[str, Any]] = []
+    for row in rows:
+        result = run(load(row))
+        truth = row["ground_truth"]
+        candidate = result.candidates
+        if candidate.get("alarm_code") is not None:
+            alarms.append({"image_id": row["image_id"], "confidence": candidate["alarm_confidence"],
+                           "correct": evaluation.alarm_of(candidate["alarm_code"])
+                           == evaluation.alarm_of(truth.get("alarm_code"))})
+        truth_by_name = {reading["name"]: reading for reading in truth.get("readings", [])}
+        for reading in candidate.get("readings", []):
+            expected = truth_by_name.get(reading["name"])
+            correct = (expected is not None and reading["unit"] == expected["unit"]
+                       and math.isclose(reading["value"], expected["value"], abs_tol=1e-9))
+            readings.append({"image_id": row["image_id"], "name": reading["name"],
+                             "confidence": reading["confidence"], "correct": correct})
+    return {"alarm_code": alarms, "reading": readings}
+
+
+def threshold_table(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """每個候選門檻：會輸出幾個、其中錯幾個、錯的比例。"""
+    table = []
+    for threshold in GRID:
+        accepted = [item for item in candidates if item["confidence"] >= threshold]
+        wrong = sum(1 for item in accepted if not item["correct"])
+        table.append({"threshold": threshold, "accepted": len(accepted), "wrong": wrong,
+                      "correct": len(accepted) - wrong,
+                      "error_rate": round(wrong / len(accepted), 4) if accepted else 0.0})
+    return table
+
+
+def choose_threshold(table: list[dict[str, Any]]) -> float:
+    """錯的比例 ≤ MAX_ACCEPTED_ERROR_RATE 的門檻裡，最小的那個（規則見檔案開頭第 3 點）。"""
+    return next(item["threshold"] for item in table if item["error_rate"] <= MAX_ACCEPTED_ERROR_RATE)
+
+
+def _rows_fingerprint(rows: list[dict[str, Any]]) -> str:
+    """用到的驗證組資料的指紋（image_id 和答案的 SHA-256），之後可以確認門檻是用哪一版資料選的。"""
+    content = json.dumps([[row["image_id"], row["ground_truth"], row["quality_status"]] for row in rows],
+                         ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def calibrate(*, labels_file: Path = evaluation.LABELS_FILE,
+              load: Callable[[dict[str, Any]], np.ndarray] = evaluation.image_pixels,
+              run: Callable[[np.ndarray], improved.ImprovedResult] | None = None) -> dict[str, Any]:
+    """選出門檻，回傳要寫進 improved_thresholds.json 的內容。load、run 可以換成假的（測試用）。"""
+    rows = evaluation.load_split(SPLIT, labels_file=labels_file)
+    run = run or (lambda pixels: improved.run_improved(pixels, evidence_id="(calibrate)", sha256="(calibrate)",
+                                                        thresholds=improved.NO_THRESHOLDS))
+    candidates = collect_candidates(rows, run, load)
+    tables = {name: threshold_table(items) for name, items in candidates.items()}
+    pipeline_version = improved.build_model_version("(engine)", improved.NO_THRESHOLDS).rsplit("+", 1)[0]
+    return {
+        "version": THRESHOLDS_VERSION,
+        "alarm_code": choose_threshold(tables["alarm_code"]),
+        "reading": choose_threshold(tables["reading"]),
+        "selected_on": SPLIT,
+        "selected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "rule": f"信心 ≥ 門檻才輸出；選『輸出欄位錯誤率 ≤ {MAX_ACCEPTED_ERROR_RATE:.0%}』的門檻中最小的（grid 0.05）",
+        "pipeline": pipeline_version,
+        "images": len(rows),
+        "data_fingerprint": _rows_fingerprint(rows),
+        "tables": tables,
+        "candidates": candidates,
+    }
+
+
+def main() -> int:
+    content = calibrate()
+    improved.THRESHOLDS_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for name in ("alarm_code", "reading"):
+        print(f"\n【{name}】選出的門檻：{content[name]}")
+        print("門檻  輸出  對  錯  錯的比例")
+        for item in content["tables"][name]:
+            print(f"{item['threshold']:.2f}  {item['accepted']:4d} {item['correct']:3d} {item['wrong']:3d}  "
+                  f"{item['error_rate']:.1%}")
+    print(f"\n已更新：{improved.THRESHOLDS_FILE}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

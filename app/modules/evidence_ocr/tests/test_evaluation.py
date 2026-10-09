@@ -1,0 +1,144 @@
+"""
+評估程式（evaluation.py）和選門檻（calibrate.py）：讀資料不碰 holdout、指標算法、相對改善規則、門檻選法。
+用假的 labels.jsonl 和假的方法，不跑 OCR、不讀真的資料集。
+
+    pytest app/modules/evidence_ocr/tests/test_evaluation.py -q
+"""
+
+import json
+
+import numpy as np
+import pytest
+
+from app.modules.evidence_ocr import calibrate, evaluation, improved
+from app.modules.evidence_ocr.evaluation import MethodOutput
+
+
+def label(image_id, split, status="readable", alarm=None, readings=(), text="ALARM E07"):
+    return {"image_id": image_id, "split": split, "kind": "clean_generated", "file_path": f"{image_id}.png",
+            "quality_status": status, "quality_issues": [],
+            "ground_truth": {"alarm_code": alarm, "normalized_text": text, "readings": list(readings),
+                             "text_regions": [{"text": text, "bbox": [0, 0, 10, 10]}]}}
+
+
+@pytest.fixture
+def labels_file(tmp_path):
+    """開發組 2 張、驗證組 1 張；holdout 那一行故意不是合法 JSON：只要程式解析了它就會出錯。"""
+    path = tmp_path / "labels.jsonl"
+    lines = [json.dumps(label("D1", "development", alarm="E07")),
+             json.dumps(label("D2", "development", status="needs_recapture")),
+             json.dumps(label("V1", "validation", alarm="E12")),
+             '{"split": "holdout", 這一行不是 JSON}']
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def output(alarm=None, status="success", quality="readable", readings=(), text="ALARM E07", ms=100):
+    data = {"alarm_code": alarm, "quality_status": quality, "quality_issues": [], "readings": list(readings),
+            "normalized_text": text}
+    return MethodOutput(data=data, status=status, processing_ms=ms, model_version="m", warnings=[])
+
+
+# ---------- 讀資料 ----------
+
+def test_holdout_is_refused_without_the_final_flag(labels_file):
+    with pytest.raises(ValueError, match="holdout"):
+        evaluation.load_split("holdout", labels_file=labels_file)
+
+
+def test_other_splits_never_parse_holdout_lines(labels_file):
+    assert [row["image_id"] for row in evaluation.load_split("development", labels_file=labels_file)] == ["D1", "D2"]
+    assert [row["image_id"] for row in evaluation.load_split("validation", labels_file=labels_file)] == ["V1"]
+
+
+# ---------- 比對工具 ----------
+
+def test_edit_distances():
+    assert evaluation.edit_distance("SAT 12.0 C", "SAT 12.8 C") == 1
+    assert evaluation.edit_distance("ABC", "") == 3
+    assert evaluation.substring_distance("SAT 12.0 C", "RTU X SAT 12.0 C OAD 5 %") == 0, "只比最像的那一段"
+    assert evaluation.substring_distance("E07", "ALARM E0?") == 1
+
+
+def test_reading_outcomes():
+    truth = [{"name": "SAT", "value": 12.0, "unit": "C"}, {"name": "RAT", "value": 22.0, "unit": "C"},
+             {"name": "OAD", "value": 5, "unit": "%"}]
+    out = [{"name": "SAT", "value": 12.0, "unit": "C"}, {"name": "RAT", "value": 22.8, "unit": "C"}]
+    assert evaluation.reading_outcomes(truth, out) == ["correct", "wrong", "missed"]
+
+
+def test_p95_uses_nearest_rank():
+    assert evaluation.percentile_nearest_rank(list(range(1, 21)), 95) == 19
+
+
+# ---------- 契約第 9 節指標 ----------
+
+def test_metrics_follow_the_contract_definitions():
+    rows = [label("A", "development", alarm="E07"), label("B", "development", alarm="E12"),
+            label("N1", "development", status="needs_recapture"), label("N2", "development", status="unrelated")]
+    outputs = {"A": output("E07"),
+               "B": output("E99", status="success"),                    # 讀錯又沒標示 → 高信心錯誤
+               "N1": output(None, status="needs_review", quality="needs_recapture"),
+               "N2": output("E01", status="success")}                    # 負例當成可讀，還輸出警報碼
+    metrics = evaluation.compute_metrics(rows, outputs)
+    assert metrics["alarm_accuracy"]["successes"] == 1 and metrics["alarm_accuracy"]["total"] == 2
+    assert metrics["high_confidence_error_rate"]["image_ids"] == ["B", "N2"]
+    assert metrics["unreadable_recall"]["successes"] == 1 and metrics["unreadable_recall"]["total"] == 2
+    assert metrics["unreadable_precision"]["successes"] == 1 and metrics["unreadable_precision"]["total"] == 1
+
+
+def test_flagged_wrong_alarm_is_not_a_high_confidence_error():
+    rows = [label("A", "development", alarm="E07")]
+    metrics = evaluation.compute_metrics(rows, {"A": output("E01", status="needs_review")})
+    assert metrics["high_confidence_error_rate"]["successes"] == 0
+    assert metrics["alarm_wrong_outputs"] == 1, "錯的數量照樣列出來"
+
+
+def test_relative_improvement_rule():
+    def m(alarm, cer):
+        return {"alarm_accuracy": {"rate": alarm}, "cer_line": {"rate": cer}}
+    assert evaluation.relative_improvement(m(0.5, 0.20), m(0.6, 0.21))["passed"], "警報碼 +20%，CER 只差 1 個百分點"
+    assert not evaluation.relative_improvement(m(0.5, 0.20), m(0.6, 0.25))["passed"], "CER 變差 5 個百分點"
+    assert evaluation.relative_improvement(m(0.0, 0.20), m(0.0, 0.10))["passed"], "baseline 是 0 時看 CER"
+
+
+def test_evaluate_runs_every_method_on_the_same_rows(labels_file):
+    seen = {"a": [], "b": []}
+
+    def method(name):
+        def run(pixels):
+            seen[name].append(int(pixels[0, 0, 0]))
+            return output("E07")
+        return run
+
+    images = {"D1": 1, "D2": 2}
+    report = evaluation.evaluate("development", labels_file=labels_file,
+                                 load=lambda row: np.full((2, 2, 3), images[row["image_id"]], np.uint8),
+                                 methods={"a": method("a"), "b": method("b")})
+    assert seen["a"] == seen["b"] == [1, 1, 2], "第一張先暖機一次，之後每張各跑一次，兩個方法同一批照片"
+    assert set(report["methods"]) == {"a", "b"}
+    assert "# M2 評估報告｜development" in evaluation.markdown_report(report)
+
+
+# ---------- 選門檻 ----------
+
+def test_threshold_is_the_smallest_with_few_enough_errors():
+    candidates = [{"confidence": 0.3, "correct": False}, {"confidence": 0.6, "correct": True},
+                  {"confidence": 0.9, "correct": True}]
+    table = calibrate.threshold_table(candidates)
+    assert calibrate.choose_threshold(table) == 0.35
+
+
+def test_calibration_only_reads_validation(labels_file):
+    seen = []
+
+    def fake_run(pixels):
+        seen.append(int(pixels[0, 0, 0]))
+        return improved.ImprovedResult(data={}, status="success", confidence=0.9, model_version="m", processing_ms=1,
+                                       candidates={"alarm_code": "E12", "alarm_confidence": 0.8, "readings": []})
+
+    content = calibrate.calibrate(labels_file=labels_file, load=lambda row: np.full((2, 2, 3), 7, np.uint8),
+                                  run=fake_run)
+    assert content["selected_on"] == "validation" and content["images"] == 1 and seen == [7]
+    assert content["candidates"]["alarm_code"] == [{"image_id": "V1", "confidence": 0.8, "correct": True}]
+    assert content["alarm_code"] == 0.0

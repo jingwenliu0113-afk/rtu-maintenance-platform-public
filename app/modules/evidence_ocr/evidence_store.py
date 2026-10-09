@@ -279,7 +279,8 @@ def find_same_image(case_id: str, sha256: str) -> list[dict[str, Any]]:
 
 
 def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any], confidence: float | None,
-                   processing_ms: int, warnings: list[str]) -> dict[str, Any]:
+                   processing_ms: int, warnings: list[str], status: str = "success",
+                   details: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     把一次 OCR 的結果接在這筆證據後面，回傳這次的結果（含 ocr_result_id）。
 
@@ -288,6 +289,8 @@ def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any]
 
     參數 data 是契約第 4.2 節的欄位；confidence、processing_ms、warnings 是 API 回應外框要用的，
     一起存下來，之後查詢（GET）才能原樣回給使用者。
+    status 是信封的 status（改良版要重拍、非設備畫面、有欄位沒輸出時是 "needs_review"，docs/02 第 5.3 節）；
+    details 是改良版的追溯細節（品質數字、前處理參數、哪些欄位為什麼沒輸出），只存不回傳。
     """
     with locked(evidence_id):
         record = load_record(evidence_id)
@@ -306,6 +309,8 @@ def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any]
             "confidence": confidence,
             "processing_ms": processing_ms,
             "warnings": warnings,
+            "status": status,
+            "details": details or {},
         }
         record["ocr_results"].append(result)
         _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)

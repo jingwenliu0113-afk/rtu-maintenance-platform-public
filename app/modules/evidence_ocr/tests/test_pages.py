@@ -13,10 +13,11 @@ import re
 
 import numpy as np
 import pytest
+
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.modules.evidence_ocr import evidence_store, ocr_engine
+from app.modules.evidence_ocr import evidence_store, ocr_engine, router
 from app.modules.evidence_ocr.pages import pages
 from app.modules.evidence_ocr.router import MOCK_EVIDENCE_ID
 from app.modules.evidence_ocr.tests.conftest import CASE_ASSIGNED_TO_TECH_A, CASE_CLOSED, CASE_OF_REPORTER_A
@@ -39,6 +40,7 @@ app = make_page_app()
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(ocr_engine, "run_tesseract", fake_tesseract)     # 讀到 ALARM E07、SAT 12.4 C
+    monkeypatch.setattr(router, "OCR_METHOD", "baseline")   # 這裡測流程，固定用 baseline（改良版另外在 test_improved.py 測）
 
 
 def login(account_id=None) -> TestClient:

@@ -2193,7 +2193,7 @@
     },
     "/api/v1/evidence/{evidence_id}/ocr": {
       "post": {
-        "description": "對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，\n不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。\n\n權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；\n看不到的案件一律 404。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。\n案件已結案或已拒絕回 409 CASE_CLOSED（不能再重新辨識）。",
+        "description": "對一張已上傳的圖片做辨識，輸出格式照 docs/02 第 4.2 節。用的是改良版（docs/02 第 7.2 節）：\n先檢查品質（模糊、過曝、反光、傾斜、裁切、非設備畫面），再找出螢幕、轉正、增強對比後 OCR，\n最後用驗證組選出的信心門檻決定要不要輸出警報碼和讀值。\n照片不能用時 status=needs_review、quality_status=needs_recapture 或 unrelated、alarm_code=null、readings=[]，\nwarnings 有具體的重拍建議（docs/02 第 5.3 節）；信心不夠或代碼讀不懂時 alarm_code=null、status=needs_review，\n不會用規則猜一個代碼。\n\n權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；\n看不到的案件一律 404。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。\n案件已結案或已拒絕回 409 CASE_CLOSED（不能再重新辨識）。",
         "operationId": "run_evidence_ocr_api_v1_evidence__evidence_id__ocr_post",
         "parameters": [
           {
