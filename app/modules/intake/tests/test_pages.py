@@ -7,10 +7,11 @@ M1 內部報修頁 /demo/intake（docs/01 第 8 節第 1 點；tasks/M1 第 4 �
 - 稽核只能看，沒有任何會改資料的表單；送出後不能再改
 - 使用者輸入的內容會被轉成文字，不會被當成 HTML 執行
 
-不需要資料庫（第 2 步資料存在記憶體）。
+要用資料庫（第 8 步：案件存在共用資料庫）：本機先 docker compose up -d；沒啟動會跳過，GitHub 自動檢查一定會跑。
     pytest app/modules/intake/tests/test_pages.py -q
 """
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -28,6 +29,9 @@ install_web(app)
 app.include_router(demo_login_router)
 app.include_router(router)
 app.include_router(pages)
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 CONTRACT_TEXT = "桃園一廠三樓的 RTU-03 從今天早上開始送風不冷，辦公區已經很悶，沒有聞到燒焦味。"
 
@@ -141,6 +145,20 @@ def test_submitted_case_is_locked():
     html = page(browser, case["case_code"]).text
     assert "已經送出分析" in html
     assert 'id="message-form"' not in html and 'id="edit-form"' not in html and 'id="submit-form"' not in html
+
+
+def test_reporter_can_supply_information_on_the_page():
+    """追問到上限被標記成「需要補充資料」：報修者本人在頁面上還能輸入（送出就是補交）；主管這時不能改、也不能送出。"""
+    from app.modules.intake.tests.test_submit_db import EXHAUSTING_ANSWERS
+
+    browser = login("reporter_a")
+    case = new_case(browser, *EXHAUSTING_ANSWERS)
+    html = page(browser, case["case_code"]).text
+    assert 'id="supply-information"' in html
+    assert 'id="message-form"' in html and 'id="edit-form"' in html
+    assert 'id="submit-form"' not in html, "補交之後回到填寫中，才可以再送出"
+    supervisor = page(login("supervisor_a"), case["case_code"]).text
+    assert 'id="edit-form"' not in supervisor and 'id="message-form"' not in supervisor
 
 
 def test_user_input_is_escaped():

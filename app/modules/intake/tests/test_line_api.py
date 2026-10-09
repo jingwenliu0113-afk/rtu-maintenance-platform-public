@@ -14,6 +14,7 @@ M1 第 5 步後半：把回覆真的送回 LINE（line_api.py；docs/01 第 3 �
 import pytest
 from fastapi.testclient import TestClient
 
+from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT
 from app.modules.intake import line, line_api
 from app.modules.intake.store import store
 from app.modules.intake.tests.test_line import SECRET, SIMULATOR, USER_1, WEBHOOK, app, event, signed
@@ -52,6 +53,9 @@ def fake(monkeypatch) -> FakeLine:
 
 
 TEXT = [{"type": "text", "text": "已建立報修"}]
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 
 # --------------------------------------------------------------------------
@@ -106,7 +110,7 @@ def test_only_the_line_api_host_is_allowed():
 # --------------------------------------------------------------------------
 
 def test_notify_reporter_pushes_the_whitelisted_status(fake):
-    record = store.create(reporter_id=None, line_user_id=USER_1)
+    record = store.create(None, actor=SYSTEM_AGENT, request_id="t1", line_user_id=USER_1, channel="line")
     delivery = line_api.notify_reporter(record)
     assert delivery.status == "sent"
     payload = fake.calls[0]["payload"]
@@ -117,7 +121,7 @@ def test_notify_reporter_pushes_the_whitelisted_status(fake):
 
 
 def test_case_started_on_the_internal_page_has_no_line_user(fake):
-    record = store.create(reporter_id="demo-reporter-01")
+    record = store.create("reporter_a", actor=DEMO_ACCOUNTS["reporter_a"], request_id="t2")
     delivery = line_api.notify_reporter(record)
     assert (delivery.status, delivery.detail) == ("skipped", "no_line_user")
     assert fake.calls == []
@@ -125,7 +129,7 @@ def test_case_started_on_the_internal_page_has_no_line_user(fake):
 
 def test_only_case_templates_can_be_pushed(fake):
     """主動送的只能是案件狀態，不能拿來送其他句子。"""
-    record = store.create(reporter_id=None, line_user_id=USER_1)
+    record = store.create(None, actor=SYSTEM_AGENT, request_id="t3", line_user_id=USER_1, channel="line")
     with pytest.raises(ValueError):
         line_api.notify_reporter(record, "help")
     assert fake.calls == []

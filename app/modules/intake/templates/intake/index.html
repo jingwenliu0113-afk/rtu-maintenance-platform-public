@@ -84,6 +84,11 @@
   請直接在「直接修改欄位」表單逐欄填寫（已經幫你打開了），不知道的可以交給主管確認。
 </div>
 {% endif %}
+{% if supplying %}
+<div class="alert alert-info" role="status" id="supply-information">
+  這個案件需要補充資料。直接在下面輸入，或在「直接修改欄位」表單補上缺的欄位；送出後會回到填寫中，資料齊了再按「送出分析」。
+</div>
+{% endif %}
 {% if data.intake_status == "needs_information" %}
 <div class="alert alert-warning" role="alert" id="needs-information">
   有幾個欄位問了兩次還是沒有答案：{% for name in data.exhausted_fields %}{{ field_labels[name] }}{% if not loop.last %}、{% endif %}{% endfor %}。
@@ -115,6 +120,8 @@
         <textarea class="form-control" id="message-text" rows="2" maxlength="2000" required placeholder="輸入報修內容或回答上面的問題"></textarea>
         <div><button type="submit" class="btn btn-primary">送出</button></div>
       </form>
+      {% elif record.case_state == "NEEDS_INFORMATION" %}
+      <p class="small text-body-secondary mb-0">這個案件在等報修人補充資料。</p>
       {% elif record.case_state != "INTAKE_DRAFT" %}
       <p class="small text-body-secondary mb-0">這個案件已經送出分析，不能再修改報修內容。</p>
       {% endif %}

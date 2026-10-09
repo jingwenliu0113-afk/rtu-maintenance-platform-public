@@ -16,6 +16,7 @@ M1 報修受理 — 展示頁面（docs/01 第 8 節）
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -113,7 +114,7 @@ def intake_page(request: Request, case_code: str | None = None):
     record = store.get_by_code(case_code) if case_code else None
     # 從 LINE 開始的案件還沒有報修者：第一個登入打開連結的報修者就是他（docs/01 第 3 節第 6 點）
     claimed_now = bool(record and record.reporter_id is None and actor.role == "reporter"
-                       and store.claim(record, actor.actor_id))
+                       and store.claim(record, actor, str(uuid4())))
     record = _visible(record, actor)
     recent = store.recent(reporter_id=actor.actor_id if actor.role == "reporter" else None)
     context: dict[str, Any] = {
@@ -133,15 +134,19 @@ def intake_page(request: Request, case_code: str | None = None):
     data = record.draft.to_data(record.intake_id, record.case_code, record.case_state)
     editable = record.case_state == "INTAKE_DRAFT"
     is_owner = actor.role == "reporter" and record.reporter_id == actor.actor_id
+    # 需要補充資料：報修者本人送訊息或改欄位就是補交（router 的 _supply，第 8 步）；
+    # 補交是報修者的事，主管這時不能改；補交後回到填寫中，才能再送出分析
+    supplying = record.case_state == "NEEDS_INFORMATION" and is_owner
     context.update({
         "claimed_now": claimed_now,
         "manual_form": record.draft.needs_manual_form(),
         "from_line": record.channel == "line",
         "data": data,
         "cards": _cards(data),
-        "can_message": editable and is_owner,
-        "can_edit": editable and actor.role in EDIT_ROLES,
+        "can_message": (editable or supplying) and is_owner,
+        "can_edit": (editable and actor.role in EDIT_ROLES) or supplying,
         "can_submit": editable and is_owner,
+        "supplying": supplying,
         "sites": SITES,
         "assets": sorted(ASSETS[data["fields"]["site_code"]] if data["fields"]["site_code"] in ASSETS
                          else next(iter(ASSETS.values()))),
