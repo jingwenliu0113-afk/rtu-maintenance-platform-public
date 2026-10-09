@@ -38,6 +38,21 @@ M2 改良版第三段：把找到的螢幕轉正、放大、增強對比、去�
        沒用 CLAHE（自適應直方圖等化）的原因：開發組試過，CLAHE 會把底色的細紋也放大，
        找到的行從 149 降到 139、警報碼從 6/11 降到 3/11。
 
+       反光、亮度不均的螢幕改用平場校正（_enhance_contrast → screen.flat_field，pre-v4）：
+       開發組 PHONE-008 的框是對的，但螢幕上有一大片窗戶反光，整張一起拉伸時反光帶裡的字跟底色一樣亮，
+       Tesseract 一個關鍵字都讀不到，被判成要重拍。平場校正用很大的高斯模糊估計背景亮度、減掉，再拉伸，
+       反光帶比模糊範圍大，會被減掉；字比模糊範圍小很多，會留下來。模糊範圍 σ＝字高的 3 倍（120 像素）：
+       字已經統一成 40 像素高，σ 要比字大很多，字才不會被當成背景減掉。
+       只在「背景起伏」（background_unevenness）大於 FLAT_FIELD_UNEVEN_LIMIT 時才做，開發組比較：
+         每張都做：PHONE-008 修好，但亮度本來就平的照片變差（PHONE-007 掉警報碼、PHONE-010 少兩個讀值），
+                   合成圖 CER 275/3090＝8.9% → 333/3090＝10.8%。
+         只在不均時做：只動到 PHONE-004、008、013 三張可讀照片，警報碼 40 → 41/41、讀值對 157 → 160/165、
+                   手機 CER 196/1159＝16.9% → 130/1159＝11.2%、合成圖不變、可讀誤拒 1 → 0/55；
+                   代價是 PHONE-013 的 RAT 從沒輸出變成讀錯、PHONE-004 一個讀值變成沒輸出。
+       門檻 0.32 只用開發組定：可讀照片 PHONE-004、008、013 是 0.58、0.52、0.38，其他可讀照片都 ≤ 0.19；
+       不可讀照片最高 0.46（NEG-008，會在品質檢查擋下），沒擋下的最高 0.26（NEG-015）。取 0.26 和 0.38 中間。
+       注意：門檻上方的可讀照片只有三張，樣本很少。
+
     5. 不強制反白
        10/9 的實驗（沒有拉對比、沒有選通道）裡，反白讓手機照片多找到約 10 行；但加上第 2、4 步之後，
        開發組比較「亮字就反白」和「不反白」：找到的行 149 對 148、警報碼都是 6/11、讀值對 26 對 29，反白沒有幫助。
@@ -73,8 +88,13 @@ STRETCH_LOW_PERCENT = 1
 STRETCH_HIGH_PERCENT = 99
 # 四周補的寬度（像素）
 PADDING = 20
+# 平場校正估計背景用的高斯 σ＝字高（TARGET_CHAR_HEIGHT）的幾倍（見檔案開頭第 4 點）
+FLAT_FIELD_SIGMA_CHARS = 3.0
+# 背景起伏超過這個值才做平場校正（只用開發組定，見檔案開頭第 4 點）
+FLAT_FIELD_UNEVEN_LIMIT = 0.32
 # 前處理的版本：參數或步驟改了就改版號，會寫進 model_version
-PREPROCESS_VERSION = "pre-v3"
+# pre-v3 → pre-v4：反光、亮度不均的螢幕改用平場校正
+PREPROCESS_VERSION = "pre-v4"
 
 
 @dataclass
@@ -154,6 +174,35 @@ def _stretch_contrast(gray: np.ndarray) -> np.ndarray:
     return np.clip(stretched, 0, 255).astype(np.uint8)
 
 
+def background_unevenness(gray: np.ndarray, sigma: float | None = None) -> float:
+    """
+    背景亮度起伏有多大（見檔案開頭第 4 點）。0 表示背景很平；越接近 1，背景的明暗差越接近字和底色的差（反光越嚴重）。
+
+    做法：用很大的高斯模糊（σ 預設是字高的 FLAT_FIELD_SIGMA_CHARS 倍）估計背景，字比 σ 小很多，模糊後幾乎消失，
+    剩下的就是反光帶、漸層這類大範圍變化。取中間 80% 範圍（CHANNEL_CHECK_INNER，避開擴出去的螢幕外殼）的
+    背景第 5～95 百分位差，除以整張圖第 1～99 百分位差（字和底色的差），整張圖偏亮或偏暗都不會誤判。
+    """
+    sigma = sigma if sigma is not None else FLAT_FIELD_SIGMA_CHARS * TARGET_CHAR_HEIGHT
+    background = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), sigma)
+    height, width = gray.shape[:2]
+    top, left = int(height * CHANNEL_CHECK_INNER), int(width * CHANNEL_CHECK_INNER)
+    low, high = np.percentile(background[top:height - top, left:width - left], [5, 95])
+    full_low, full_high = np.percentile(gray, [STRETCH_LOW_PERCENT, STRETCH_HIGH_PERCENT])
+    return float((high - low) / max(float(full_high - full_low), 1.0))
+
+
+def _enhance_contrast(gray: np.ndarray) -> tuple[np.ndarray, float, bool]:
+    """
+    增強對比（見檔案開頭第 4 點）：背景起伏大（反光、亮度不均）用平場校正，否則用線性拉伸。
+    回傳 (圖, 背景起伏, 有沒有做平場校正)。平場校正最後已經拉伸到 0～255，所以兩者只做一個。
+    """
+    sigma = FLAT_FIELD_SIGMA_CHARS * TARGET_CHAR_HEIGHT
+    unevenness = background_unevenness(gray, sigma)
+    if unevenness > FLAT_FIELD_UNEVEN_LIMIT:
+        return screen.flat_field(gray, sigma), unevenness, True
+    return _stretch_contrast(gray), unevenness, False
+
+
 def text_is_bright(gray: np.ndarray) -> bool:
     """字是不是比底色亮：Otsu 分兩群，占少數的那群是字（只記錄，不反白，見檔案開頭第 5 點）。"""
     _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -182,7 +231,7 @@ def rectify(pixels: np.ndarray, quad: np.ndarray, char_height: float) -> Rectifi
 
     gray, channel = _pick_gray_channel(warped)
     gray, noise_sigma, denoised = _denoise_if_noisy(gray)
-    gray = _stretch_contrast(gray)
+    gray, unevenness, flattened = _enhance_contrast(gray)
     background = int(np.median(gray))
     padded = cv2.copyMakeBorder(gray, PADDING, PADDING, PADDING, PADDING, cv2.BORDER_CONSTANT, value=background)
 
@@ -191,6 +240,7 @@ def rectify(pixels: np.ndarray, quad: np.ndarray, char_height: float) -> Rectifi
         inverse=np.linalg.inv(matrix),
         params={"scale": round(float(width / quad_width), 4), "output_size": [width, height],
                 "gray_channel": channel, "noise_sigma": round(noise_sigma, 2), "denoised": denoised,
+                "unevenness": round(unevenness, 3), "flat_field": flattened,
                 "text_is_bright": text_is_bright(gray), "margin_ratio": MARGIN_RATIO, "target_char_height": TARGET_CHAR_HEIGHT},
     )
 
