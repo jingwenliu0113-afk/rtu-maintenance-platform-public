@@ -4,6 +4,9 @@ M2 測試用的圖片：在記憶體裡現做，不讀資料集（尤其不碰 h
     png_bytes(寬, 高)        一張白底 PNG
     png_of_size(位元組數)    一張剛好那麼大的「合格」PNG（測 10 MB 上限用）
     text_image(文字)         白底黑字的圖，給真的 Tesseract 讀（測 OCR 引擎有接上）
+    panel_photo(四個角)      把假面板「拍」進房間照片（可以斜拍），回傳 (照片, 面板四個角)
+    with_glare_band(照片)    加一條斜的反光亮帶（找螢幕的失敗情況）
+    with_dark_stand(照片)    在面板下面加一個深色支架（找螢幕的失敗情況）
 """
 
 import struct
@@ -81,3 +84,30 @@ def panel_photo(corners: list[list[int]] | None = None, size: tuple[int, int] = 
     photo = background.copy()
     photo[mask > 0] = warped[mask > 0]
     return photo, target
+
+
+def with_glare_band(photo: np.ndarray, offset: float = 380, slope: float = 0.8, width: float = 60) -> np.ndarray:
+    """
+    在照片上加一條斜斜的亮帶，模擬窗戶在螢幕上的反光（開發組 PHONE-008 的情況）。
+    亮帶沿著「x − slope·y = offset」這條線，寬度大約 width 像素（高斯分佈）；最亮的地方蓋掉原本 75% 的亮度。
+    螢幕的區塊會被亮帶切成兩塊，舊的找螢幕方法（找完整的一塊區域）會挑到一條斜切過螢幕的邊。
+    """
+    height, width_px = photo.shape[:2]
+    ys, xs = np.mgrid[0:height, 0:width_px]
+    band = np.exp(-((xs - slope * ys - offset) / width) ** 2)[..., None]
+    return np.clip(photo * (1 - 0.75 * band) + 235 * 0.75 * band, 0, 255).astype(np.uint8)
+
+
+def with_dark_stand(photo: np.ndarray, panel_corners: np.ndarray) -> np.ndarray:
+    """
+    在面板底下畫一個跟面板底色很接近的深色支架（梯形），緊貼著面板的下緣（開發組 PHONE-012 的情況）。
+    面板和支架會連成同一塊深色區域，舊的找螢幕方法會把支架也包進四邊形。
+    """
+    result = photo.copy()
+    bottom_left, bottom_right = panel_corners[3], panel_corners[2]
+    center_x = (bottom_left[0] + bottom_right[0]) / 2
+    top_y = (bottom_left[1] + bottom_right[1]) / 2
+    stand = np.int32([[center_x - 160, top_y - 5], [center_x + 160, top_y - 5],
+                      [center_x + 260, top_y + 200], [center_x - 260, top_y + 200]])
+    cv2.fillPoly(result, [stand], (50, 42, 30))
+    return result

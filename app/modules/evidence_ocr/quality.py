@@ -210,7 +210,16 @@ def _cut_text_sides(gray: np.ndarray, quad: np.ndarray, sides: list[str]) -> lis
 
 
 def measure(pixels: np.ndarray, found: screen.ScreenResult) -> QualityMetrics:
-    """量所有品質數字（不做判斷）。found 是 screen.find_screen 的結果。"""
+    """
+    量所有品質數字（不做判斷）。found 是 screen.find_screen 的結果。
+
+    一律在 screen-v1 找到的區域（found.seed）上量：這個檔案的門檻（模糊、反光、過曝、傾斜、字太小）都是用 screen-v1 的區域
+    在開發組定的。screen-v2 的四邊形比較準，但同一張照片換了區域，量到的數字會不一樣（開發組 PHONE-006 的螢幕銳利度
+    0.851 → 0.507，因為新四邊形包到黑色外殼；NEG-008 的反光比例 0.345 → 0.031，因為舊四邊形其實框到整張照片），
+    不能直接沿用舊門檻。所以 screen-v2 只改轉正和讀字用的四邊形，品質判斷跟以前完全一樣；
+    品質改用新區域、重新定門檻，要等開發組有更多樣本（尤其是「找得到螢幕的模糊照片」）。
+    """
+    found = found.seed if found.seed is not None else found
     height, width = pixels.shape[:2]
     gray = cv2.cvtColor(pixels, cv2.COLOR_BGR2GRAY)
     scale = min(1.0, WHOLE_LONG_SIDE / max(height, width))

@@ -46,8 +46,10 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from app.modules.evidence_ocr import screen_lines
+
 # 找螢幕方法的版本：方法或參數改了就改版號，會寫進 model_version
-SCREEN_VERSION = "screen-v1"
+SCREEN_VERSION = "screen-v2"
 
 # ---- 參數（看開發組調的；改了要重跑評估）----
 
@@ -77,6 +79,19 @@ NEAR_BEST_RATIO = 0.95
 # 最高分少於這個數字，就當成找不到螢幕（一行「ALARM E07」就有 8 個字）
 MIN_TEXT_MARKS = 8
 
+# ---- screen-v2：用「轉正後文字是否端正」挑候選（見檔案開頭第 5 點；看開發組定的）----
+
+# 轉正後文字行的傾斜角、字的剪切角，都要在 ±3 度以內才算「端正」。
+# 開發組：正確的候選在 ±1.5 度以內，一條邊斜掉的候選剪切角 4～19 度；上限設 2～4 度結果都一樣（14/15）
+MAX_TEXT_TILT = 3.0
+MAX_TEXT_SHEAR = 3.0
+# 字的外框離轉正後小圖的邊不到 2 像素，算「被四邊形切到」
+TOUCH_MARGIN = 2
+# 平場校正估計背景亮度用的高斯模糊 σ：圖高的 8%（比字大很多、比反光帶小）
+FLAT_FIELD_SIGMA_RATIO = 0.08
+# 直線候選去重複：四個角都在螢幕對角線的 1% 以內，算同一個
+DUPLICATE_CORNER_RATIO = 0.01
+
 
 @dataclass
 class TextMarks:
@@ -84,6 +99,7 @@ class TextMarks:
     count: int = 0                      # 像字、而且排成一排的區塊數
     median_height: float = 0.0          # 這些區塊的高度中位數（在被數的那張圖上，像素）
     boxes: list[tuple[int, int, int, int]] = field(default_factory=list)    # 每個區塊的 (x, y, 寬, 高)
+    mask: np.ndarray | None = field(default=None, repr=False)               # 找到這些區塊的黑白圖（字是白色）
 
 
 @dataclass
@@ -95,11 +111,15 @@ class ScreenResult:
     text_marks        螢幕裡像字的區塊數（找不到時是全圖最好的那個候選的分數，給品質檢查參考）
     char_height       螢幕裡字的高度，換算成「原圖像素」；之後用來決定要放大多少倍、判斷字是不是太小
     candidates        總共評估了幾個候選四邊形（除錯、報告用）
+    seed              screen-v1 的結果（screen-v2 的起點）。品質檢查一律在這個區域上量：品質門檻是用 screen-v1 的區域
+                      在開發組定的，換成 screen-v2 的四邊形，同一張照片量到的銳利度、反光比例會不一樣（見檔案開頭第 5 點）。
+                      screen-v1 自己的結果沒有 seed（None）。
     """
     quad: np.ndarray | None
     text_marks: int
     char_height: float
     candidates: int
+    seed: "ScreenResult | None" = None
 
 
 def order_corners(points: np.ndarray) -> np.ndarray:
@@ -175,8 +195,92 @@ def count_text_marks(gray: np.ndarray) -> TextMarks:
         in_row = index[same_row >= MARK_MIN_NEIGHBORS]
         if in_row.size > best.count:
             best = TextMarks(count=int(in_row.size), median_height=float(np.median(heights[in_row])),
-                             boxes=[tuple(int(v) for v in stats[i, :4]) for i in in_row])
+                             boxes=[tuple(int(v) for v in stats[i, :4]) for i in in_row], mask=mask)
     return best
+
+
+@dataclass
+class TextGeometry:
+    """
+    轉正後的圖裡，文字「端不端正」（measure_text_geometry 的結果）。
+
+    count          像字、排成一排的區塊數（count_text_marks）
+    median_height  字高的中位數（像素）
+    tilt           文字行的傾斜角（度）：0 是水平；正的是往右下斜
+    shear          字的剪切角（度）：0 是直立；正的是上面往右偏（像斜體）
+    touching       外框貼著圖邊的字有幾個（四邊形切到字）
+    """
+    count: int = 0
+    median_height: float = 0.0
+    tilt: float = 0.0
+    shear: float = 0.0
+    touching: int = 0
+
+
+def flat_field(gray: np.ndarray, sigma: float | None = None) -> np.ndarray:
+    """
+    平場校正（flat-field correction）：把大範圍的亮度變化（反光帶、漸層）減掉，只留下字這種小尺度的細節。
+
+    做法：用很大的高斯模糊（σ，預設是圖高的 FLAT_FIELD_SIGMA_RATIO）估計每個位置的「背景亮度」，原圖減掉它，
+    再用第 1～99 百分位線性拉回 0～255。字比 σ 小很多，模糊後幾乎消失，所以不會被當成背景減掉；
+    反光帶比 σ 大，會被估計成背景、減掉。之後黑白化用同一個門檻，反光帶裡的字也找得到（開發組 PHONE-008）。
+    """
+    sigma = max(3.0, sigma if sigma is not None else FLAT_FIELD_SIGMA_RATIO * gray.shape[0])
+    background = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), sigma)
+    detail = gray.astype(np.float32) - background
+    low, high = np.percentile(detail, [1, 99])
+    return np.clip((detail - low) * 255.0 / max(float(high - low), 1e-6), 0, 255).astype(np.uint8)
+
+
+def _group_rows(centers: np.ndarray, char_height: float) -> list[np.ndarray]:
+    """把字依中心高度分行：由上到下排序，跟上一個字的中心高度差不到字高一半，算同一行。"""
+    order = np.argsort(centers[:, 1])
+    rows, current = [], [order[0]]
+    for index in order[1:]:
+        if centers[index, 1] - centers[current[-1], 1] < 0.5 * char_height:
+            current.append(index)
+        else:
+            rows.append(np.array(current))
+            current = [index]
+    rows.append(np.array(current))
+    return rows
+
+
+def measure_text_geometry(gray: np.ndarray) -> TextGeometry:
+    """
+    量轉正後的圖裡，文字行有沒有斜、字有沒有變斜體（screen-v2 挑候選用，見檔案開頭第 5 點）。
+
+    1. 字：count_text_marks 找到的「像字、排成一排」的區塊。
+    2. 文字行傾斜角：字依中心高度分行；每行 MARK_MIN_NEIGHBORS 個字以上，用最小平方法擬合「中心 y 對 x」的直線，
+       斜率換成角度；取各行的中位數。四邊形的上下兩條邊方向錯了，轉正後整行字就會斜。
+    3. 字的剪切角：每個字的黑白小圖算二階中心矩（image moments）μ11 和 μ02。
+       μ11 ÷ μ02 是「y 每往下 1 像素，筆畫的 x 平均偏多少」：直立的字接近 0；斜體（上面往右偏）時 x 隨 y 往下而變小，
+       μ11 是負的。所以剪切角＝−arctan(μ11 ÷ μ02)，斜體是正的。取所有字的中位數（個別字像 7、/ 本身就有斜筆畫）。
+       這跟手寫數字辨識常用的「用影像矩去斜」（deskew）是同一個量。四邊形的左右兩條邊方向錯了，轉正後字就會變斜體。
+    4. 碰到邊的字：外框離圖邊不到 TOUCH_MARGIN 像素（四邊形切過字）。
+    """
+    marks = count_text_marks(gray)
+    if marks.count == 0:
+        return TextGeometry()
+    boxes = np.array(marks.boxes, np.float64)                  # 每列 (x, y, 寬, 高)
+    centers = boxes[:, :2] + boxes[:, 2:] / 2
+
+    tilts = [np.degrees(np.arctan(np.polyfit(centers[row, 0], centers[row, 1], 1)[0]))
+             for row in _group_rows(centers, marks.median_height) if len(row) >= MARK_MIN_NEIGHBORS]
+
+    shears = []
+    for x, y, w, h in boxes.astype(int):
+        moments = cv2.moments(marks.mask[y:y + h, x:x + w], binaryImage=True)
+        if moments["mu02"] > 1e-6:
+            shears.append(-np.degrees(np.arctan(moments["mu11"] / moments["mu02"])))
+
+    height, width = gray.shape
+    touching = ((boxes[:, 0] <= TOUCH_MARGIN) | (boxes[:, 1] <= TOUCH_MARGIN)
+                | (boxes[:, 0] + boxes[:, 2] >= width - TOUCH_MARGIN)
+                | (boxes[:, 1] + boxes[:, 3] >= height - TOUCH_MARGIN))
+    return TextGeometry(count=marks.count, median_height=marks.median_height,
+                        tilt=float(np.median(tilts)) if tilts else 0.0,
+                        shear=float(np.median(shears)) if shears else 0.0, touching=int(touching.sum()))
 
 
 def _resize_long_side(pixels: np.ndarray, long_side: int) -> tuple[np.ndarray, float]:
@@ -246,12 +350,8 @@ def warp_quad(image: np.ndarray, quad: np.ndarray, width: int) -> np.ndarray | N
     return cv2.warpPerspective(image, perspective_matrix(quad, width, height), (width, height))
 
 
-def find_screen(pixels: np.ndarray) -> ScreenResult:
-    """
-    在照片裡找設備螢幕，回傳四個角（原圖座標）。方法見檔案開頭。
-
-    參數 pixels：OpenCV 的 BGR 陣列（已依 EXIF 轉正，image_files.decode_image 的結果）。
-    """
+def _find_by_regions(pixels: np.ndarray) -> ScreenResult:
+    """screen-v1 的找法（檔案開頭第 1～4 點）：從區塊外形近似四邊形，挑裡面字最多的。screen-v2 拿它當起點和備案。"""
     small, small_scale = _resize_long_side(pixels, DETECT_LONG_SIDE)
     score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
     score_gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
@@ -276,6 +376,81 @@ def find_screen(pixels: np.ndarray) -> ScreenResult:
     if count < MIN_TEXT_MARKS:
         return ScreenResult(quad=None, text_marks=count, char_height=char_height, candidates=len(quads))
     return ScreenResult(quad=order_corners(quad), text_marks=count, char_height=char_height, candidates=len(quads))
+
+
+def _drop_near_duplicates(quads: list[np.ndarray], tolerance: float) -> list[np.ndarray]:
+    """四個角都在 tolerance 像素以內的四邊形只留第一個（直線組合常產生幾乎一樣的候選，先去掉再計分比較快）。"""
+    kept: list[np.ndarray] = []
+    seen: set[tuple[int, ...]] = set()
+    for quad in quads:
+        key = tuple(np.round(np.asarray(quad).flatten() / tolerance).astype(int))
+        if key not in seen:
+            seen.add(key)
+            kept.append(quad)
+    return kept
+
+
+def _is_upright(geometry: TextGeometry) -> bool:
+    """轉正後字夠多、文字行是水平的、字是直立的、沒有字被切到。"""
+    return (geometry.count >= MIN_TEXT_MARKS and abs(geometry.tilt) <= MAX_TEXT_TILT
+            and abs(geometry.shear) <= MAX_TEXT_SHEAR and geometry.touching == 0)
+
+
+def find_screen(pixels: np.ndarray) -> ScreenResult:
+    """
+    在照片裡找設備螢幕，回傳四個角（原圖座標）。方法見檔案開頭（screen-v2：第 5 點）。
+
+    參數 pixels：OpenCV 的 BGR 陣列（已依 EXIF 轉正，image_files.decode_image 的結果）。
+    """
+    seed = _find_by_regions(pixels)
+    if seed.quad is None:
+        return seed                 # 連起點都找不到（空白、無關的照片）：照 screen-v1 的結果，品質檢查的判斷不變
+
+    diagonal = float(np.linalg.norm(seed.quad[2] - seed.quad[0]))
+    line_quads = [candidate.quad for candidate in screen_lines.find_line_quads(pixels, seed.quad)]
+    candidates = _drop_near_duplicates([seed.quad, *line_quads], tolerance=max(DUPLICATE_CORNER_RATIO * diagonal, 1.0))
+    flattened, origin, score_scale = _flattened_score_region(pixels, candidates, seed.quad)
+
+    upright = []        # (四邊形, 文字幾何)
+    for quad in candidates:
+        warped = warp_quad(flattened, quad * score_scale - origin, SCORE_WARP_WIDTH)
+        if warped is None:
+            continue
+        geometry = measure_text_geometry(warped)
+        if _is_upright(geometry):
+            upright.append((quad, geometry))
+    total = seed.candidates + len(candidates)
+    if not upright:
+        # 沒有一個候選轉正後是端正的：退回 screen-v1 的結果（不會比以前差）
+        return ScreenResult(quad=seed.quad, text_marks=seed.text_marks, char_height=seed.char_height,
+                            candidates=total, seed=seed)
+
+    # 字數在最高的 NEAR_BEST_RATIO 以內的，挑面積最小的（跟 screen-v1 一樣：同樣包含所有字時，框得越緊越好）
+    best_count = max(geometry.count for _, geometry in upright)
+    near_best = [item for item in upright if item[1].count >= NEAR_BEST_RATIO * best_count]
+    quad, geometry = min(near_best, key=lambda item: cv2.contourArea(item[0].astype(np.float32)))
+    char_height = geometry.median_height * quad_size(quad)[0] / SCORE_WARP_WIDTH
+    return ScreenResult(quad=order_corners(quad), text_marks=geometry.count, char_height=char_height,
+                        candidates=total, seed=seed)
+
+
+def _flattened_score_region(pixels: np.ndarray, quads: list[np.ndarray],
+                            seed_quad: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+    """
+    計分用的圖：長邊 SCORE_LONG_SIDE 的縮圖，只裁出包住所有候選的範圍，做一次平場校正。
+    回傳 (校正後的圖, 裁切範圍左上角在縮圖上的座標, 縮放倍率)；候選四邊形 × 倍率 − 左上角 ＝ 在這張圖上的座標。
+
+    為什麼整張只做一次：平場校正的大範圍高斯模糊很花時間，每個候選各做一次時，開發組最慢一張要 8 秒。
+    σ 用起點螢幕高度的 FLAT_FIELD_SIGMA_RATIO：跟「轉正後的小圖高度的 8%」是同一個大小（轉正只是等比例縮放加透視）。
+    """
+    score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
+    gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
+    corners = np.vstack(quads) * score_scale
+    height, width = gray.shape
+    x0, y0 = np.clip(np.floor(corners.min(axis=0)).astype(int) - 2, 0, [width - 1, height - 1])
+    x1, y1 = np.clip(np.ceil(corners.max(axis=0)).astype(int) + 2, [x0 + 1, y0 + 1], [width, height])
+    sigma = FLAT_FIELD_SIGMA_RATIO * quad_size(seed_quad * score_scale)[1]
+    return flat_field(gray[y0:y1, x0:x1], sigma=sigma), np.float32([x0, y0]), score_scale
 
 
 def clip_quad(quad: np.ndarray, width: int, height: int) -> list[list[int]]:
