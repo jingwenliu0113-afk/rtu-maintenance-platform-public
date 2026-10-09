@@ -345,3 +345,46 @@ def test_simulator_page_renders():
     html = login("reporter_a").get("/demo/intake/line-simulator").text
     assert 'id="sim-form"' in html and 'id="sim-offline"' in html and 'id="quick-resend"' in html
     assert TestClient(app).get("/demo/intake/line-simulator").status_code == 401
+
+
+SIM_USER_1 = "Usim00000000000000000000000000001"   # pages.SIMULATED_LINE_USERS 的第一個
+
+
+def test_simulator_page_lists_the_notifications_it_received(monkeypatch):
+    """第 8 步：M5 的狀態通知送到模擬器的案件（notify.py），模擬器頁看得到；收件人只顯示模擬使用者的名稱。"""
+    link = "/demo/intake?case_code=ABC234"
+    text = line.TEMPLATES["status"].format(case_code="ABC234", status_label="已安排技師", link=link)
+    monkeypatch.setattr(store, "simulator_outbox", [
+        {"user": line.user_tag(SIM_USER_1), "text": text, "link": link, "at": "2026-10-08T15:00:00+00:00"},
+        {"user": "ffffffff", "text": text, "link": link, "at": "2026-10-08T15:01:00+00:00"},
+    ])
+    html = login("supervisor_a").get("/demo/intake/line-simulator").text
+    section = html.split('id="sim-notifications"')[1].split("</section>")[0]
+    assert "已安排技師" in section and f'href="{link}"' in section
+    assert "模擬 LINE 使用者 1" in section and "其他 LINE 使用者（代號 ffffffff）" in section
+    assert section.index("2026-10-08 23:01:00") < section.index("2026-10-08 23:00:00"), "新的在上面，台北時間"
+    assert 'id="dispatch-button"' in html
+
+
+def test_simulator_page_without_notifications(monkeypatch):
+    monkeypatch.setattr(store, "simulator_outbox", [])
+    html = login("reporter_a").get("/demo/intake/line-simulator").text
+    assert "還沒有收到通知" in html
+
+
+# ---------- 第 8 步：送到 LINE 的連結前面接公司內部／VPN 網址（INTAKE_INTERNAL_BASE_URL） ----------
+
+@pytest.mark.parametrize("base, expected", [
+    (None, "/demo/intake?case_code=ABC234"),
+    ("https://intra.example", "https://intra.example/demo/intake?case_code=ABC234"),
+    ("https://intra.example/rtu/", "https://intra.example/rtu/demo/intake?case_code=ABC234"),
+    ("https://someone:secret@intra.example", "/demo/intake?case_code=ABC234"),   # 不能帶登入資訊
+    ("https://intra.example/?token=abc", "/demo/intake?case_code=ABC234"),
+    ("ftp://intra.example", "/demo/intake?case_code=ABC234"),
+])
+def test_public_link_adds_the_internal_base_url(monkeypatch, base, expected):
+    if base is None:
+        monkeypatch.delenv(line.BASE_URL_ENV, raising=False)
+    else:
+        monkeypatch.setenv(line.BASE_URL_ENV, base)
+    assert line.public_link("ABC234") == expected

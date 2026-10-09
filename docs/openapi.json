@@ -2724,6 +2724,66 @@
         ]
       }
     },
+    "/api/v1/integrations/line/notifications/dispatch": {
+      "post": {
+        "description": "把 M5 放進 notifications 表、還沒送到的狀態通知送出去（notify.py）：只送案件代碼、簡化狀態、內部連結三格。\n送到了 sent；送不出去 failed、attempts 加一、last_error 寫原因，之後再按會重試（試滿 5 次就不再試）。\n主管或 Demo 管理可以按（也可以用指令 python -m app.modules.intake.notify）。\n接受 Idempotency-Key（docs/06 第 5.1 節）：同一個人用同一個 key 重送，回傳第一次的結果，不會再送一次。\n回應只有每一筆通知的 ID 和結果，不放 LINE 使用者識別值、案件代碼。",
+        "operationId": "dispatch_notifications_api_v1_integrations_line_notifications_dispatch_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Dispatch Notifications",
+        "tags": [
+          "M1 報修受理"
+        ]
+      }
+    },
     "/api/v1/integrations/line/webhook": {
       "post": {
         "description": "真實 LINE Official Account 的 webhook。LINE 平台送來的請求沒有 Demo 登入，靠簽章確認來源：\n.env 沒設定 LINE_CHANNEL_SECRET 回 503（改用模擬器）；簽章不對回 401，內容完全不處理。\n驗簽章要用原始的 bytes，所以不讓 FastAPI 先解析。",

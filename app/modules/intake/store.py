@@ -6,7 +6,7 @@
 - 從 LINE 開始的案件是哪個 LINE 使用者：M1 的 intake_line_users，只給送通知用；
   LINE 使用者 ID 不放進任何回應、畫面、日誌或稽核紀錄（docs/01 第 5.5 節）
 - 建立案件、綁定報修者都留稽核紀錄（docs/06 第 3 節），跟資料寫在同一個交易
-- LINE 事件去重、回覆有沒有送到、LINE 上的安全事件：照舊放記憶體（伺服器重開會清空，README 寫明）
+- LINE 事件去重、回覆有沒有送到、LINE 上的安全事件、模擬器收到的通知：放記憶體（伺服器重開會清空，README 寫明）
 """
 
 import hashlib
@@ -81,7 +81,9 @@ class CaseStore:
         self.line_replies_sent: set[str] = set()
         # LINE 上的越權、要求內部資料請求（去識別：不存原話、不存 LINE 使用者識別值）
         self.line_security_events: list[dict[str, str]] = []
-        # 上面三樣只在記憶體：同時有兩個 LINE 事件進來時，用這把鎖排隊
+        # 送到本機 LINE 模擬器的狀態通知（notify.py 放進來、模擬器頁面列出來）：user 只放 line.user_tag 代號
+        self.simulator_outbox: list[dict[str, str]] = []
+        # 上面幾樣只在記憶體：同時有兩個請求進來時，用這把鎖排隊
         self.memory_lock = threading.RLock()
 
     # ---------- 建立 ----------
