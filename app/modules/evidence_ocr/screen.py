@@ -225,9 +225,24 @@ def flat_field(gray: np.ndarray, sigma: float | None = None) -> np.ndarray:
     再用第 1～99 百分位線性拉回 0～255。字比 σ 小很多，模糊後幾乎消失，所以不會被當成背景減掉；
     反光帶比 σ 大，會被估計成背景、減掉。之後黑白化用同一個門檻，反光帶裡的字也找得到（開發組 PHONE-008）。
     """
-    sigma = max(3.0, sigma if sigma is not None else FLAT_FIELD_SIGMA_RATIO * gray.shape[0])
-    background = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), sigma)
-    detail = gray.astype(np.float32) - background
+    sigma = sigma if sigma is not None else FLAT_FIELD_SIGMA_RATIO * gray.shape[0]
+    return _stretch(_remove_background(gray, sigma))
+
+
+def _remove_background(gray: np.ndarray, sigma: float) -> np.ndarray:
+    """
+    平場校正的第一步：原圖減掉高斯模糊估計的背景亮度，回傳浮點數的「細節」（可正可負）。
+
+    試過「縮小 σ/4 倍再模糊、放大回來」的近似（影像金字塔）來加速，但開發組 PHONE-003、008 挑到的框
+    角度誤差從 0.5、0.2 度變成 3.5、5.0 度：傾斜角、剪切角對背景估計很敏感，所以用直接的高斯模糊。
+    速度改靠 screen_lines.MAX_CANDIDATES 限制候選數。
+    """
+    image = gray.astype(np.float32)
+    return image - cv2.GaussianBlur(image, (0, 0), max(3.0, sigma))
+
+
+def _stretch(detail: np.ndarray) -> np.ndarray:
+    """平場校正的第二步：細節用第 1～99 百分位線性拉回 0～255。"""
     low, high = np.percentile(detail, [1, 99])
     return np.clip((detail - low) * 255.0 / max(float(high - low), 1e-6), 0, 255).astype(np.uint8)
 
@@ -409,14 +424,11 @@ def find_screen(pixels: np.ndarray) -> ScreenResult:
     diagonal = float(np.linalg.norm(seed.quad[2] - seed.quad[0]))
     line_quads = [candidate.quad for candidate in screen_lines.find_line_quads(pixels, seed.quad)]
     candidates = _drop_near_duplicates([seed.quad, *line_quads], tolerance=max(DUPLICATE_CORNER_RATIO * diagonal, 1.0))
-    flattened, origin, score_scale = _flattened_score_region(pixels, candidates, seed.quad)
-
     upright = []        # (四邊形, 文字幾何)
-    for quad in candidates:
-        warped = warp_quad(flattened, quad * score_scale - origin, SCORE_WARP_WIDTH)
-        if warped is None:
+    for quad, view in zip(candidates, scoring_views(pixels, candidates)):
+        if view is None:
             continue
-        geometry = measure_text_geometry(warped)
+        geometry = measure_text_geometry(view)
         if _is_upright(geometry):
             upright.append((quad, geometry))
     total = seed.candidates + len(candidates)
@@ -434,23 +446,21 @@ def find_screen(pixels: np.ndarray) -> ScreenResult:
                         candidates=total, seed=seed)
 
 
-def _flattened_score_region(pixels: np.ndarray, quads: list[np.ndarray],
-                            seed_quad: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+def scoring_views(pixels: np.ndarray, quads: list[np.ndarray]) -> list[np.ndarray | None]:
     """
-    計分用的圖：長邊 SCORE_LONG_SIDE 的縮圖，只裁出包住所有候選的範圍，做一次平場校正。
-    回傳 (校正後的圖, 裁切範圍左上角在縮圖上的座標, 縮放倍率)；候選四邊形 × 倍率 − 左上角 ＝ 在這張圖上的座標。
+    每個候選四邊形「計分用的影像」：轉正成寬 SCORE_WARP_WIDTH 的小圖，再各自做平場校正（太細長、不可能是螢幕的回 None）。
 
-    為什麼整張只做一次：平場校正的大範圍高斯模糊很花時間，每個候選各做一次時，開發組最慢一張要 8 秒。
-    σ 用起點螢幕高度的 FLAT_FIELD_SIGMA_RATIO：跟「轉正後的小圖高度的 8%」是同一個大小（轉正只是等比例縮放加透視）。
+    平場校正一定要在每個候選轉正「之後」各自做：如果先在整個範圍做，旁邊亮窗戶的亮光會透過大範圍模糊「滲」進螢幕的
+    背景估計，螢幕靠窗那一側減完變成一大片暗邊，字被淹沒（開發組 PHONE-008：方向正確的框，整個範圍一起做時數到 0 個字，
+    各自做時 46 個字）。各自做原本很慢（開發組最慢一張 8 秒），所以 _remove_background 用縮小再模糊的方式加速。
     """
     score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
     gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
-    corners = np.vstack(quads) * score_scale
-    height, width = gray.shape
-    x0, y0 = np.clip(np.floor(corners.min(axis=0)).astype(int) - 2, 0, [width - 1, height - 1])
-    x1, y1 = np.clip(np.ceil(corners.max(axis=0)).astype(int) + 2, [x0 + 1, y0 + 1], [width, height])
-    sigma = FLAT_FIELD_SIGMA_RATIO * quad_size(seed_quad * score_scale)[1]
-    return flat_field(gray[y0:y1, x0:x1], sigma=sigma), np.float32([x0, y0]), score_scale
+    views = []
+    for quad in quads:
+        warped = warp_quad(gray, quad * score_scale, SCORE_WARP_WIDTH)
+        views.append(None if warped is None else flat_field(warped))
+    return views
 
 
 def clip_quad(quad: np.ndarray, width: int, height: int) -> list[list[int]]:

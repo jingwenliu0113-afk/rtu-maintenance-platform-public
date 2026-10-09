@@ -155,6 +155,29 @@ def test_quality_is_measured_on_the_screen_v1_region():
     assert expected < 0.95                                              # 確認兩個四邊形真的量得出差別
 
 
+def test_scoring_view_keeps_low_contrast_text_next_to_a_bright_window():
+    """
+    計分用的影像（平場校正後轉正）：暗螢幕上對比很低的字，旁邊有一大片很亮的窗戶（開發組 PHONE-008）。
+    亮度拉伸如果用「整個範圍」的百分位，窗戶會把字壓縮到只剩幾個灰階、一個字都數不到；
+    拉伸要在每個候選框轉正後各自做，數到的字要跟「每個框各自做平場校正」一樣多。
+    """
+    photo, truth = panel_photo(SKEWED)
+    inside = cv2.fillPoly(np.zeros(photo.shape[:2], np.uint8), [np.int32(truth)], 255) > 0
+    panel_color = np.float32([58, 48, 32])
+    dim = photo.astype(np.float32)
+    dim[inside] = panel_color + 0.2 * (dim[inside] - panel_color)          # 字的對比降到 20%
+    dim = dim.astype(np.uint8)
+    dim[:, 1000:] = 255                                                     # 面板右邊一大片窗戶
+
+    view = screen.scoring_views(dim, [truth])[0]
+    gray = cv2.cvtColor(screen._resize_long_side(dim, screen.SCORE_LONG_SIDE)[0], cv2.COLOR_BGR2GRAY)
+    scale = screen.SCORE_LONG_SIDE / max(dim.shape[:2])
+    each = screen.count_text_marks(screen.flat_field(screen.warp_quad(gray, truth * min(scale, 1.0),
+                                                                     screen.SCORE_WARP_WIDTH))).count
+    assert each >= screen.MIN_TEXT_MARKS
+    assert screen.count_text_marks(view).count >= 0.9 * each
+
+
 def test_line_candidates_are_capped_and_ranked_by_support():
     """直線組合可能有上千個；只留邊的支撐度最高的 MAX_CANDIDATES 個去計分（處理時間才不會暴增）。"""
     photo, truth = panel_photo(SKEWED)
