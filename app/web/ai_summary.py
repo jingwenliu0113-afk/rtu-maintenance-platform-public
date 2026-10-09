@@ -1,0 +1,120 @@
+"""
+整合頁的「案件 AI 摘要」（組長 2026-10-10 決定：產品定位「AI 先做、人核准」，整合頁加一個看得見的 AI 功能）
+
+- 主管或稽核在整合頁按一下，用選定的本機模型（app/common/llm.py）把這個案件的紀錄整理成最多 6 句
+- 給模型的不是原始檔案，是整合頁已經在顯示的重點（facts_from_view）：案件狀態、M1～M5 各自的重點欄位；
+  沒有資料的模組不會出現，檔案位置、雜湊也不會給模型
+- 每一句都要標來源模組；引用了「還沒有資料」的模組的句子直接丟掉（check_lines），畫面只顯示留下來的
+- 只讀：不寫入資料庫、不改任何狀態、不留稽核紀錄以外的東西；AI 不做任何決定，決定還是在人工決策那一段
+- 模型沒開 → llm.LLMUnavailable；輸出不合格 → llm.LLMOutputInvalid；都由頁面接住顯示說明
+"""
+
+import json
+from typing import Any
+
+from app import web
+from app.common import llm
+
+MAX_LINES = 6
+MODULE_LABELS = {"case": "案件", "m1": "M1 報修受理", "m2": "M2 照片辨識", "m3": "M3 故障分析",
+                 "m4": "M4 查手冊", "m5": "M5 工單"}
+
+SCHEMA: dict[str, Any] = {
+    "type": "object", "additionalProperties": False, "required": ["lines"],
+    "properties": {"lines": {
+        "type": "array", "minItems": 1, "maxItems": MAX_LINES,
+        "items": {"type": "object", "additionalProperties": False, "required": ["text", "sources"],
+                  "properties": {"text": {"type": "string", "maxLength": 120},
+                                 "sources": {"type": "array", "minItems": 1,
+                                             "items": {"type": "string", "enum": list(MODULE_LABELS)}}}}}},
+}
+
+SYSTEM = (
+    "你是維運案件的摘要助手。你只能根據使用者給的 JSON 資料寫摘要：資料裡沒有的事一律不能寫，不能推測原因，"
+    "也不能建議處置（處置由工單流程和主管決定）。用繁體中文，最多 6 句，每句不超過 60 字、講一件事；"
+    "每句都要在 sources 標出來源模組代號（case、m1、m2、m3、m4、m5），而且只能標資料裡有的模組。"
+    "信心是 null 就寫「沒有信心數值」；案件狀態用資料裡的中文名稱；不要重複同一件事。"
+)
+
+
+def facts_from_view(view: dict[str, Any]) -> dict[str, Any]:
+    """整合頁視圖（app/common/cases.py）→ 給模型的重點。沒有資料的模組不放；不放檔案位置、雜湊。"""
+    case = view["case"]
+    facts: dict[str, Any] = {"case": {
+        "state": case.get("state"),
+        "state_label": web.STATE_LABELS.get(case.get("state"), case.get("state")),
+        "site_code": case.get("site_code"),
+        "created_at": web.taipei_time(case.get("created_at")),
+        "updated_at": web.taipei_time(case.get("updated_at")),
+        "transitions": [f"{web.STATE_LABELS.get(t['to_state'], t['to_state'])}（{t['role']}，"
+                        f"{web.taipei_time(t['created_at'])}）" for t in view.get("state_transitions") or []],
+    }}
+    intake = view.get("intake") or []
+    if intake:
+        facts["m1"] = {"versions": max(item["version"] for item in intake),
+                       "submitted_at": web.taipei_time(intake[-1]["created_at"])}
+    evidence, ocr_results = view.get("evidence") or [], view.get("ocr_results") or []
+    if evidence or ocr_results:
+        facts["m2"] = {"photos": len(evidence),
+                       "ocr_results": [{"model_version": item.get("model_version"),
+                                        "review_status": item.get("review_status")} for item in ocr_results]}
+    analyses = view.get("fault_analyses") or []
+    if analyses:
+        latest = analyses[-1]
+        facts["m3"] = {"label": latest.get("label"), "confidence": latest.get("confidence"),
+                       "low_confidence": bool(latest.get("low_confidence")),
+                       "model_version": latest.get("model_version"), "analyses": len(analyses)}
+    answers = view.get("knowledge_answers") or []
+    if answers:
+        latest = answers[-1]
+        cites = [c for c in (view.get("citations") or []) if c.get("knowledge_answer_id") == latest["knowledge_answer_id"]]
+        facts["m4"] = {"answer_status": latest.get("answer_status"), "refusal_reason": latest.get("refusal_reason"),
+                       "citations": [_citation_label(c) for c in cites], "answers": len(answers)}
+    wo = view.get("work_order")
+    if wo:
+        facts["m5"] = {"title": wo.get("title"), "priority": wo.get("priority"), "version": wo.get("version"),
+                       "assignee_id": wo.get("assignee_id"), "warnings": len(wo.get("warnings") or []),
+                       "completion": (wo.get("completion") or {}).get("work_summary"),
+                       "verification": (wo.get("verification") or {}).get("note")}
+    return facts
+
+
+def _citation_label(citation: dict[str, Any]) -> str:
+    label = str(citation.get("document_id") or "")
+    if citation.get("page"):
+        label += f" 第 {citation['page']} 頁"
+    if citation.get("section"):
+        label += f"「{citation['section']}」"
+    return label
+
+
+def available_modules(view: dict[str, Any]) -> set[str]:
+    return set(facts_from_view(view))
+
+
+def check_lines(lines: list[dict[str, Any]], available: set[str]) -> tuple[list[dict[str, Any]], int]:
+    """只留下有內容、而且每個來源都真的有資料的句子；回傳 (留下的, 丟掉幾句)。"""
+    kept: list[dict[str, Any]] = []
+    dropped = 0
+    for line in lines[:MAX_LINES]:
+        text = str(line.get("text") or "").strip()
+        sources = [s for s in (line.get("sources") or []) if s in MODULE_LABELS]
+        if not text or not sources or any(s not in available for s in sources):
+            dropped += 1
+            continue
+        kept.append({"text": text, "sources": sources, "labels": [MODULE_LABELS[s] for s in sources]})
+    return kept, dropped
+
+
+def ask_model(system: str, prompt: str, schema: dict[str, Any]) -> llm.LLMResult:
+    """叫共用的模型介面（測試會換成假模型）。"""
+    return llm.generate_json(module="web", system=system, prompt=prompt, schema=schema)
+
+
+def generate(view: dict[str, Any]) -> dict[str, Any]:
+    """產生一次摘要。模型的問題（沒開、輸出不合格）直接往外丟，由頁面顯示說明。"""
+    facts = facts_from_view(view)
+    result = ask_model(SYSTEM, json.dumps(facts, ensure_ascii=False, indent=1), SCHEMA)
+    kept, dropped = check_lines(list(result.data.get("lines") or []), set(facts))
+    return {"lines": kept, "dropped": dropped, "model_version": result.model_version,
+            "processing_ms": result.processing_ms}
