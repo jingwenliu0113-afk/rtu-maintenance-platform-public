@@ -259,3 +259,58 @@ def test_durations_are_easy_to_read():
     assert web_pages.format_duration(5) == "5 秒"
     assert web_pages.format_duration(725) == "12 分 5 秒"
     assert web_pages.format_duration(3725) == "1 小時 2 分 5 秒"
+
+
+# ---------- 案件 AI 摘要（組長 2026-10-10 決定；只讀，不寫入資料庫） ----------
+
+def fake_summary(lines):
+    from app.common import llm
+
+    def ask(system, prompt, schema):
+        return llm.LLMResult(data={"lines": lines}, raw_output="", repaired=False, model_version="fake-model",
+                             processing_ms=5)
+    return ask
+
+
+def test_ai_summary_shows_only_lines_backed_by_data(monkeypatch):
+    """按「產生 AI 摘要」：留下的句子帶來源標籤；引用了沒有資料的模組（這個案件沒有照片）的句子不顯示。"""
+    from app.web import ai_summary
+
+    case_id, _ = closed_case()
+    monkeypatch.setattr(ai_summary, "ask_model", fake_summary([
+        {"text": "工單已由主管驗證結案。", "sources": ["m5", "case"]},
+        {"text": "照片顯示警報 E23。", "sources": ["m2"]},
+    ]))
+    response = as_user("supervisor_a").post(f"/demo/cases/{case_id}/ai-summary")
+    assert response.status_code == 200
+    block = section(response.text, "ai-summary")
+    assert "工單已由主管驗證結案。" in block and "M5 工單" in block
+    assert "照片顯示警報 E23" not in block and "有 1 句" in block
+    assert "fake-model" in block
+    assert "M1 報修受理" in response.text   # 其他區塊照樣在
+
+
+def test_ai_summary_is_for_supervisors_and_auditors_only(monkeypatch):
+    from app.web import ai_summary
+
+    case_id, _ = closed_case()
+    monkeypatch.setattr(ai_summary, "ask_model", fake_summary([{"text": "x", "sources": ["case"]}]))
+    assert as_user("technician_a").post(f"/demo/cases/{case_id}/ai-summary").status_code == 403
+    assert as_user().post(f"/demo/cases/{case_id}/ai-summary").status_code == 401
+    assert as_user("auditor_a").post(f"/demo/cases/{case_id}/ai-summary").status_code == 200
+    assert as_user("supervisor_a").post(f"/demo/cases/{uuid4()}/ai-summary").status_code == 404
+
+
+def test_ai_summary_when_the_model_is_off(monkeypatch):
+    """模型沒開：整合頁照樣顯示，只在摘要那一段寫「AI 未啟動」。"""
+    from app.common import llm
+    from app.web import ai_summary
+
+    case_id, _ = closed_case()
+
+    def off(system, prompt, schema):
+        raise llm.LLMUnavailable("連不上本機的 Ollama", code="LLM_UNAVAILABLE")
+    monkeypatch.setattr(ai_summary, "ask_model", off)
+    response = as_user("supervisor_a").post(f"/demo/cases/{case_id}/ai-summary")
+    assert response.status_code == 200
+    assert "AI 未啟動" in section(response.text, "ai-summary") and "M5 工單流程" in response.text

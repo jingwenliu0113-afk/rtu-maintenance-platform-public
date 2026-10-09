@@ -1,0 +1,110 @@
+"""
+整合頁「案件 AI 摘要」｜測試（組長 2026-10-10 決定：產品定位「AI 先做、人核准」，整合頁加 AI 摘要）
+
+- 摘要只根據整合頁已有的紀錄（app/common/cases.py 的視圖）：給模型的是整理過的重點，不是原始檔案
+- 每一句都要標來源模組；引用了「還沒有資料」的模組，那一句直接丟掉，不顯示
+- 最多 6 句；不寫入資料庫、不改任何狀態
+- 模型沒開 → LLMUnavailable 往外丟（頁面顯示「AI 未啟動」）；輸出不合格 → LLMOutputInvalid 往外丟
+
+不需要資料庫。
+    pytest tests/common/test_ai_summary.py -q
+"""
+
+import json
+
+import pytest
+
+from app.common import llm
+from app.web import ai_summary
+
+VIEW = {
+    "case": {"case_id": "11111111-2222-4333-8444-555555555555", "state": "PENDING_SUPERVISOR_APPROVAL",
+             "site_code": "TY-OFFICE-01", "case_code": "GC0001", "reporter_id": "reporter_a",
+             "created_at": "2026-10-10T01:00:00+00:00", "updated_at": "2026-10-10T02:00:00+00:00"},
+    "state_transitions": [
+        {"from_state": "INTAKE_DRAFT", "to_state": "PENDING_ANALYSIS", "action": "submit_intake",
+         "actor_id": "reporter_a", "role": "reporter", "created_at": "2026-10-10T01:10:00+00:00"},
+    ],
+    "intake": [{"case_input_id": "aaaa", "version": 2, "created_at": "2026-10-10T01:10:00+00:00"}],
+    "evidence": [],
+    "ocr_results": [],
+    "fault_analyses": [{"fault_analysis_id": "bbbb", "label": "oa_damper_stuck", "confidence": None,
+                        "low_confidence": False, "model_version": "rule-baseline-v1",
+                        "created_at": "2026-10-10T01:20:00+00:00"}],
+    "knowledge_answers": [{"knowledge_answer_id": "cccc", "answer_status": "grounded", "refusal_reason": None,
+                           "model_version": "gemma4", "index_version": "rtu-kb-v2",
+                           "created_at": "2026-10-10T01:30:00+00:00"}],
+    "citations": [{"citation_id": "dddd", "knowledge_answer_id": "cccc", "document_id": "RT-SVD03N-EN",
+                   "page": 64, "section": None, "created_at": "2026-10-10T01:30:00+00:00"}],
+    "work_order": {"work_order_id": "eeee", "version": 1, "created_by": "agent", "title": "檢查 RTU-02 外氣風門",
+                   "priority": "high", "assignee_id": None, "warnings": [], "notes": [],
+                   "completion": None, "verification": None,
+                   "created_at": "2026-10-10T01:40:00+00:00", "updated_at": "2026-10-10T01:40:00+00:00"},
+}
+
+
+def result(data, model_version="fake-model"):
+    return llm.LLMResult(data=data, raw_output=json.dumps(data), repaired=False, model_version=model_version,
+                         processing_ms=12, prompt_tokens=None, output_tokens=None, done_reason="stop")
+
+
+def test_facts_only_contain_what_the_page_shows():
+    """給模型的重點：案件狀態、M1～M5 各自的重點欄位；沒有資料的模組不在裡面，檔案位置、雜湊也不在裡面。"""
+    facts = ai_summary.facts_from_view(VIEW)
+    assert facts["case"]["state"] == "PENDING_SUPERVISOR_APPROVAL"
+    assert facts["m1"]["versions"] == 2
+    assert facts["m3"]["label"] == "oa_damper_stuck" and facts["m3"]["confidence"] is None
+    assert facts["m4"]["answer_status"] == "grounded" and facts["m4"]["citations"] == ["RT-SVD03N-EN 第 64 頁"]
+    assert facts["m5"]["title"] == "檢查 RTU-02 外氣風門"
+    assert "m2" not in facts                       # 還沒有照片
+    assert "sha256" not in json.dumps(facts) and "file_path" not in json.dumps(facts)
+
+
+def test_available_modules_follow_the_data():
+    assert ai_summary.available_modules(VIEW) == {"case", "m1", "m3", "m4", "m5"}
+
+
+def test_lines_citing_a_module_without_data_are_dropped():
+    """模型硬掰「照片顯示 E23」這種沒有資料的句子，不能出現在畫面上。"""
+    lines = [
+        {"text": "報修者送出報修，目前等主管核准。", "sources": ["case", "m1"]},
+        {"text": "照片顯示警報 E23。", "sources": ["m2"]},
+        {"text": "", "sources": ["m3"]},
+    ]
+    kept, dropped = ai_summary.check_lines(lines, {"case", "m1", "m3"})
+    assert [line["text"] for line in kept] == ["報修者送出報修，目前等主管核准。"]
+    assert dropped == 2
+
+
+def test_generate_uses_the_shared_model_and_returns_checked_lines(monkeypatch):
+    seen = {}
+
+    def fake(system, prompt, schema):
+        seen.update(system=system, prompt=prompt, schema=schema)
+        return result({"lines": [
+            {"text": "故障分析（規則版）判斷外氣風門卡住，信心沒有數值。", "sources": ["m3"]},
+            {"text": "手冊查到有依據的答案，引用 RT-SVD03N-EN 第 64 頁。", "sources": ["m4"]},
+            {"text": "照片辨識出 E23。", "sources": ["m2"]},
+        ]})
+
+    monkeypatch.setattr(ai_summary, "ask_model", fake)
+    summary = ai_summary.generate(VIEW)
+    assert [line["text"][:4] for line in summary["lines"]] == ["故障分析", "手冊查到"]
+    assert summary["dropped"] == 1 and summary["model_version"] == "fake-model" and summary["processing_ms"] == 12
+    assert "oa_damper_stuck" in seen["prompt"] and "RT-SVD03N-EN" in seen["prompt"]
+    assert seen["schema"]["properties"]["lines"]["maxItems"] == ai_summary.MAX_LINES
+    assert "只能" in seen["system"]   # 系統提示詞要限制模型只能根據給的資料
+
+
+def test_model_problems_are_passed_through(monkeypatch):
+    def unavailable(system, prompt, schema):
+        raise llm.LLMUnavailable("沒開", code="LLM_UNAVAILABLE")
+
+    monkeypatch.setattr(ai_summary, "ask_model", unavailable)
+    with pytest.raises(llm.LLMUnavailable):
+        ai_summary.generate(VIEW)
+
+
+def test_web_module_is_allowed_to_use_the_shared_model():
+    """整合頁摘要用共用模型介面的 web 這個模組代號（docs/11 選型只給 M4、M5；組長 10/10 決定整合頁也用）。"""
+    assert "web" in llm.NUM_PREDICT
