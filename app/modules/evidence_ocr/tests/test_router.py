@@ -42,9 +42,11 @@ GOLDEN_DIR = ROOT / "fixtures" / "golden_case_001"
 GOLDEN_IMAGE = GOLDEN_DIR / "inputs" / "m2_panel_alarm_E23.png"
 
 CASE_ID = "11111111-1111-4111-8111-111111111111"
-# 會改資料的動作只限報修者與主管（docs/06 第 3 節第 76 行）
+# 辨識、覆核只限報修者與主管（docs/06 第 3 節第 76 行）；上傳另外開放技師傳完工照片（組長 10/5 第 7 點）。
+# 權限的完整測試在 test_access.py。
 ALLOWED_ACCOUNTS = ("reporter_a", "supervisor_a")
 OTHER_ACCOUNTS = ("technician_a", "auditor", "admin")
+CANNOT_UPLOAD_ACCOUNTS = ("auditor", "admin")
 
 
 def make_app() -> FastAPI:
@@ -143,9 +145,14 @@ def test_upload_without_login_returns_401():
     assert_error(upload(login()), 401, "UNAUTHORIZED")
 
 
-@pytest.mark.parametrize("account_id", OTHER_ACCOUNTS)
+@pytest.mark.parametrize("account_id", CANNOT_UPLOAD_ACCOUNTS)
 def test_other_roles_cannot_upload(account_id):
     assert_error(upload(login(account_id)), 403, "FORBIDDEN")
+
+
+def test_technician_cannot_upload_to_a_case_not_assigned_to_them():
+    """技師只能傳到指派給自己的案件；看不到的案件跟不存在一樣回 404（不透露案件存不存在）。"""
+    assert_error(upload(login("technician_a")), 404, "CASE_NOT_FOUND")
 
 
 def test_upload_rejects_non_image():
@@ -234,8 +241,14 @@ def test_reading_evidence_requires_login():
         assert_error(client.get(url), 401, "UNAUTHORIZED")
 
 
-def test_every_logged_in_role_can_read_evidence():
-    for account_id in (*ALLOWED_ACCOUNTS, *OTHER_ACCOUNTS):
+def test_admin_cannot_read_evidence():
+    """Demo 管理不能看案件（docs/06 第 3 節），照片也不能看。"""
+    for url in READ_URLS:
+        assert_error(login("admin").get(url), 403, "FORBIDDEN")
+
+
+def test_every_role_that_can_see_cases_can_read_evidence():
+    for account_id in ("reporter_a", "supervisor_a", "technician_a", "auditor"):
         browser = login(account_id)
         for url in READ_URLS:
             assert browser.get(url).status_code == 200, (account_id, url)

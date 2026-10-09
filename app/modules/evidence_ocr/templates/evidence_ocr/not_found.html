@@ -1,0 +1,24 @@
+{#
+  看不到照片時顯示（pages.py 的 evidence_detail）：不存在、沒有權限一律講成「找不到」，不透露照片存不存在；
+  資料庫連不上時說明可以稍後再試。每一種都寫出下一步（UI 規範 22）。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% block title %}找不到照片｜M2 照片辨識｜RTU 維運平台{% endblock %}
+{% block crumbs %}<li class="breadcrumb-item"><a href="/demo/evidence">照片清單</a></li><li class="breadcrumb-item active" aria-current="page">找不到照片</li>{% endblock %}
+{% block heading %}{{ "暫時打不開這張照片" if error.status_code == 503 else "找不到這張照片" }}{% endblock %}
+{% block subheading %}{{ error.message }}{% endblock %}
+
+{% block m2_content %}
+<div class="m2-narrow">
+  <ul>
+    {% if error.status_code == 503 %}
+    <li>請稍後重新整理一次。</li>
+    {% else %}
+    <li>確認網址是不是完整的照片編號。</li>
+    <li>如果是別人的案件，請切換成有權限的帳號（右上角）。</li>
+    {% endif %}
+  </ul>
+  <a class="btn btn-outline-secondary" href="/demo/evidence">回到照片清單</a>
+</div>
+{% endblock %}

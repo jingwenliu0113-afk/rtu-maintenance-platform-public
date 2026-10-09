@@ -19,7 +19,7 @@ M2 證據的存放：原圖、SHA-256、evidence_id、OCR 結果（docs/02 第 4
         original.jpg      ← 使用者上傳的原檔，一個位元組都不改（SHA-256 就是對這個檔案算的）
         record.json       ← 中繼資料，以及每一次 OCR 的結果（新的接在後面，舊的不覆蓋）
 
-同時有好幾個請求要改同一筆紀錄時（例如兩個人同時按「辨識」），
+同時有好幾個請求要改同一筆紀錄時（例如兩位主管同時覆核、覆核時剛好重新辨識），
 「讀出 record.json → 改 → 寫回」整段要包在 locked() 裡（跨程序的檔案鎖），不然後寫的會蓋掉先寫的。
 寫回時用每次都不同名字的暫存檔，再一次換名蓋過去：兩個請求不會寫到同一個暫存檔，讀的人也不會讀到寫一半的檔案。
 
@@ -51,7 +51,7 @@ EVIDENCE_DIR = ROOT / "runtime" / "evidence"
 
 RECORD_FILE = "record.json"
 LOCK_FILE = "record.lock"
-# 等鎖最多等幾秒；正常一次寫入只要幾毫秒，等這麼久代表有東西卡住
+# 等鎖最多等幾秒；正常一次覆核只要幾毫秒，等這麼久代表有東西卡住
 LOCK_TIMEOUT_SECONDS = 10.0
 
 
@@ -59,7 +59,7 @@ class RecordBusy(Exception):
     """等了 LOCK_TIMEOUT_SECONDS 還拿不到這筆紀錄的鎖。"""
 
 
-# 同一個執行緒已經拿到哪幾筆的鎖（可以重複進入：locked() 裡面再呼叫 add_ocr_result 不會自己卡住自己）
+# 同一個執行緒已經拿到哪幾筆的鎖（可以重複進入：locked() 裡面再呼叫 add_review 不會自己卡住自己）
 _held = threading.local()
 
 
@@ -115,12 +115,12 @@ def locked(evidence_id: str) -> Iterator[None]:
 
         with evidence_store.locked(evidence_id):
             record = evidence_store.load_record(evidence_id)
-            ...改 record...
-            寫回 record.json
+            ...檢查、決定要存什麼...
+            evidence_store.add_review(evidence_id, review)
 
     用作業系統的檔案鎖（Windows：msvcrt.locking；Mac：fcntl.flock）鎖 record.lock 這個檔案。
     程式當掉時作業系統會自動放開鎖，不會留下永遠打不開的鎖。
-    同一個執行緒可以重複進入（裡面再呼叫 add_ocr_result 時不會自己等自己）。
+    同一個執行緒可以重複進入（裡面呼叫 add_review 時不會自己等自己）。
     找不到這筆證據丟 KeyError；等超過 LOCK_TIMEOUT_SECONDS 秒還拿不到，丟 RecordBusy。
     """
     counts = _held.__dict__.setdefault("counts", {})
@@ -172,8 +172,17 @@ def _release(file) -> None:
         fcntl.flock(file.fileno(), fcntl.LOCK_UN)
 
 
+def record_version(record: dict[str, Any]) -> int:
+    """
+    這筆紀錄「現在的版本」：每多一次辨識或覆核就加一（兩個都只新增、不刪除，所以只會變大）。
+    覆核時送 expected_version，跟這個值比對，就知道送出的人看到的是不是最新的內容。
+    """
+    return len(record.get("ocr_results") or []) + len(record.get("reviews") or [])
+
+
 def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type: str, extension: str,
-                width: int, height: int, created_by: str, asset_id: str | None = None) -> dict[str, Any]:
+                width: int, height: int, created_by: str, asset_id: str | None = None,
+                photo_kind: str = "device") -> dict[str, Any]:
     """
     存一張剛上傳的圖片，建立新的 evidence_id，回傳這筆證據的紀錄（record）。
 
@@ -186,6 +195,7 @@ def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type
         width/height 圖片寬高（像素）
         created_by   上傳的人（登入帳號）
         asset_id     選填的設備編號；只當關聯資料，不會拿來猜警報碼（docs/02 第 4.1 節）
+        photo_kind   "device"（設備畫面，要辨識和覆核）或 "completion"（技師的完工照片，只存檔；組長 10/5 第 7 點）
     """
     evidence_id = str(uuid4())
     folder = _evidence_folder(evidence_id)
@@ -210,8 +220,11 @@ def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type
         "height": height,
         "source": "internal_web",                           # docs/02 第 4.1 節：圖片來源只能是 internal_web
         "asset_id": asset_id,
+        "photo_kind": photo_kind,
         # ---- 每一次 OCR 的結果，對應資料表 ocr_results；新的接在後面 ----
         "ocr_results": [],
+        # ---- 每一次人工覆核，新的接在後面；模型的結果（ocr_results）不會被改動（docs/02 第 5.5 節）----
+        "reviews": [],
     }
     _write_json_atomically(folder / RECORD_FILE, record)
     return record
@@ -238,9 +251,9 @@ def image_path(record: dict[str, Any]) -> Path:
     return path if path.is_absolute() else ROOT / path
 
 
-def list_case_records(case_id: str) -> list[dict[str, Any]]:
+def list_all_records() -> list[dict[str, Any]]:
     """
-    列出某個案件的所有證據，依上傳時間排序（舊的在前）。
+    列出全部證據，依上傳時間排序（舊的在前）。主管的覆核收件匣用；誰看得到哪一筆，由 access.py 另外檢查。
     目前資料量小（展示用），直接掃過每個資料夾；接資料庫後改成查 evidence 資料表。
     """
     if not EVIDENCE_DIR.is_dir():
@@ -248,9 +261,21 @@ def list_case_records(case_id: str) -> list[dict[str, Any]]:
     records = []
     for folder in EVIDENCE_DIR.iterdir():
         record = load_record(folder.name) if folder.is_dir() else None
-        if record and record["case_id"] == case_id:
+        if record:
             records.append(record)
     return sorted(records, key=lambda record: record["created_at"])
+
+
+def list_case_records(case_id: str) -> list[dict[str, Any]]:
+    """列出某個案件的所有證據，依上傳時間排序（舊的在前）。"""
+    return [record for record in list_all_records() if record["case_id"] == case_id]
+
+
+def find_same_image(case_id: str, sha256: str) -> list[dict[str, Any]]:
+    """
+    同一個案件裡，原檔一模一樣（SHA-256 相同）的證據（docs/02 第 10 節：以 case_id + sha256 偵測重複上傳）。
+    """
+    return [record for record in list_case_records(case_id) if record["sha256"] == sha256]
 
 
 def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any], confidence: float | None,
@@ -263,9 +288,6 @@ def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any]
 
     參數 data 是契約第 4.2 節的欄位；confidence、processing_ms、warnings 是 API 回應外框要用的，
     一起存下來，之後查詢（GET）才能原樣回給使用者。
-
-    整段「讀出 → 追加 → 寫回」鎖住（locked()）：兩個請求同時存，兩筆都會留下（組長 10/5 審查 PR #32）。
-    等鎖超過 LOCK_TIMEOUT_SECONDS 秒丟 RecordBusy。
     """
     with locked(evidence_id):
         record = load_record(evidence_id)
@@ -288,6 +310,36 @@ def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any]
         record["ocr_results"].append(result)
         _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)
         return result
+
+
+def add_review(evidence_id: str, review: dict[str, Any]) -> dict[str, Any]:
+    """
+    把一次人工覆核接在這筆證據後面，回傳存下來的那一筆（docs/02 第 5.5 節）。
+
+    只新增、不修改：模型的辨識結果（ocr_results）原封不動，每一次覆核（誰、什麼時候、改了什麼、為什麼）
+    都留下來，才追溯得到「最後的值是模型讀的，還是人改的」。
+    內容由 review.py 組好；欄位包含稽核紀錄要的 actor、role、action、before、after、時間、request_id，
+    第 8 步接資料庫時，用同一份內容寫進共用的 audit log。
+    存下來的那一筆另外記 version：存完之後這筆紀錄的版本（record_version）。
+
+    「檢查有沒有人先改過 → 存」要在同一個 locked() 裡（router.py 的覆核就是這樣做）；
+    這裡自己也會上鎖，單獨呼叫一樣安全。
+    """
+    with locked(evidence_id):
+        record = load_record(evidence_id)
+        if record is None:
+            raise KeyError(evidence_id)
+        saved = {"review_id": str(uuid4()), "evidence_id": evidence_id, "case_id": record["case_id"],
+                 **review, "created_at": _now()}
+        record.setdefault("reviews", []).append(saved)
+        saved["version"] = record_version(record)
+        _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)
+        return saved
+
+
+def photo_kind(record: dict[str, Any]) -> str:
+    """設備畫面照片（device）或完工照片（completion）。第 4 步以前存的照片沒有這個欄位，都是設備畫面。"""
+    return record.get("photo_kind", "device")
 
 
 def latest_ocr_result(record: dict[str, Any]) -> dict[str, Any] | None:

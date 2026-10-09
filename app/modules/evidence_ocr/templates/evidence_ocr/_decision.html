@@ -1,0 +1,65 @@
+{#
+  覆核決定（照片頁「覆核」分頁的右下；只有能覆核的人看得到）。
+
+  按下去就是動作，不用先選再按送出：
+    確認無誤   → 還有格子沒核對、原圖載不出來：在按鈕旁邊用紅字說是哪幾格；都好了就直接送出
+    修正       → 格子變成可以編輯，下面出現理由和「送出修正」
+    其他處理   → 看不清楚請重拍／不是設備畫面／傳錯案件：下面出現理由和送出；送出前再確認一次（防呆 R9）
+  已經審過的照片，按鈕上面用一行顯示先前的覆核資訊；再送出一次就是重新覆核，舊的紀錄保留（防呆 R12）。
+#}
+<section class="border rounded p-3 mb-3" id="m2-decision" aria-label="覆核決定">
+  <div id="m2-review-form">
+    <h2 class="h6">覆核決定</h2>
+    {% if view.current %}
+    {# 已經審過：一行說明上次的決定（防呆 R12）；要改直接按下面的按鈕，紀錄會保留 #}
+    <div class="small mb-2" id="m2-last-review">
+      <span class="text-body-secondary">先前覆核資訊：</span>
+      <strong>{{ view.reviews[0].label }}</strong>・{{ view.reviews[0].reviewer }}・{{ view.reviews[0].created_at|taipei_time }}・理由：{{ view.reviews[0].reason }}
+    </div>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2">
+      <button type="button" class="btn btn-success m2-touch" id="m2-confirm">確認無誤</button>
+      <button type="button" class="btn btn-outline-primary m2-touch" id="m2-correct">修正</button>
+      <div class="dropdown">
+        <button class="btn btn-outline-secondary dropdown-toggle m2-touch" type="button" data-bs-toggle="dropdown"
+                aria-expanded="false" id="m2-more">其他處理</button>
+        <ul class="dropdown-menu">
+          <li><button class="dropdown-item" type="button" data-m2-decision="request_recapture">看不清楚，請重拍</button></li>
+          <li><button class="dropdown-item" type="button" data-m2-decision="reject_unrelated">不是設備畫面</button></li>
+          <li><button class="dropdown-item" type="button" data-m2-decision="reject_wrong_case">傳錯案件</button></li>
+        </ul>
+      </div>
+    </div>
+    {# 按「確認無誤」還不能送出時的提醒：直接寫在按鈕旁邊 #}
+    <div class="text-danger small mt-2" id="m2-confirm-error" role="alert" aria-live="assertive"></div>
+
+    {# 修正、其他處理：要寫理由，再送出 #}
+    <div class="border-top mt-3 pt-3 d-none" id="m2-panel">
+      <div class="fw-semibold" id="m2-panel-title"></div>
+      <div class="small text-body-secondary mb-2" id="m2-panel-hint"></div>
+      <label class="form-label small fw-semibold" for="m2-reason">理由（必填）</label>
+      <div class="d-flex flex-wrap gap-1 mb-1" id="m2-reason-options" aria-label="常用理由"></div>
+      <textarea class="form-control" id="m2-reason" rows="2" placeholder="可以補充說明，例如：反光蓋住最後一碼，放大確認是 7"></textarea>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        <span class="text-danger small me-auto" id="m2-panel-error" role="alert" aria-live="assertive"></span>
+        <button type="button" class="btn btn-outline-secondary m2-touch" id="m2-panel-cancel">取消</button>
+        <button type="button" class="btn btn-primary m2-touch" id="m2-panel-submit">送出</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# 駁回、要求重拍：送出前再確認一次（防呆 R9） #}
+<div class="modal fade" id="m2-confirm-modal" tabindex="-1" aria-labelledby="m2-confirm-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title fs-5" id="m2-confirm-title">確定要送出嗎？</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="取消"></button></div>
+      <div class="modal-body" id="m2-confirm-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="m2-confirm-ok">確定送出</button>
+      </div>
+    </div>
+  </div>
+</div>

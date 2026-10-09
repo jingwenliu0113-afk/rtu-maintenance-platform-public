@@ -1,0 +1,60 @@
+{#
+  M2 每一頁共用的外框：左邊選單＋麵包屑＋頁首（標題、一句說明、這一頁的主要按鈕）＋內容。
+  選單只列出現在這個帳號能用的項目（pages.py 的 menu_for）；不能用的不顯示。
+
+  子頁面要填的區塊：
+    title     瀏覽器分頁標題
+    crumbs    麵包屑「M2 照片辨識 ›」後面的部分（<li> 開頭）
+    heading   頁面標題
+    subheading 標題下面的一句說明
+    actions   標題右邊的按鈕（一頁最多一顆主要按鈕）
+    m2_content 頁面內容
+#}
+{% extends "base.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% block content %}
+{{ parts.styles() }}
+<div class="row g-4">
+  {# ---------- 左邊選單 ---------- #}
+  <aside class="col-lg-3 col-xl-2">
+    <nav class="m2-side" aria-label="M2 照片辨識的頁面">
+      <div class="m2-side-title">M2 照片辨識</div>
+      {% for group in menu %}
+      <div class="m2-side-group">{{ group.name }}</div>
+      <ul class="nav nav-pills flex-column gap-1">
+        {% for item in group.links %}
+        <li class="nav-item">
+          <a class="nav-link d-flex align-items-center{% if item.active %} active{% endif %}" href="{{ item.url }}"
+             {% if item.active %}aria-current="page"{% endif %}>
+            <span>{{ item.label }}</span>
+            {% if item.badge %}<span class="badge rounded-pill {{ 'text-bg-light' if item.active else 'text-bg-warning' }} ms-auto">{{ item.badge }}</span>{% endif %}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+    </nav>
+  </aside>
+
+  {# ---------- 右邊：這一頁 ---------- #}
+  <div class="col-lg-9 col-xl-10">
+    <nav aria-label="目前位置">
+      <ol class="breadcrumb small mb-1">
+        <li class="breadcrumb-item">M2 照片辨識</li>
+        {% block crumbs %}{% endblock %}
+      </ol>
+    </nav>
+    <header class="d-flex flex-wrap align-items-start gap-3 mb-3 pb-3 border-bottom">
+      <div class="min-w-0">
+        <h1 class="h4 mb-1 d-flex flex-wrap align-items-center gap-2">{% block heading %}{% endblock %}</h1>
+        <div class="text-body-secondary small">{% block subheading %}{% endblock %}</div>
+      </div>
+      <div class="ms-auto d-flex flex-wrap align-items-center gap-2">{% block actions %}{% endblock %}</div>
+    </header>
+    {% if moved_from %}
+    <div class="alert alert-info py-2 small" role="status">你目前登入的帳號不能使用「{{ moved_from }}」，已經帶你到這一頁。</div>
+    {% endif %}
+    {% block m2_content %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

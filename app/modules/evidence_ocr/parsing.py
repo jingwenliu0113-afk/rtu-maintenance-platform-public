@@ -35,6 +35,12 @@ PARSER_VERSION = "regex-v2"
 # 警報碼：畫面上寫成「ALARM E07」。E 加兩位數字，是資料集的自製代碼格式（generate_m2.py）。
 # 「ALARM NONE」不會被抽到，alarm_code 就是 None。
 ALARM_PATTERN = re.compile(r"\bALARM\s+(E\d{2})\b")
+# 單獨一個警報碼的格式（人工修正時檢查用，跟上面抽出來的格式一樣）
+ALARM_CODE_FORMAT = re.compile(r"E\d{2}")
+
+# 讀值的名稱和單位（下面的 READING_PATTERN 只認得這些；人工修正時也只能填這些）
+READING_NAMES = ("SAT", "RAT", "OAD")
+READING_UNITS = ("C", "%")
 
 # 讀值：「SAT 12.4 C」「RAT 22.0 C」「OAD 35 %」
 #   名稱：SAT（送風溫度）、RAT（回風溫度）、OAD（外氣風門開度）
