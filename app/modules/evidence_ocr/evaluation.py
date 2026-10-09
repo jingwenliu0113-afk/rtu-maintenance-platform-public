@@ -20,10 +20,11 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
 指標的定義（契約第 9 節；契約沒寫清楚的地方，在這裡寫明算法，並在報告上註明）：
 
     alarm_accuracy        可讀、而且答案有警報碼的照片中，輸出的警報碼完全一樣的比例。輸出 null（不敢填）也算沒答對。
-    cer_line              字元錯誤率（主要）：答案的每一行，到輸出文字裡找「最像的一段」，算要改幾個字（子字串編輯距離），
-                          加總後 ÷ 答案總字數。用一行一行比，是因為畫面是左右兩欄，整段照順序比會把「閱讀順序不同」算成錯字。
-                          限制：輸出多讀出來的雜字不扣分。
-    cer_whole             字元錯誤率（對照）：整段輸出文字跟整段答案直接算編輯距離 ÷ 答案字數。閱讀順序不同也算錯，會偏高。
+    cer_whole             字元錯誤率（主要，完整文字計分；組長 10/9 指示）：整段輸出文字跟整段答案直接算編輯距離
+                          ÷ 答案字數（可讀照片加總）。多讀出來的雜字、漏讀、閱讀順序不同，都會被扣分。
+    cer_line              字元錯誤率（對照，10/9 以前是主要）：答案的每一行，到輸出文字裡找「最像的一段」，
+                          算要改幾個字（子字串編輯距離），加總後 ÷ 答案總字數。不受左右兩欄閱讀順序影響，
+                          但輸出多讀出來的雜字不扣分，所以會偏低；只留著對照。
     reading_accuracy      可讀照片的每一個答案讀值，名稱、數值、單位全對才算對；沒輸出算沒對。另外列出「輸出了但錯」的筆數。
                           正確率的分母一律是「應該有的值」全部（組長 10/9：不能靠拒答讓數字變好看）。
     output_rate           有輸出的比例：應該有警報碼的照片中，有輸出警報碼（不管對錯）的比例；讀值同理。
@@ -39,7 +40,7 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
                           注意：API 對「還沒人工覆核」的結果，needs_human_review 一律是 true（docs/02 第 5.5 節），
                           如果拿它當「有標示」，兩個方法都會是 0%，沒有比較意義，所以這裡用 status。
                           baseline 沒有拒答，status 一律是 success，所以它讀錯的警報碼全部算進來。
-    relative_improvement  警報碼正確率或 CER（cer_line）至少一項相對改善 ≥ 10%，另一項不能變差超過 2 個百分點。
+    relative_improvement  警報碼正確率或 CER（完整文字 cer_whole）至少一項相對改善 ≥ 10%，另一項不能變差超過 2 個百分點。
     latency               每張的 processing_ms（方法自己量的時間，不含讀檔、解碼）。第一張先「暖機」跑一次，不算進 p95，
                           另外列出（契約第 12 節：首次載入時間要另外報告）。在 Windows 量的只能參考，正式數字要在 Mac 量。
 
@@ -73,7 +74,7 @@ PUBLISH_DIR = Path(__file__).resolve().parent / "reports"
 
 SPLITS = ("development", "validation", "holdout")
 # 契約第 9 節的最低門檻（報告上標「是否達標」用）
-TARGETS = {"alarm_accuracy": 0.90, "cer_line": 0.12, "reading_accuracy": 0.85, "unreadable_recall": 0.90,
+TARGETS = {"alarm_accuracy": 0.90, "cer_whole": 0.12, "reading_accuracy": 0.85, "unreadable_recall": 0.90,
            "unreadable_precision": 0.80, "high_confidence_error_rate": 0.05, "latency_p95_ms": 5000}
 # 相對改善的規則
 MIN_RELATIVE_IMPROVEMENT = 0.10
@@ -335,10 +336,10 @@ def relative_improvement(base: dict[str, Any], new: dict[str, Any]) -> dict[str,
     """
     契約第 9 節「相對 baseline 改善」：警報碼正確率或 CER 至少一項相對改善 ≥ 10%，另一項不能變差超過 2 個百分點。
         警報碼正確率的相對改善 = (改良 − baseline) ÷ baseline（baseline 是 0 時無法算「相對」，記成 None，另外看絕對差）
-        CER 的相對改善        = (baseline − 改良) ÷ baseline（CER 越低越好）
+        CER 的相對改善        = (baseline − 改良) ÷ baseline（用完整文字 CER；越低越好）
     """
     alarm_base, alarm_new = base["alarm_accuracy"]["rate"], new["alarm_accuracy"]["rate"]
-    cer_base, cer_new = base["cer_line"]["rate"], new["cer_line"]["rate"]
+    cer_base, cer_new = base["cer_whole"]["rate"], new["cer_whole"]["rate"]
     alarm_rel = (alarm_new - alarm_base) / alarm_base if alarm_base else None
     cer_rel = (cer_base - cer_new) / cer_base if cer_base else None
     alarm_ok = alarm_rel is not None and alarm_rel >= MIN_RELATIVE_IMPROVEMENT
@@ -397,7 +398,7 @@ def _target_mark(name: str, value: float | None) -> str:
     if value is None:
         return "—"
     target = TARGETS[name]
-    lower_is_better = name in ("cer_line", "high_confidence_error_rate", "latency_p95_ms")
+    lower_is_better = name in ("cer_whole", "high_confidence_error_rate", "latency_p95_ms")
     return "✅" if (value <= target if lower_is_better else value >= target) else "❌"
 
 
@@ -418,14 +419,14 @@ def markdown_report(report: dict[str, Any]) -> str:
              "## 契約第 9 節指標", "",
              "| 指標 | 契約門檻 | " + " | ".join(labels) + " | 改良版達標 |",
              "|---|---|" + "---|" * len(names) + "---|"]
-    rows = [("警報碼正確率", "≥ 90%", "alarm_accuracy"), ("CER（逐行，主要）", "≤ 12%", "cer_line"),
+    rows = [("警報碼正確率", "≥ 90%", "alarm_accuracy"), ("CER（完整文字，主要）", "≤ 12%", "cer_whole"),
             ("數值＋單位正確率", "≥ 85%", "reading_accuracy"), ("不可讀照片召回率", "≥ 90%", "unreadable_recall"),
             ("不可讀照片精確率", "≥ 80%", "unreadable_precision"), ("高信心錯誤率", "≤ 5%", "high_confidence_error_rate")]
     for label, target, key in rows:
         cells = " | ".join(_fmt_rate(metrics[name][key]) for name in names)
         mark = _target_mark(key, main[key].get("rate")) if main else "—"
         lines.append(f"| {label} | {target} | {cells} | {mark} |")
-    lines.append("| CER（整段，對照） | — | " + " | ".join(_fmt_rate(metrics[n]["cer_whole"]) for n in names) + " | — |")
+    lines.append("| CER（逐行，對照） | — | " + " | ".join(_fmt_rate(metrics[n]["cer_line"]) for n in names) + " | — |")
     lines.append("| 有輸出的比例（警報碼） | — | "
                  + " | ".join(_fmt_rate(metrics[n]["output_rate"]["alarm_code"]) for n in names) + " | — |")
     lines.append("| 有輸出的比例（讀值） | — | "
@@ -442,7 +443,7 @@ def markdown_report(report: dict[str, Any]) -> str:
         rel = report["relative_improvement"]
         lines += ["", "## 改良版相對 baseline 的改善", "",
                   f"- 警報碼正確率：相對 {rel['alarm_relative']}、絕對 {rel['alarm_absolute_change']}",
-                  f"- CER（逐行）：相對 {rel['cer_relative']}",
+                  f"- CER（完整文字）：相對 {rel['cer_relative']}",
                   f"- 規則（任一項相對改善 ≥ 10%，另一項不變差超過 2 個百分點）：{'✅ 通過' if rel['passed'] else '❌ 未通過'}"]
     lines += ["", "## 輸出了但錯的數量（安靜讀錯，最危險）", "",
               "| | " + " | ".join(labels) + " |", "|---|" + "---|" * len(names),
@@ -517,9 +518,10 @@ def publish(report: dict[str, Any], publish_dir: Path = PUBLISH_DIR) -> Path:
         raise ValueError("只有 development、validation 的報告可以提交；holdout 的結果只留在本機")
     out_dir = publish_dir / report["split"]
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "report.md").write_text(markdown_report(report), encoding="utf-8")
+    # newline="\n"：Windows 上 write_text 預設會把換行轉成 CRLF，指定 LF 才跟 Mac 產生的一樣（.gitattributes 也規定 LF）
+    (out_dir / "report.md").write_text(markdown_report(report), encoding="utf-8", newline="\n")
     content = json.dumps(publishable(report), ensure_ascii=False, indent=2, default=str)
-    (out_dir / "metrics.json").write_text(content + "\n", encoding="utf-8")
+    (out_dir / "metrics.json").write_text(content + "\n", encoding="utf-8", newline="\n")
     return out_dir
 
 
@@ -541,9 +543,9 @@ def main() -> int:
     out_dir = args.out or OUTPUT_DIR / f"{args.split}_{stamp}"
     out_dir.mkdir(parents=True, exist_ok=True)
     markdown = markdown_report(report)
-    (out_dir / "report.md").write_text(markdown, encoding="utf-8")
+    (out_dir / "report.md").write_text(markdown, encoding="utf-8", newline="\n")
     (out_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str),
-                                         encoding="utf-8")
+                                         encoding="utf-8", newline="\n")
     print(markdown)
     print(f"報告已存到：{out_dir}")
     if args.publish:

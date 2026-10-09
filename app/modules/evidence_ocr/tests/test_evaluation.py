@@ -96,7 +96,7 @@ def test_flagged_wrong_alarm_is_not_a_high_confidence_error():
 
 def test_relative_improvement_rule():
     def m(alarm, cer):
-        return {"alarm_accuracy": {"rate": alarm}, "cer_line": {"rate": cer}}
+        return {"alarm_accuracy": {"rate": alarm}, "cer_whole": {"rate": cer}, "cer_line": {"rate": 0.5}}
     assert evaluation.relative_improvement(m(0.5, 0.20), m(0.6, 0.21))["passed"], "警報碼 +20%，CER 只差 1 個百分點"
     assert not evaluation.relative_improvement(m(0.5, 0.20), m(0.6, 0.25))["passed"], "CER 變差 5 個百分點"
     assert evaluation.relative_improvement(m(0.0, 0.20), m(0.0, 0.10))["passed"], "baseline 是 0 時看 CER"
@@ -177,3 +177,45 @@ def test_published_report_has_no_per_image_text(tmp_path, labels_file):
 def test_holdout_report_cannot_be_published(tmp_path):
     with pytest.raises(ValueError, match="holdout"):
         evaluation.publish({"split": "holdout", "methods": {}}, tmp_path)
+
+
+# ---------- 組長 10/9：CER 改成完整文字計分 ----------
+# 原本主要的 CER 是「答案每一行到輸出裡找最像的一段」，多讀出來的雜字不扣分。改成整段輸出跟整段答案比。
+
+def test_main_cer_is_whole_text_and_extra_text_counts():
+    """輸出比答案多了一串雜字：完整文字 CER 要扣分（逐行的對照算法不扣，只當參考）。"""
+    rows = [label("A", "development", alarm="E07", text="ALARM E07")]
+    metrics = evaluation.compute_metrics(rows, {"A": output("E07", text="ALARM E07 JUNK TEXT")})
+    assert metrics["cer_whole"]["errors"] == len(" JUNK TEXT")
+    assert metrics["cer_line"]["errors"] == 0, "逐行的對照算法不扣多讀的字（這就是改算法的原因）"
+
+
+def test_relative_improvement_uses_whole_text_cer():
+    """相對改善要看完整文字 CER：逐行的變好但完整文字變差，不能算通過。"""
+    base = {"alarm_accuracy": {"rate": 0.5}, "cer_whole": {"rate": 0.20}, "cer_line": {"rate": 0.20}}
+    new = {"alarm_accuracy": {"rate": 0.5}, "cer_whole": {"rate": 0.30}, "cer_line": {"rate": 0.10}}
+    result = evaluation.relative_improvement(base, new)
+    assert result["cer_relative"] == -0.5 and not result["passed"]
+
+
+def test_report_labels_whole_text_cer_as_the_main_one(labels_file):
+    report = evaluation.evaluate("development", labels_file=labels_file,
+                                 load=lambda row: np.zeros((2, 2, 3), np.uint8),
+                                 methods={"improved": lambda pixels: output("E07")})
+    markdown = evaluation.markdown_report(report)
+    assert "| CER（完整文字，主要） | ≤ 12% |" in markdown
+    assert "| CER（逐行，對照） | — |" in markdown
+
+
+def test_published_files_use_lf_line_endings_on_every_platform(tmp_path, labels_file):
+    """
+    報告要用 LF 換行：Windows 上 Path.write_text 預設會轉成 CRLF，Mac 上重跑產生的檔案就會跟 Windows 的不一樣。
+    （專案的 .gitattributes 規定 eol=lf。）
+    """
+    report = evaluation.evaluate("development", labels_file=labels_file,
+                                 load=lambda row: np.zeros((2, 2, 3), np.uint8),
+                                 methods={"improved": lambda pixels: output("E07")})
+    out_dir = evaluation.publish(report, tmp_path)
+    for name in ("report.md", "metrics.json"):
+        assert b"\r\n" not in (out_dir / name).read_bytes(), name
+

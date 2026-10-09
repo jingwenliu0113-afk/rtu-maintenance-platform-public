@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 206,
-        "wall_ms": 207
+        "processing_ms": 220,
+        "wall_ms": 221
       },
       "metrics": {
         "images": 70,
@@ -110,9 +110,9 @@
           "unrelated → readable": 3
         },
         "latency_ms": {
-          "median": 192.0,
-          "p95": 2804,
-          "max": 3291
+          "median": 190.5,
+          "p95": 2654,
+          "max": 3269
         }
       },
       "failures": [
@@ -1055,9 +1055,9 @@
           "unrelated → unrelated": 3
         },
         "latency_ms": {
-          "median": 371.0,
-          "p95": 651,
-          "max": 1009
+          "median": 370.0,
+          "p95": 646,
+          "max": 995
         }
       },
       "failures": [
@@ -1592,9 +1592,9 @@
           "unrelated → unrelated": 3
         },
         "latency_ms": {
-          "median": 365.5,
-          "p95": 642,
-          "max": 1000
+          "median": 367.5,
+          "p95": 649,
+          "max": 1012
         }
       },
       "failures": [
@@ -2220,7 +2220,7 @@
     }
   },
   "run": {
-    "finished_at": "2026-10-09T07:12:33+00:00",
+    "finished_at": "2026-10-09T10:10:42+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {
@@ -2232,7 +2232,7 @@
   "relative_improvement": {
     "alarm_relative": 6.498,
     "alarm_absolute_change": 0.3171,
-    "cer_relative": 0.4753,
+    "cer_relative": 0.6295,
     "passed": true
   }
 }

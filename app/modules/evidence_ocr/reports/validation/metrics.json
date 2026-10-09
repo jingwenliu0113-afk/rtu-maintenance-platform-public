@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 230,
-        "wall_ms": 232
+        "processing_ms": 212,
+        "wall_ms": 213
       },
       "metrics": {
         "images": 20,
@@ -110,9 +110,9 @@
           "unrelated → readable": 1
         },
         "latency_ms": {
-          "median": 876.5,
-          "p95": 2749,
-          "max": 7935
+          "median": 843.0,
+          "p95": 2722,
+          "max": 7916
         }
       },
       "failures": [
@@ -361,8 +361,8 @@
       "model_version": "improved+screen-v1+quality-v2+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v1",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 380,
-        "wall_ms": 382
+        "processing_ms": 395,
+        "wall_ms": 397
       },
       "metrics": {
         "images": 20,
@@ -467,9 +467,9 @@
           "unrelated → needs_recapture": 1
         },
         "latency_ms": {
-          "median": 369.5,
-          "p95": 797,
-          "max": 2344
+          "median": 380.0,
+          "p95": 796,
+          "max": 2304
         }
       },
       "failures": [
@@ -585,8 +585,8 @@
       "model_version": "improved+screen-v1+quality-v2+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 381,
-        "wall_ms": 382
+        "processing_ms": 372,
+        "wall_ms": 374
       },
       "metrics": {
         "images": 20,
@@ -691,9 +691,9 @@
           "unrelated → needs_recapture": 1
         },
         "latency_ms": {
-          "median": 374.0,
-          "p95": 803,
-          "max": 2271
+          "median": 369.5,
+          "p95": 792,
+          "max": 2297
         }
       },
       "failures": [
@@ -880,7 +880,7 @@
     }
   },
   "run": {
-    "finished_at": "2026-10-09T07:13:28+00:00",
+    "finished_at": "2026-10-09T10:11:36+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {
@@ -892,7 +892,7 @@
   "relative_improvement": {
     "alarm_relative": null,
     "alarm_absolute_change": 0.3636,
-    "cer_relative": 0.3397,
+    "cer_relative": 0.5805,
     "passed": true
   }
 }
