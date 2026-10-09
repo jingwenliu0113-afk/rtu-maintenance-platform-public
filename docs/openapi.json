@@ -346,7 +346,7 @@
         "type": "object"
       },
       "EvidenceReviewRequest": {
-        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值（例如 alarm_code、readings），decision 為 correct 時必填。",
+        "description": "人工覆核請求（docs/02 第 5.5 節）。缺了必填欄位，會自動回 400 ErrorEnvelope。\n\nreviewer_id 只供顯示與稽核比對；真正身分與權限取自登入的 session（docs/06 第 3 節），\nreviewer_id 跟登入的人不一樣就擋下。\ncorrections 是修正後的值，decision 為 correct 時必填，格式：\n    {\"alarm_code\": \"E07\" 或 null（畫面上沒有警報碼）, \"readings\": [{\"name\": \"SAT\", \"value\": 18.4, \"unit\": \"C\"}]}\n理由（reason）必填，不能只有空白。\nexpected_version 選填：送出的人看到的版本（GET 回應 data.version）；跟現在的版本不一樣回 409 VERSION_CONFLICT，\n避免開著舊頁面的人蓋掉別人後來的判斷。",
         "properties": {
           "corrections": {
             "additionalProperties": true,
@@ -362,6 +362,19 @@
             ],
             "title": "Decision",
             "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "選填。送出前看到的版本（GET /evidence/{evidence_id} 的 data.version）；中間有人重新辨識或覆核過就回 409 VERSION_CONFLICT，請重新載入再覆核。",
+            "title": "Expected Version"
           },
           "reason": {
             "title": "Reason",
@@ -1308,7 +1321,7 @@
     },
     "/api/v1/cases/{case_id}/evidence": {
       "get": {
-        "description": "列出案件證據，供後續模組依 evidence_id 引用。目前固定回傳假資料那一筆。\n要先登入（沒登入 401）；這個人能不能看這個案件，接資料庫時再查（組長 10/1 決定）。",
+        "description": "列出案件的所有證據（依上傳時間），供後續模組依 evidence_id 引用。\n每筆附上最新一次 OCR 的品質狀態、警報碼與現在的覆核狀態；還沒辨識的是空值。\nalarm_code 是模型讀到的，reviewed_alarm_code 是人工確認或修正後的（沒有就是 null），value_source 說明要用哪一個；\nneeds_human_review 是這一筆還要不要人工覆核（confirmed、corrected 以外都要）。\n權限：報修者、主管、技師、稽核，而且要能存取這個案件（看不到一律 404）；Demo 管理 403。\nGolden Case 的假資料案件會多列出假資料那一筆。",
         "operationId": "list_case_evidence_api_v1_cases__case_id__evidence_get",
         "parameters": [
           {
@@ -1361,7 +1374,7 @@
     },
     "/api/v1/cases/{case_id}/evidence/images": {
       "post": {
-        "description": "上傳設備畫面圖片並建立 evidence_id。目前只讀進來看格式與大小，不存檔，回傳固定假資料。\n只有登入的報修者或主管可以上傳（沒登入 401、其他角色 403）；超過 10 MB 回 400。",
+        "description": "上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。\n\n檢查順序：登入（沒登入 401）→ 角色（報修者、主管、技師，其他 403）→ case_id 格式 →\n案件存在而且這個人能存取（共用的案件權限：報修者只能傳自己報修的案件、技師只能傳指派給自己的案件；\n看不到一律 404）→ 案件還沒結束（已結案、已拒絕回 409）→ 宣稱的格式 → 大小 ≤ 10 MB →\n檔案開頭真的是 JPEG／PNG／WebP → 能解碼 → 短邊至少 200 px。\n不合格回 400，錯誤代碼見 image_files.py；不合格的檔案不會被存下來。\n\n技師上傳的是完工照片：只存檔，不需要辨識和覆核，給 M5 的完工附件引用。\n同一個案件已經有一模一樣的照片（SHA-256 相同）時，照樣存成新的一筆，並在 warnings 提醒（docs/02 第 10 節）。\nasset_id 只當關聯資料，辨識時完全不會用到。",
         "operationId": "upload_evidence_image_api_v1_cases__case_id__evidence_images_post",
         "parameters": [
           {
@@ -1611,7 +1624,7 @@
         ]
       },
       "patch": {
-        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n稽核紀錄在第 8 步接資料庫時一起寫。",
+        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n改了哪些欄位、改前改後，寫進稽核紀錄（docs/01 第 5.1 節），跟草稿在同一個交易。",
         "operationId": "patch_intake_api_v1_cases__case_id__intake_patch",
         "parameters": [
           {
@@ -1674,7 +1687,7 @@
     },
     "/api/v1/cases/{case_id}/intake/messages": {
       "post": {
-        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次。",
+        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次：先認出是重複的，回傳目前的草稿，不存、不寫稽核紀錄，\n在 NEEDS_INFORMATION 也不算補交。存了新訊息就寫稽核紀錄（哪則訊息、改了哪些欄位），跟草稿在同一個交易。",
         "operationId": "post_intake_message_api_v1_cases__case_id__intake_messages_post",
         "parameters": [
           {
@@ -1737,7 +1750,7 @@
     },
     "/api/v1/cases/{case_id}/intake/submit": {
       "post": {
-        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。\n這一步狀態先改在記憶體裡；第 8 步改用 app/common/case_state.py。",
+        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS\n（app/common/case_state.py 的 submit_intake）。同一個交易裡把欄位存進共用的 case_inputs\n（case_input_id 就是 intake_id；再送出 version 加一），M5 用 intake_id 讀。地點、設備對照共用名冊。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。",
         "operationId": "submit_intake_api_v1_cases__case_id__intake_submit_post",
         "parameters": [
           {
@@ -2136,7 +2149,7 @@
     },
     "/api/v1/evidence/{evidence_id}": {
       "get": {
-        "description": "取得原圖中繼資料、OCR 結果、信心與覆核狀態。目前只有假資料那一筆。\n要先登入（沒登入 401）；證據是不是屬於這個人能看的案件，接資料庫時再查（組長 10/1 決定）。",
+        "description": "取得原圖中繼資料、最新一次的 OCR 結果、信心與覆核狀態。還沒做過 OCR 時，辨識欄位是空值。\n\nreview_status 是「最新一次辨識結果」現在的覆核狀態；模型讀到的值不會因為人工修正而改變（docs/02 第 5.5 節）。\nalarm_code、readings 等辨識欄位照契約第 4.2 節，一律是模型的輸出；另外附上 model_result（模型讀到的）、\nreviewed_result（人工確認或修正後的，沒有就是 null）、value_source（\"human_review\" 表示要用 reviewed_result）。\nversion 是現在的版本，覆核時當 expected_version 送回來。\n還沒經過人工確認或修正時，needs_human_review 一律是 true（docs/02 第 5.5 節：後續模組要收到警示）。\n權限：報修者、主管、技師、稽核，而且要能存取這張照片的案件（看不到一律 404）；Demo 管理 403。",
         "operationId": "get_evidence_api_v1_evidence__evidence_id__get",
         "parameters": [
           {
@@ -2189,7 +2202,7 @@
     },
     "/api/v1/evidence/{evidence_id}/ocr": {
       "post": {
-        "description": "品質檢查、畫面校正、OCR 與結構化解析。目前回傳固定假資料，格式照 docs/02 第 5.2 節。\n只有登入的報修者或主管可以執行（沒登入 401、其他角色 403）。",
+        "description": "對一張已上傳的圖片做辨識。第 3 步是 baseline：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值，\n不做品質檢查、螢幕定位與前處理（docs/02 第 7.1 節），輸出格式照第 4.2 節。\n\n權限：主管可以辨識能存取的案件裡的照片；報修者只能辨識自己上傳的照片；其他角色 403；\n看不到的案件一律 404。\nOCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。\n每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。\n案件已結案或已拒絕回 409 CASE_CLOSED（不能再重新辨識）。",
         "operationId": "run_evidence_ocr_api_v1_evidence__evidence_id__ocr_post",
         "parameters": [
           {
@@ -2206,12 +2219,183 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "case_id": "11111111-1111-4111-8111-111111111111",
+                  "confidence": 0.92,
+                  "created_at": "2026-10-05T09:12:00+08:00",
+                  "data": {
+                    "alarm_box": [
+                      163,
+                      150,
+                      214,
+                      171
+                    ],
+                    "alarm_code": "E23",
+                    "evidence_id": "22222222-2222-4222-8222-222222222222",
+                    "field_confidence": {
+                      "OAD": 0.88,
+                      "RAT": 0.9,
+                      "SAT": 0.91,
+                      "alarm_code": 0.96
+                    },
+                    "normalized_text": "RTU CONTROL UNIT RTU-02 ALARM E23 SAT 13.9 C OAD 100 % RAT 20.2 C STATUS FAULT",
+                    "quality_issues": [],
+                    "quality_status": "readable",
+                    "raw_text": "RTU CONTROL  UNIT RTU-02  ALARM E23  SAT 13.9 C  OAD 100 %  RAT 20.2 C  STATUS FAULT",
+                    "readings": [
+                      {
+                        "bbox": [
+                          55,
+                          190,
+                          232,
+                          211
+                        ],
+                        "confidence": 0.91,
+                        "name": "SAT",
+                        "unit": "C",
+                        "value": 13.9
+                      },
+                      {
+                        "bbox": [
+                          335,
+                          190,
+                          494,
+                          211
+                        ],
+                        "confidence": 0.88,
+                        "name": "OAD",
+                        "unit": "%",
+                        "value": 100
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          230,
+                          232,
+                          251
+                        ],
+                        "confidence": 0.9,
+                        "name": "RAT",
+                        "unit": "C",
+                        "value": 20.2
+                      }
+                    ],
+                    "review_status": "unreviewed",
+                    "screen_region": [
+                      [
+                        22,
+                        20
+                      ],
+                      [
+                        618,
+                        20
+                      ],
+                      [
+                        618,
+                        340
+                      ],
+                      [
+                        22,
+                        340
+                      ]
+                    ],
+                    "sha256": "aeacf8aff51f2b4dfdbce4ca8ba0dca5bfbadcfd35c4a885cc7f832a26f22cb0",
+                    "text_blocks": [
+                      {
+                        "bbox": [
+                          52,
+                          48,
+                          247,
+                          69
+                        ],
+                        "confidence": 0.93,
+                        "text": "RTU CONTROL"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          110,
+                          250,
+                          131
+                        ],
+                        "confidence": 0.92,
+                        "text": "UNIT RTU-02"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          150,
+                          214,
+                          171
+                        ],
+                        "confidence": 0.96,
+                        "text": "ALARM E23"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          190,
+                          232,
+                          211
+                        ],
+                        "confidence": 0.91,
+                        "text": "SAT 13.9 C"
+                      },
+                      {
+                        "bbox": [
+                          335,
+                          190,
+                          494,
+                          211
+                        ],
+                        "confidence": 0.88,
+                        "text": "OAD 100 %"
+                      },
+                      {
+                        "bbox": [
+                          55,
+                          230,
+                          232,
+                          251
+                        ],
+                        "confidence": 0.9,
+                        "text": "RAT 20.2 C"
+                      },
+                      {
+                        "bbox": [
+                          335,
+                          230,
+                          548,
+                          251
+                        ],
+                        "confidence": 0.94,
+                        "text": "STATUS FAULT"
+                      }
+                    ]
+                  },
+                  "evidence": [
+                    {
+                      "id": "22222222-2222-4222-8222-222222222222",
+                      "sha256": "aeacf8aff51f2b4dfdbce4ca8ba0dca5bfbadcfd35c4a885cc7f832a26f22cb0",
+                      "type": "image"
+                    }
+                  ],
+                  "model_version": "baseline-raw+tesseract-5.5.3+regex-v2",
+                  "module": "evidence_ocr",
+                  "needs_human_review": true,
+                  "processing_ms": 210,
+                  "request_id": "00000000-0000-4000-8000-000000000001",
+                  "status": "success",
+                  "warnings": [
+                    "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+                  ]
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SuccessEnvelope"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）"
           },
           "400": {
             "content": {
@@ -2242,7 +2426,7 @@
     },
     "/api/v1/evidence/{evidence_id}/review": {
       "patch": {
-        "description": "人工確認、修正、駁回或要求重拍。model_result 保留模型原始結果，reviewed_result 是人工的判斷。\n只有登入的報修者或主管可以覆核（沒登入 401、其他角色 403），reviewer_id 要跟登入的人一樣（不一樣 403）。\n「報修者只能覆核自己上傳的圖」要等接上資料庫才能檢查。",
+        "description": "人工確認、修正、駁回或要求重拍（docs/02 第 5.5 節）。覆核的是這張照片「最新一次的辨識結果」。\n\nmodel_result 是模型原始結果（不會被改動），reviewed_result 是人工判斷後的值（駁回、要求重拍時是 null）。\n修正以目前的有效值為基底：沒填的欄位沿用上一次確認或修正後的值，不會被還原成模型的值。\n權限：主管要能存取這張照片的案件；報修者要同時符合「目前仍能存取該案件」和「照片是自己上傳的」\n（不是自己上傳的回 403 NOT_UPLOADER）；其他角色 403。reviewer_id 要跟登入的人一樣（不一樣 403）。\n案件已結案或已拒絕回 409 CASE_CLOSED（照片和紀錄照樣看得到，只是不能再改）。\n還沒辨識過回 409 OCR_NOT_RUN。理由必填（空白回 400 REASON_REQUIRED）；修正值格式不對回 400 INVALID_CORRECTIONS；\n選了修正但值跟目前的值一樣回 400 CORRECTIONS_UNCHANGED。\n有帶 expected_version 而且跟現在的版本不一樣，回 409 VERSION_CONFLICT（有人先重新辨識或覆核過了）。\n重送：同一個人用同一個 Idempotency-Key 重送，回傳原本那一筆（中間有別人覆核過也一樣，不會蓋掉）；\n同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。沒帶 key 時，跟最新一筆一模一樣才算重送。\n從讀取到存檔整段鎖住這筆證據：兩個人同時覆核，兩筆都會留下（或其中一個因為版本不符被擋下）。",
         "operationId": "review_evidence_api_v1_evidence__evidence_id__review_patch",
         "parameters": [
           {
@@ -2252,6 +2436,26 @@
             "schema": {
               "title": "Evidence Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -2515,6 +2719,66 @@
           }
         },
         "summary": "Line Simulator Events",
+        "tags": [
+          "M1 報修受理"
+        ]
+      }
+    },
+    "/api/v1/integrations/line/notifications/dispatch": {
+      "post": {
+        "description": "把 M5 放進 notifications 表、還沒送到的狀態通知送出去（notify.py）：只送案件代碼、簡化狀態、內部連結三格。\n送到了 sent；送不出去 failed、attempts 加一、last_error 寫原因，之後再按會重試（試滿 5 次就不再試）。\n主管或 Demo 管理可以按（也可以用指令 python -m app.modules.intake.notify）。\n接受 Idempotency-Key（docs/06 第 5.1 節）：同一個人用同一個 key 重送，回傳第一次的結果，不會再送一次。\n回應只有每一筆通知的 ID 和結果，不放 LINE 使用者識別值、案件代碼。",
+        "operationId": "dispatch_notifications_api_v1_integrations_line_notifications_dispatch_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Dispatch Notifications",
         "tags": [
           "M1 報修受理"
         ]

@@ -18,11 +18,11 @@
 規則版和第 6 步的 AI 比較才是同一套標準。
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-from app.modules.intake import roster
+from app.modules.intake.roster import SEED, Roster
 from app.modules.intake.rules import GENERAL, IMPACT_ORDER, Extraction, Finding, extract
 
 SCHEMA_VERSION = "1.0"
@@ -377,8 +377,8 @@ class IntakeDraft:
         """問過兩次還是沒有答案的欄位：交給人工，案件要轉「需要補充資料」。"""
         return sorted(name for name in self.missing_fields() if self.ask_counts.get(name, 0) >= MAX_ASKS)
 
-    def submit_blockers(self) -> list[str]:
-        """不能送出分析的原因（docs/01 第 4.3 節），空的才可以送。"""
+    def submit_blockers(self, roster: Roster = SEED) -> list[str]:
+        """不能送出分析的原因（docs/01 第 4.3 節），空的才可以送。正式送出時傳入讀自資料庫的名冊。"""
         missing = set(self.missing_fields())
         fields = self.output_fields()
         blockers = []
@@ -432,6 +432,30 @@ class IntakeDraft:
         if value is None:
             return {"level": "warning", "message": "還沒確認現場有沒有煙霧、火花、焦味等安全疑慮。"}
         return None
+
+    def reopen(self) -> None:
+        """退回補資料（NEEDS_INFORMATION → INTAKE_DRAFT）：可以再改、再送出一次。"""
+        self.submitted = False
+
+    # 這兩個是集合：JSON 沒有集合，存成排序過的清單，讀回來再轉回集合（沒有型別註記，不是 dataclass 欄位）
+    _SET_FIELDS = ("safety_categories", "answered_unknown")
+
+    def to_json(self) -> dict[str, Any]:
+        """整份草稿轉成可以存進資料庫 JSONB 的樣子（第 8 步：intake_drafts.draft）；from_json 讀回來會一模一樣。"""
+        data = asdict(self)
+        for name in self._SET_FIELDS:
+            data[name] = sorted(data[name])
+        return data
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "IntakeDraft":
+        data = dict(data)
+        data["fields"] = {name: FieldState(**state) for name, state in data["fields"].items()}
+        if data.get("impact_before_safety") is not None:
+            data["impact_before_safety"] = FieldState(**data["impact_before_safety"])
+        for name in cls._SET_FIELDS:
+            data[name] = set(data[name])
+        return cls(**data)
 
     def to_data(self, intake_id: str, case_code: str, case_state: str) -> dict[str, Any]:
         """回應 data 的內容，格式照 docs/01 第 5.3 節。"""

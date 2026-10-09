@@ -30,8 +30,9 @@ class FakeLine:
         self.status = status
         self.error = error
 
-    def post(self, url: str, payload: dict, token: str, timeout: float) -> int:
-        self.calls.append({"url": url, "payload": payload, "token": token, "timeout": timeout})
+    def post(self, url: str, payload: dict, token: str, timeout: float, retry_key: str | None = None) -> int:
+        self.calls.append({"url": url, "payload": payload, "token": token, "timeout": timeout,
+                           "retry_key": retry_key})
         if self.error is not None:
             raise self.error
         return self.status
@@ -52,6 +53,9 @@ def fake(monkeypatch) -> FakeLine:
 
 
 TEXT = [{"type": "text", "text": "已建立報修"}]
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 
 # --------------------------------------------------------------------------
@@ -106,28 +110,19 @@ def test_only_the_line_api_host_is_allowed():
 # --------------------------------------------------------------------------
 
 def test_notify_reporter_pushes_the_whitelisted_status(fake):
-    record = store.create(reporter_id=None, line_user_id=USER_1)
-    delivery = line_api.notify_reporter(record)
+    """M5 通知的三格（案件代碼、簡化狀態、內部連結）套進「查詢」那句白名單模板，主動送給報修者。"""
+    link = "/demo/intake?case_code=ABC234"
+    delivery = line_api.notify_reporter(USER_1, "ABC234", "已安排技師", link)
     assert delivery.status == "sent"
     payload = fake.calls[0]["payload"]
     assert payload["to"] == USER_1
-    assert payload["messages"] == line.build_replies("status", record)
-    text = payload["messages"][0]["text"]
-    assert record.case_code in text and line.link_for(record.case_code) in text
+    assert payload["messages"] == [{"type": "text", "text": line.TEMPLATES["status"].format(
+        case_code="ABC234", status_label="已安排技師", link=link)}]
 
 
 def test_case_started_on_the_internal_page_has_no_line_user(fake):
-    record = store.create(reporter_id="demo-reporter-01")
-    delivery = line_api.notify_reporter(record)
+    delivery = line_api.notify_reporter(None, "ABC234", "已安排技師", "/demo/intake?case_code=ABC234")
     assert (delivery.status, delivery.detail) == ("skipped", "no_line_user")
-    assert fake.calls == []
-
-
-def test_only_case_templates_can_be_pushed(fake):
-    """主動送的只能是案件狀態，不能拿來送其他句子。"""
-    record = store.create(reporter_id=None, line_user_id=USER_1)
-    with pytest.raises(ValueError):
-        line_api.notify_reporter(record, "help")
     assert fake.calls == []
 
 
@@ -186,8 +181,9 @@ def test_failed_reply_is_sent_again_when_line_redelivers_the_event(monkeypatch):
 class ExpiredReplyToken(FakeLine):
     """replyToken 已經過期或用過：reply 回 400，push 照常。LINE 晚一點才重送的事件常常是這樣。"""
 
-    def post(self, url: str, payload: dict, token: str, timeout: float) -> int:
-        self.calls.append({"url": url, "payload": payload, "token": token, "timeout": timeout})
+    def post(self, url: str, payload: dict, token: str, timeout: float, retry_key: str | None = None) -> int:
+        self.calls.append({"url": url, "payload": payload, "token": token, "timeout": timeout,
+                           "retry_key": retry_key})
         return 400 if url.endswith("/reply") else 200
 
 
@@ -230,3 +226,40 @@ def test_simulator_never_calls_line(fake):
     assert response.status_code == 200
     assert response.json()["data"]["results"][0]["delivery"] == {"status": "skipped", "detail": "simulator"}
     assert fake.calls == []
+
+
+# ---------- 組長 10/9：主動推播帶 X-Line-Retry-Key，LINE 擋掉重複 ----------
+
+def test_http_transport_sends_the_retry_key_header(monkeypatch):
+    """真的連線那一層：retry key 放在 X-Line-Retry-Key 標頭（不會真的連到 LINE）。"""
+    sent = []
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class Opener:
+        def open(self, request, timeout):
+            sent.append(request)
+            return Response()
+
+    monkeypatch.setattr(line_api, "_OPENER", Opener())
+    key = "123e4567-e89b-12d3-a456-426614174000"
+    assert line_api.HttpTransport().post(f"{line_api.API_BASE}/push", {}, TOKEN, 1, retry_key=key) == 200
+    assert sent[0].get_header("X-line-retry-key") == key
+    line_api.HttpTransport().post(f"{line_api.API_BASE}/push", {}, TOKEN, 1)
+    assert sent[1].get_header("X-line-retry-key") is None, "沒給 retry key 就不帶這個標頭"
+
+
+def test_409_counts_as_sent_only_with_a_retry_key(fake):
+    """帶 retry key 的 409 = LINE 上次已經收下了；沒帶 retry key 的 409 還是失敗。"""
+    fake.status = 409
+    key = "123e4567-e89b-12d3-a456-426614174000"
+    assert line_api.push(USER_1, [], retry_key=key) == line_api.Delivery("sent", line_api.ALREADY_ACCEPTED)
+    assert line_api.push(USER_1, []) == line_api.Delivery("failed", "HTTP 409")
+    assert [call["retry_key"] for call in fake.calls] == [key, None]

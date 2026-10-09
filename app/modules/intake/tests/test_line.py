@@ -8,7 +8,7 @@ LINE 資料白名單與安全測試（G2）：
 - 真實 webhook 沒設定 secret 回 503、簽章不對回 401，內容完全不處理
 - 模擬器和真實 webhook 走同一套處理
 
-不需要資料庫（第 2 步資料存在記憶體）。
+要用資料庫（第 8 步：案件存在共用資料庫）：本機先 docker compose up -d；沒啟動會跳過，GitHub 自動檢查一定會跑。
     pytest app/modules/intake/tests/test_line.py -q
 """
 
@@ -31,6 +31,7 @@ from app.modules.intake import line
 from app.modules.intake.pages import pages
 from app.modules.intake.router import router
 from app.modules.intake.store import store
+from app.modules.work_order.store import set_case_state
 from app.web import install_web
 
 app = FastAPI()
@@ -46,6 +47,9 @@ USER_2 = "U4af4980629bbbbbbbbbbbbbbbbbbbbbb2"
 SECRET = "test-channel-secret"
 SIMULATOR = "/api/v1/integrations/line-simulator/events"
 WEBHOOK = "/api/v1/integrations/line/webhook"
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 
 @pytest.fixture(autouse=True)
@@ -149,7 +153,7 @@ def test_other_line_user_cannot_query_the_case():
 
 def test_status_follows_the_case_state():
     code = start_case(USER_1)
-    store.get_by_code(code).case_state = "ASSIGNED"
+    set_case_state(store.get_by_code(code).case_id, "ASSIGNED")   # 布置成 M5 已經派工（M5 給測試用的工具）
     assert "已安排技師" in reply_text(simulate(event(f"查詢 {code}", USER_1))), "跟 M5 通知用同一份簡化狀態"
 
 
@@ -341,3 +345,46 @@ def test_simulator_page_renders():
     html = login("reporter_a").get("/demo/intake/line-simulator").text
     assert 'id="sim-form"' in html and 'id="sim-offline"' in html and 'id="quick-resend"' in html
     assert TestClient(app).get("/demo/intake/line-simulator").status_code == 401
+
+
+SIM_USER_1 = "Usim00000000000000000000000000001"   # pages.SIMULATED_LINE_USERS 的第一個
+
+
+def test_simulator_page_lists_the_notifications_it_received(monkeypatch):
+    """第 8 步：M5 的狀態通知送到模擬器的案件（notify.py），模擬器頁看得到；收件人只顯示模擬使用者的名稱。"""
+    link = "/demo/intake?case_code=ABC234"
+    text = line.TEMPLATES["status"].format(case_code="ABC234", status_label="已安排技師", link=link)
+    monkeypatch.setattr(store, "simulator_outbox", [
+        {"user": line.user_tag(SIM_USER_1), "text": text, "link": link, "at": "2026-10-08T15:00:00+00:00"},
+        {"user": "ffffffff", "text": text, "link": link, "at": "2026-10-08T15:01:00+00:00"},
+    ])
+    html = login("supervisor_a").get("/demo/intake/line-simulator").text
+    section = html.split('id="sim-notifications"')[1].split("</section>")[0]
+    assert "已安排技師" in section and f'href="{link}"' in section
+    assert "模擬 LINE 使用者 1" in section and "其他 LINE 使用者（代號 ffffffff）" in section
+    assert section.index("2026-10-08 23:01:00") < section.index("2026-10-08 23:00:00"), "新的在上面，台北時間"
+    assert 'id="dispatch-button"' in html
+
+
+def test_simulator_page_without_notifications(monkeypatch):
+    monkeypatch.setattr(store, "simulator_outbox", [])
+    html = login("reporter_a").get("/demo/intake/line-simulator").text
+    assert "還沒有收到通知" in html
+
+
+# ---------- 第 8 步：送到 LINE 的連結前面接公司內部／VPN 網址（INTAKE_INTERNAL_BASE_URL） ----------
+
+@pytest.mark.parametrize("base, expected", [
+    (None, "/demo/intake?case_code=ABC234"),
+    ("https://intra.example", "https://intra.example/demo/intake?case_code=ABC234"),
+    ("https://intra.example/rtu/", "https://intra.example/rtu/demo/intake?case_code=ABC234"),
+    ("https://someone:secret@intra.example", "/demo/intake?case_code=ABC234"),   # 不能帶登入資訊
+    ("https://intra.example/?token=abc", "/demo/intake?case_code=ABC234"),
+    ("ftp://intra.example", "/demo/intake?case_code=ABC234"),
+])
+def test_public_link_adds_the_internal_base_url(monkeypatch, base, expected):
+    if base is None:
+        monkeypatch.delenv(line.BASE_URL_ENV, raising=False)
+    else:
+        monkeypatch.setenv(line.BASE_URL_ENV, base)
+    assert line.public_link("ABC234") == expected

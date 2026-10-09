@@ -11,10 +11,6 @@
   ],
   "pending": [
     {
-      "owner": "M1",
-      "item": "做完第 2 步後，確認規則抓得到步驟 2 的欄位；定好影響程度的分級後，補上「整層三十幾個人都受影響」的預期"
-    },
-    {
       "owner": "M2",
       "item": "確認辨識得出 inputs/m2_panel_alarm_E23.png 的 RTU-02、警報 E23、SAT 13.9、OAD 100、RAT 20.2"
     },
@@ -65,16 +61,18 @@
         ],
         "fields": {
           "site_code": "TY-OFFICE-01",
-          "site_name": "桃園辦公室",
           "asset_id": "RTU-02",
           "observed_at_unknown": true,
+          "impact_level": "medium",
           "safety_concern": false
         },
         "symptom_mentions": [
           "不冷"
         ],
         "must_see": [
-          "只追問還缺的欄位（地點、設備、症狀等），已經講過的不重問"
+          "只追問還缺的欄位（地點、設備、症狀等），已經講過的不重問",
+          "報修頁的地點顯示代碼和共用名冊裡的名稱「TY-OFFICE-01 桃園辦公室」（site_name 不是 M1 的輸出欄位，名稱是畫面用名冊對出來的）",
+          "影響程度「整層三十幾個人都受影響」判 medium（多人明顯不舒服、工作還能進行；M1 負責人 2026-10-08 確認）"
         ]
       }
     },
@@ -239,7 +237,7 @@
       "kind": "low_quality_image",
       "module": "M2",
       "input": {
-        "image": "inputs/m2_panel_blurred.png"
+        "image": "inputs/m2_panel_blurred.jpeg"
       },
       "expected": "拒絕辨識或要求人工確認，不硬猜文字"
     },
@@ -299,12 +297,12 @@
     {
       "asset_id": "m2_panel_blurred",
       "status": "ready",
-      "path": "inputs/m2_panel_blurred.png",
-      "source": "data_factory/releases/draft-v001/m2/images/negative/m2_negative_001.png（合成的模糊負例）",
+      "path": "inputs/m2_panel_blurred.jpeg",
+      "source": "data_factory/releases/draft-v001/m2/images/negative/m2_negative_001.jpeg（手機實拍的模糊負例：整個螢幕晃動模糊、字讀不出來；development；10/6 PR #36 從合成圖換成實拍，Golden Case 跟著換）",
       "source_version": "draft-v001",
       "data_factory_id": "M2-NEG-001",
       "owner": "組長",
-      "sha256": "b89e8c7a44cb37196a44b492bc3fdb3f041603ac7a66a6033d2944e956cdcb29"
+      "sha256": "01910710a69fd86a599c777616943ca51d04c6ddf0b4183f4c877d4557171ad3"
     },
     {
       "asset_id": "m3_sensor_fragment",

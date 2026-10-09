@@ -1,0 +1,132 @@
+{#
+  一張照片 /demo/evidence/{evidence_id}（pages.py 的 evidence_detail）。整合頁、M5 工單連過來的就是這一頁。
+
+  一次只看一件事，分成三個分頁：
+    覆核（唯讀角色叫「辨識結果」）：左邊原圖（疊上螢幕範圍、文字區塊、欄位位置），右邊辨識結果和覆核決定
+    修改紀錄：誰、什麼時候、做了什麼、修改前 → 修改後（稽核預設打開這一頁）
+    詳細資料：原始文字、模型版本、每次辨識、檔案雜湊
+  從收件匣來的，標題右邊有「上一張／下一張」；送出後自動到下一張。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% block title %}照片 {{ view.evidence_id[:8] }}｜M2 照片辨識｜RTU 維運平台{% endblock %}
+{% block crumbs %}
+{% if from_review %}<li class="breadcrumb-item"><a href="/demo/evidence/review">覆核收件匣</a></li>
+{% else %}<li class="breadcrumb-item"><a href="/demo/evidence">照片清單</a></li>{% endif %}
+<li class="breadcrumb-item active" aria-current="page">照片 {{ view.evidence_id[:8] }}</li>
+{% endblock %}
+{% block heading %}
+照片 <code class="fs-5">{{ view.evidence_id[:8] }}</code>
+{% if view.kind == "device" %}{{ parts.status_badge(view) }}{% endif %} {{ parts.kind_badge(view) }}
+{% if read_only %}<span class="badge text-bg-light border">唯讀</span>{% endif %}
+{% if case_finished %}<span class="small text-body-secondary ms-1">這個案件已經結束，照片和紀錄只能查看，不能再辨識或覆核。</span>{% endif %}
+{% endblock %}
+{% block subheading %}
+{{ case.case_code or ("案件 " ~ view.case_id[:8]) }}{% if case.state %}・{{ case.state|state_label }}{% endif %}
+{% if view.record.asset_id %}・設備 {{ view.record.asset_id }}{% endif %}
+・{{ view.uploaded_by|account_name }} 上傳於 {{ view.uploaded_at|taipei_time }}
+{% endblock %}
+{% block actions %}
+{% if navigation %}
+<div class="btn-group" role="group" aria-label="收件匣的上一張、下一張">
+  <a class="btn btn-outline-secondary{% if not navigation.previous %} disabled{% endif %}" href="{{ navigation.previous or '#' }}">← 上一張</a>
+  <span class="btn btn-outline-secondary disabled">{% if navigation.position %}{{ navigation.position }} / {{ navigation.total }}{% else %}已處理{% endif %}</span>
+  <a class="btn btn-outline-secondary{% if not navigation.next %} disabled{% endif %}" href="{{ navigation.next or '#' }}">下一張 →</a>
+</div>
+{% endif %}
+{% if show_case_link or (upload_url and role in ("reporter", "supervisor")) %}
+<div class="dropdown">
+  <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">更多</button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    {% if show_case_link %}<li><a class="dropdown-item" href="/demo/cases/{{ view.case_id }}">看案件整合頁</a></li>{% endif %}
+    {% if upload_url and role in ("reporter", "supervisor") %}<li><a class="dropdown-item" href="{{ upload_url }}">上傳照片到這個案件</a></li>{% endif %}
+    <li><a class="dropdown-item" href="/demo/evidence?case_id={{ view.case_id }}">這個案件的所有照片</a></li>
+  </ul>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block m2_content %}
+<div id="m2-detail">
+
+  {# ---------- 提醒：只有需要的時候才出現 ---------- #}
+  {% if is_mock %}
+  <div class="alert alert-secondary py-2 small" role="status">這是 Golden Case 的假資料（示範用），只能查看；覆核不會存下來。</div>
+  {% endif %}
+  {% if view.kind == "completion" %}
+  <div class="alert alert-info py-2" role="status">這是技師上傳的<strong>完工照片</strong>：只存檔，不做辨識和覆核，供 M5 工單的完工附件引用。</div>
+  {% endif %}
+  {% if view.status == "rejected" %}
+  {# 防呆 V3：被駁回、要求重拍的照片不要使用 #}
+  <div class="alert alert-danger py-2" role="alert">
+    <strong>{{ view.status_label }}，這張照片的值不要使用。</strong>
+    {% if view.current %}理由：{{ view.current.reason }}{% endif %}
+    {% if latest_usable %}<a class="alert-link ms-1" href="/demo/evidence/{{ latest_usable.evidence_id }}">看這個案件最新一張已確認的照片 →</a>{% endif %}
+  </div>
+  {% elif read_only and view.kind == "device" and view.has_ocr and view.status == "unreviewed" %}
+  {# 防呆 V2：技師、稽核不要把還沒確認的值當成確定的 #}
+  <div class="alert alert-warning py-2" role="alert"><strong>這些值還沒經過人工確認</strong>，只是模型讀到的結果，請對照原圖使用。</div>
+  {% endif %}
+  {% if view.kind == "device" and not view.has_ocr %}
+  <div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2" role="status">
+    <span>這張照片還沒辨識，沒有結果可以覆核。</span>
+    {% if can_ocr %}<button type="button" class="btn btn-primary btn-sm m2-touch ms-auto" data-m2-run-ocr>執行辨識</button>{% endif %}
+  </div>
+  {% endif %}
+  <div class="alert alert-danger d-none" role="alert" id="m2-ocr-error"></div>
+
+  {# ---------- 分頁籤 ---------- #}
+  {% set has_result = view.kind == "device" and view.has_ocr %}
+  <ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link{% if default_tab == 'review' or not has_result %} active{% endif %}" data-bs-toggle="tab"
+              data-bs-target="#m2-tab-review" type="button" role="tab">{{ "覆核" if can_review else "辨識結果" if has_result else "照片" }}</button>
+    </li>
+    {% if view.kind == "device" %}
+    <li class="nav-item" role="presentation">
+      <button class="nav-link{% if default_tab == 'history' and has_result %} active{% endif %}" data-bs-toggle="tab"
+              data-bs-target="#m2-tab-history" type="button" role="tab">修改紀錄 <span class="badge text-bg-secondary">{{ view.reviews|length }}</span></button>
+    </li>
+    {% endif %}
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#m2-tab-details" type="button" role="tab">詳細資料</button>
+    </li>
+  </ul>
+
+  <div class="tab-content pt-3">
+    {# ===== 覆核／辨識結果 ===== #}
+    <div class="tab-pane fade{% if default_tab == 'review' or not has_result %} show active{% endif %}" id="m2-tab-review" role="tabpanel">
+      <div class="row g-3">
+        <div class="{% if has_result %}col-xxl-7 col-xl-6{% else %}col-12{% endif %}">
+          {% include "evidence_ocr/_viewer.html" %}
+          {% if view.warnings %}
+          <div class="small text-body-secondary mt-2">系統提醒：{{ view.warnings|join("；") }}</div>
+          {% endif %}
+          {% for issue in view.quality_issues %}
+          <div class="small text-warning-emphasis mt-1">照片品質：{{ issue.label }}。{{ issue.advice }}</div>
+          {% endfor %}
+        </div>
+        {% if has_result %}
+        <div class="col-xxl-5 col-xl-6">
+          {% include "evidence_ocr/_fields.html" %}
+          {% if can_review %}{% include "evidence_ocr/_decision.html" %}{% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {# ===== 修改紀錄 ===== #}
+    {% if view.kind == "device" %}
+    <div class="tab-pane fade{% if default_tab == 'history' and has_result %} show active{% endif %}" id="m2-tab-history" role="tabpanel">
+      {{ parts.history(view) }}
+    </div>
+    {% endif %}
+
+    {# ===== 詳細資料 ===== #}
+    <div class="tab-pane fade" id="m2-tab-details" role="tabpanel">
+      {% include "evidence_ocr/_details.html" %}
+    </div>
+  </div>
+</div>
+{% include "evidence_ocr/_detail_script.html" %}
+{% endblock %}

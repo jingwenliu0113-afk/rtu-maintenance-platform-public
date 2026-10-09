@@ -7,7 +7,9 @@ fixtures/golden_case_001/golden_case.json 要符合：
 - 手冊 PDF 不放進 repo（docs/04）：手冊素材改對 M4 清冊，要是核准的文件，雜湊、版本跟清冊一樣
 - inputs/ 裡只有素材清單列出的檔案：換掉的舊素材要刪掉，免得有人拿錯
 - 從資料工廠複製來的素材，跟來源檔案一模一樣，而且不是任何模組的鎖定測試（holdout）
+- 圖片素材的副檔名跟真正的格式一樣（JPEG 照片不能取名 .png）
 - 預期結果只用全組共用的案件狀態、M3 的四種故障類別
+- 步驟 2 的預期欄位只用 M1 的輸出欄位（docs/01 第 4.2 節）：畫面才看得到的地點名稱寫在 must_see；影響程度的預期是 M1 負責人確認的 medium
 - 草稿（draft）要寫明還缺什麼（待補的素材，或 pending 裡待負責人確認的事）；定稿（final）時素材都要到齊、都有雜湊，pending 也要清空
 - 步驟 5 的問題和「手冊沒有依據」的反例，就是 M4 評估題裡開發用的題目；步驟 5 要引用的頁碼跟評估題一樣
 - 步驟 3 的面板圖跟步驟 4 的感測片段說的是同一件事：讀數一樣（外氣風門卡在全開）
@@ -126,6 +128,21 @@ def test_copied_assets_come_from_non_locked_data():
         assert sha256(DATA_FACTORY / "m2" / label["file_path"]) == asset["sha256"], asset["data_factory_id"]
 
 
+# 檔案開頭幾個位元組就看得出真正的格式
+IMAGE_FORMATS = {b"\x89PNG\r\n\x1a\n": {".png"}, b"\xff\xd8\xff": {".jpeg", ".jpg"}}
+
+
+def test_image_assets_have_the_right_extension():
+    """圖片素材的副檔名要跟真正的格式一樣：JPEG 照片不能取名 .png（10/6 低品質圖片換成實拍的 JPEG）。"""
+    images = [FIXTURE / asset["path"] for asset in load()["assets"]
+              if asset["status"] == "ready" and (asset.get("path") or "").lower().endswith((".png", ".jpeg", ".jpg"))]
+    assert images
+    for path in images:
+        head = path.read_bytes()[:8]
+        allowed = next((suffixes for signature, suffixes in IMAGE_FORMATS.items() if head.startswith(signature)), set())
+        assert path.suffix.lower() in allowed, f"{path.name} 的副檔名跟真正的格式不一樣"
+
+
 def test_final_version_has_every_asset():
     """草稿要寫明還缺什麼：待補的素材，或 pending 裡待負責人確認的事（每一項寫明是哪個模組、確認什麼）。
     定稿時所有素材都要到齊、都有雜湊，pending 也要清空（docs/08 第 2 週）。"""
@@ -201,3 +218,15 @@ def test_rag_counterexample_is_a_development_evaluation_question():
     assert question["split"] == "development"
     assert (question["question"], question["expected_status"]) == (example["input"]["question"],
                                                                      "insufficient_evidence")
+
+
+def test_m1_expected_fields_are_intake_output_fields():
+    """步驟 2 的預期欄位只用 M1 輸出的欄位名稱（docs/01 第 4.2 節；site_name 不是輸出欄位，地點名稱是畫面用共用名冊對出來顯示的，
+    寫在 must_see）。影響程度「整層三十幾個人都受影響」的預期是 medium（M1 負責人 2026-10-08 用規則版重現後確認）。"""
+    from app.modules.intake.draft import IntakeDraft
+
+    expected = next(step for step in load()["steps"] if step["step"] == 2)["expected"]
+    output_names = set(IntakeDraft(reporter_id="reporter_a").output_fields())
+    assert set(expected["fields"]) <= output_names, f"不是 M1 輸出欄位：{sorted(set(expected['fields']) - output_names)}"
+    assert expected["fields"]["impact_level"] == "medium"
+    assert any("桃園辦公室" in item for item in expected["must_see"]), "地點名稱要寫在 must_see（畫面顯示）"

@@ -7,13 +7,15 @@ M1 內部報修頁 /demo/intake（docs/01 第 8 節第 1 點；tasks/M1 第 4 �
 - 稽核只能看，沒有任何會改資料的表單；送出後不能再改
 - 使用者輸入的內容會被轉成文字，不會被當成 HTML 執行
 
-不需要資料庫（第 2 步資料存在記憶體）。
+要用資料庫（第 8 步：案件存在共用資料庫）：本機先 docker compose up -d；沒啟動會跳過，GitHub 自動檢查一定會跑。
     pytest app/modules/intake/tests/test_pages.py -q
 """
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common import db
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
@@ -28,6 +30,9 @@ install_web(app)
 app.include_router(demo_login_router)
 app.include_router(router)
 app.include_router(pages)
+
+# 第 8 步：案件存在共用資料庫，這裡的測試都用測試資料庫（沒啟動資料庫會跳過）
+pytestmark = pytest.mark.usefixtures("m1_db")
 
 CONTRACT_TEXT = "桃園一廠三樓的 RTU-03 從今天早上開始送風不冷，辦公區已經很悶，沒有聞到燒焦味。"
 
@@ -143,6 +148,20 @@ def test_submitted_case_is_locked():
     assert 'id="message-form"' not in html and 'id="edit-form"' not in html and 'id="submit-form"' not in html
 
 
+def test_reporter_can_supply_information_on_the_page():
+    """追問到上限被標記成「需要補充資料」：報修者本人在頁面上還能輸入（送出就是補交）；主管這時不能改、也不能送出。"""
+    from app.modules.intake.tests.test_submit_db import EXHAUSTING_ANSWERS
+
+    browser = login("reporter_a")
+    case = new_case(browser, *EXHAUSTING_ANSWERS)
+    html = page(browser, case["case_code"]).text
+    assert 'id="supply-information"' in html
+    assert 'id="message-form"' in html and 'id="edit-form"' in html
+    assert 'id="submit-form"' not in html, "補交之後回到填寫中，才可以再送出"
+    supervisor = page(login("supervisor_a"), case["case_code"]).text
+    assert 'id="edit-form"' not in supervisor and 'id="message-form"' not in supervisor
+
+
 def test_user_input_is_escaped():
     browser = login("reporter_a")
     case = new_case(browser, "<script>alert(1)</script> RTU-03 不冷")
@@ -196,3 +215,17 @@ def test_safety_concern_shows_the_sop_warning():
     case = new_case(browser, "台中倉庫 RTU-07 剛剛有冒煙，還聞到燒焦味")
     html = page(browser, case["case_code"]).text
     assert "alert-danger" in html and "聯絡主管並手動處置" in html
+
+
+def test_site_and_asset_choices_come_from_the_shared_roster():
+    """第 8 步：修改欄位的地點、設備選單讀共用的 sites、assets（名冊加了新地點，選單就有）。"""
+    with db.connect() as conn:
+        conn.execute("INSERT INTO sites (site_code, site_name) VALUES ('KH-WH-01', '高雄倉庫')")
+        conn.execute("INSERT INTO assets (site_code, asset_id) VALUES ('KH-WH-01', 'RTU-11')")
+    reporter = login("reporter_a")
+    case = new_case(reporter, "空調不冷")
+    assert "高雄倉庫（KH-WH-01）" in page(reporter, case["case_code"]).text
+    response = reporter.patch(f"/api/v1/cases/{case['case_id']}/intake", json={"fields": {"site_code": "KH-WH-01"}})
+    assert response.status_code == 200, response.text
+    assert '<option value="RTU-11"' in page(reporter, case["case_code"]).text
+

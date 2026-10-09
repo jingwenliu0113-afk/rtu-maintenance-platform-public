@@ -1,7 +1,11 @@
 # M3 RTU 故障分析
 
 從 RTU 感測時序判斷四種狀態（正常、外氣風門卡住、Economizer 設定異常、送風溫度感測器偏移），
-證據不足時回 `unknown`，並附信心、資料品質與模型判斷依據，讓主管複核。契約：`docs/03_RTU故障分析.md`。
+證據不足時回 `unknown`，並附資料品質與判斷依據，讓主管複核。契約：`docs/03_RTU故障分析.md`。
+
+> **正式判斷是規則版（2026-10-07 起）**：locked test 上規則版 macro-F1 0.423 高於 AI 0.365，依 REPORT 6.1 第 5 條切換。
+> 正式標籤用規則版的判斷（信心是 null）；AI 每次照算，四類機率、前兩名、判斷依據放在 `data.ai_comparison` 當第二意見。
+> 兩個方法判斷不一樣或 AI 沒把握時，`low_confidence` 與 `needs_human_review` 都是 true，原因寫在 `warnings`（REPORT 6.3）。
 
 > **PoC 聲明**：資料來自美國勞倫斯柏克萊國家實驗室（LBNL）公開、在 ORNL 實驗設施量測的 RTU 資料集。
 > 準確率只代表這份測試資料的結果，**未經真實現場驗證**，不代表任何品牌設備或實際場域的表現。
@@ -15,7 +19,7 @@
 |---|---|
 | `router.py` | 4 支 API（`/api/v1`，一律回 SuccessEnvelope／ErrorEnvelope；要登入） |
 | `pages.py`、`templates/fault_analysis/` | 展示頁 `/demo/fault-analysis`（套共用版型；Jinja2＋Bootstrap＋Chart.js） |
-| `service.py` | 分析流程（只做計算）：品質檢查 → AI 模型 → 模型不可用退回規則版 → 低信心拒答 |
+| `service.py` | 分析流程（只做計算）：品質檢查 → 規則版（正式判斷）＋AI 對照（第二意見）→ 不一致或 AI 沒把握時標需要人工確認 |
 | `store.py` | 共用 PostgreSQL：`fault_analyses`、`audit_logs`、`idempotency_keys`（寫法照 M5） |
 | `quality.py` | 資料品質檢查（缺欄、單位、時間順序、離群、過短、常數、取樣間隔…） |
 | `features.py` | 時窗特徵（API 與訓練共用） |
@@ -39,8 +43,11 @@
 
 - 「誰在操作」一律取自登入 session（docs/06 第 3 節）；沒登入 401，角色不對 403，**被擋下的會在共用稽核紀錄留下 `security_rejection`**。
 - `data` 主要欄位：`fault_analysis_id`、`label`、`model_label`、`low_confidence`、`abstention_reason`、
-  `method`（`random_forest`／`fallback_rule_based`／`none`）、`data_quality`、`class_probabilities`、`baseline`、
-  `decision_trail`（拒答、fallback 的判斷過程）、`reviews`、`audit_events`（這筆分析的稽核時間軸）。
+  `method`（`rule_based`／`fallback_rule_based`／`none`；10/7 以前存的分析可能是 `random_forest`）、`data_quality`、
+  `class_probabilities`（正式判斷是規則版，所以是 null）、`baseline`、
+  `ai_comparison`（AI 第二意見：`label`、`confidence`、`class_probabilities`、`top2`、`evidence`、`explanation`、`abstained`、`abstention_reason`；
+  AI 模型不能用時是 null）、`decision_trail`（拒答、fallback、第二意見不一致的判斷過程）、`reviews`、`audit_events`（這筆分析的稽核時間軸）。
+- 頂層 `evidence`：規則版的依據（`source=rule_baseline`）＋AI 對照的依據（`source=ai_comparison`）＋感測時窗。
 - 兩支 POST 都接受 `Idempotency-Key` 標頭（共用的 `idempotency_keys` 表）：同一個人用同一個 key 重送，回傳第一次的結果。
 - 錯誤碼：`CASE_NOT_FOUND`、`FAULT_ANALYSIS_NOT_FOUND`（404）、`FORBIDDEN`（403）、`REVIEW_CONFLICT`、
   `IDEMPOTENCY_KEY_REUSED`（409）、缺欄位 `INVALID_REQUEST`（400）。
@@ -57,9 +64,15 @@
 
 1. 資料品質不合格（缺欄、單位、時間順序、離群、過短、常數、取樣間隔不對…）
 2. 風機沒運轉
-3. 模型信心 < 門檻（validation 決定）
-4. 模型傾向「正常」或「Economizer 設定異常」，但整段外氣都高於切換點、風門沒異常打開：兩者在物理上無法區分
+3. 規則版判「正常」或「Economizer 設定異常」，但整段外氣都高於切換點、風門沒異常打開：兩者在物理上無法區分
+4. 規則版（正式判斷）無法使用：停止正式判斷，AI 對照只供參考
 5. AI 模型與規則版都無法使用：停止自動判斷
+
+### 什麼時候標「需要人工確認」（不是 unknown，但 `low_confidence` 與 `needs_human_review` 是 true）
+
+1. 規則版與 AI 對照的判斷不一樣
+2. AI 沒把握：低於拒答門檻（validation 決定的 0.60）、前兩名太接近，或 AI 認為這段時間看不出來
+3. AI 模型不能用（`fallback_rule_based`）：只有規則版的判斷，沒有第二意見
 
 ### 給 M4、M5
 
@@ -122,7 +135,7 @@ python -m app.common.db seed
    python -m app.modules.fault_analysis.pipeline.compare_models
    ```
 
-   規則寫在 `_m3_notes/09_三種模型比較的事先規則.md`（比較之前先定好，不因結果修改）：三種模型各自 18 組超參數網格，
+   規則寫在 REPORT.md 附錄 A（比較之前先定好，不因結果修改）：三種模型各自 18 組超參數網格，
    只用 train 訓練、只用 validation 挑超參數與比較，完全不讀 test；比較未校準 validation macro-F1，
    只有比 Random Forest 高 0.03 以上才換。結果寫進 `reports/validation/model_comparison.json`，摘要見 REPORT.md
    「三種模型比較（validation）」。**lightgbm、xgboost、narwhals 只有跑這個比較才需要，API 執行與其他測試都不需要**，
@@ -164,7 +177,7 @@ fastapi dev app/main.py
 - **展示「模型不可用」**（Mac、Windows 都一樣）：
   1. 打開專案根目錄的 `.env`，把 `M3_MODEL_PATH=` 填成一個不存在的檔案，例如 `M3_MODEL_PATH=not_exist.pkl`
   2. **重新啟動伺服器**：在跑 `fastapi dev app/main.py` 的終端機按 Ctrl+C，再執行一次。`.env` 只在啟動時讀一次，不重開不會生效
-  3. 再執行分析，畫面的方法顯示 `fallback_rule_based`，並出現「AI 模型無法使用（原因），已改用規則版 rule-baseline-v1 判斷，請人工確認」的警告；稽核紀錄也看得到這次 fallback
+  3. 再執行分析，畫面的方法顯示 `fallback_rule_based`，並出現「AI 對照無法使用（原因），只有規則版 rule-baseline-v1 的判斷、沒有第二意見，請人工確認」的警告；稽核紀錄也看得到這次 fallback
 - **展示「規則版也不可用」**：再把 `M3_RULES_PATH=` 填成不存在的檔案（例如 `not_exist.json`）並重開伺服器，系統會停止自動判斷、回 unknown。
 - 展示完把兩行改回空白（`M3_MODEL_PATH=`、`M3_RULES_PATH=`），再重開伺服器。空值等於沒設定，會用 repo 裡的模型與規則門檻。
 - 注意：如果終端機裡已經設定了同名的環境變數，它會優先於 `.env`。展示前後可以用 `echo $M3_MODEL_PATH`（Windows：`echo %M3_MODEL_PATH%`）確認是空的。

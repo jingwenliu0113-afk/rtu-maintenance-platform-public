@@ -1,5 +1,86 @@
 # M1 報修受理與資料補全
 
+報修人在公司內部報修頁（或在 LINE 傳「開始報修」）建立案件，系統用規則版從對話抽出地點、設備、症狀、開始時間、
+影響程度、安全疑慮，只追問還缺的欄位；報修人確認後送出分析，交給後面的模組。正式流程不用 AI、不用雲端服務。
+契約：`docs/01_AI報修受理與資料補全.md`；評估結果：[REPORT.md](REPORT.md)；出錯時怎麼交給人：[FAILURE_CASES.md](FAILURE_CASES.md)。
+
+## 怎麼啟動
+
+第一次先照根目錄 README 建好 `.venv`、`.env`（`.env` 的密碼自己改，不要給別人看）。之後在專案資料夾
+（Windows PowerShell；Mac 把 `.venv\Scripts\python` 換成 `.venv/bin/python`）：
+
+```
+docker compose up -d --wait
+.venv\Scripts\python -m app.common.db migrate
+.venv\Scripts\python -m app.common.db seed
+.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+- `migrate` 會建 M1 自己的兩張表（`db/migrations/007_m1_intake.sql`）：`intake_drafts`（報修草稿）、
+  `intake_line_users`（從 LINE 開始的案件是哪個 LINE 使用者，送狀態通知用）。案件本身存共用的 `cases`，
+  送出時報修欄位存共用的 `case_inputs`，地點、設備讀共用的 `sites`、`assets`（`seed` 放進去的名冊）。
+- 頁面右上角「切換帳號」選 Demo 帳號登入：
+
+| 頁面 | 網址 | 誰用 |
+|---|---|---|
+| 內部報修頁 | http://127.0.0.1:8000/demo/intake | 報修者（報修者 A、B）建立、填寫、送出；主管可以改欄位；稽核只能看 |
+| 用案件代碼打開 | http://127.0.0.1:8000/demo/intake?case_code=案件代碼 | LINE 回覆和狀態通知裡的連結。案件「需要補充資料」時，報修者本人直接在這頁補 |
+| LINE 模擬器 | http://127.0.0.1:8000/demo/intake/line-simulator | 模擬 LINE 的「開始報修」「查詢」；看收到的狀態通知、按「送出待送通知」（主管或 Demo 管理） |
+| 評估頁 | http://127.0.0.1:8000/demo/intake/evaluation | 規則版的指標（只算 development＋validation） |
+
+API 在 http://127.0.0.1:8000/docs 的「M1 報修受理」。
+
+## 怎麼測試
+
+```
+.venv\Scripts\python -m pytest app/modules/intake -q
+```
+
+- 大部分測試要用資料庫（測試會用另一個 `_test` 資料庫，每個測試前清空，不會動到展示資料）。
+  **沒先 `docker compose up` 的話，這些測試會「跳過」（skipped），不算通過**：skipped 變成幾百個就是資料庫沒開。
+  GitHub 的自動檢查一定會跑。
+- LINE 只用本機模擬器和假的連線測，不會真的送到 LINE（真的 LINE 推播有則數上限）。
+- 評估：`python -m app.modules.intake.evaluate`（development＋validation；**不讀 holdout**，正式分數由組長跑）。
+
+## 環境變數（放在 `.env`，這裡只寫名稱和用途）
+
+| 名稱 | 要不要填 | 用途 |
+|---|---|---|
+| `DATABASE_URL` | 要 | 共用資料庫（跟 `POSTGRES_*` 一起照根目錄 README 設） |
+| `LINE_CHANNEL_SECRET` | 接真的 LINE 才要 | 驗證 LINE webhook 的簽章；沒填時真的 webhook 回 503，展示改用模擬器 |
+| `LINE_CHANNEL_ACCESS_TOKEN` | 接真的 LINE 才要 | 把回覆、狀態通知送到 LINE；沒填就不送（記成 `not_configured`） |
+| `INTAKE_INTERNAL_BASE_URL` | 選填 | 狀態通知裡內部連結的開頭（公司內部／VPN 網址，例如 `https://intra.example`）。沒填就只送站內路徑 `/demo/intake?case_code=…`。網址裡帶帳號密碼或 `?` 查詢參數的不會用（連結不能帶登入資訊） |
+
+## 狀態通知（tasks/M1 第 8 步第 3 點）
+
+M5 改案件狀態時，會在共用的 `notifications` 表放一筆待送的通知；M1 負責送出去：
+
+- 網頁：LINE 模擬器頁按「送出待送通知」，或用 API `POST /api/v1/integrations/line/notifications/dispatch`
+  （主管或 Demo 管理；可以帶 `Idempotency-Key`，同一個 key 重送不會再送一次）
+- 指令：`.venv\Scripts\python -m app.modules.intake.notify`
+
+送什麼、送給誰：
+
+- 只送三格：案件代碼、簡化狀態（M5 的固定句子）、內部連結，用跟「查詢」一樣的白名單句子
+- 從真的 LINE 開始的案件 → 推播給那個 LINE 使用者；從模擬器開始的 → 出現在模擬器頁；
+  從內部報修頁開始的 → 沒有 LINE 帳號，記成 `failed`、`no_line_user`，不再試
+- 送到了 `sent`；送不出去 `failed`、`attempts` 加一、`last_error` 寫原因（HTTP 狀態碼或原因代號），
+  下次再按會重試，試滿 5 次就不再試
+- 同時有兩個人按，同一筆也只會送一次；每送一筆寫一筆稽核紀錄（不含 LINE 使用者識別值）
+- LINE 收下了但回應沒收到、或寫回資料庫時中斷，重按會再送一次：每筆通知帶固定的 retry key
+  （`notification_id`）放在 `X-Line-Retry-Key`，LINE 擋掉重複並回 409，系統當成送到（`detail` 是 `already_accepted`）。
+  LINE 的 retry key 只在 24 小時內有效，超過 24 小時才重按就擋不住
+
+## 限制
+
+- LINE 事件去重、回覆有沒有送到、LINE 上的安全事件、**模擬器收到的通知**放在記憶體：伺服器重開就清空
+  （通知本身的送達狀態在資料庫，不會不見）
+- 聊天裡認得的地點說法（代碼和「一廠」→ TY-PLANT-01 這種別名）寫在 `roster.py` 程式裡；名冊加了新地點，
+  聊天裡認不出來，要在「直接修改欄位」的地點選單選（選單讀資料庫的名冊）
+- 規則版的已知弱點寫在 `rules.py` 開頭（例如客服問「是中午 12 點嗎」、報修人回「對啊」時不知道「對」的是什麼）；
+  分數和限制見 [REPORT.md](REPORT.md)
+- 狀態通知不會自動送，要有人按或跑指令
+
 ## 接真的 LINE 官方帳號（tasks/M1 第 5 步）
 
 平常展示用**本機 LINE 模擬器**（`/demo/intake/line-simulator`）就好，不用申請任何東西。
@@ -65,8 +146,6 @@ LINE_CHANNEL_ACCESS_TOKEN=剛剛的 Channel access token
 「案件已建立」和「回覆已送到」分開記：同一個事件重送時案件不會重建；上次沒送到的會再送一次，
 replyToken 已經不能用時改主動推播給同一個人（`delivery` 是 `sent`、detail 是 `push`）。
 
-### 給第 8 步：主動送訊息給報修者
+### 送狀態通知
 
-`line_api.notify_reporter(record)` 會把這個案件目前的概略狀態（白名單的「status」那句：案件代碼、簡化狀態、內部連結）
-送給建立案件的 LINE 使用者。在內部報修頁開始的案件沒有 LINE 帳號，不送（`skipped`、`no_line_user`）。
-M5 的狀態通知（共用 `notifications` 表）第 8 步接上這個函式，送完更新送達狀態。
+M5 的狀態通知用同一個官方帳號主動推播（要 `LINE_CHANNEL_ACCESS_TOKEN`），怎麼送見上面「狀態通知」。

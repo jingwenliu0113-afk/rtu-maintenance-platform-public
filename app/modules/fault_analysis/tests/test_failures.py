@@ -82,17 +82,20 @@ def test_corrupted_model_file_falls_back(client, case_id, monkeypatch, tmp_path)
 
 @needs_model
 def test_failure_2_low_confidence_does_not_force_a_fault(client, case_id, monkeypatch):
-    """把門檻調到不可能達到：一定要回 unknown，並附上機率讓主管判斷。"""
+    """把 AI 的門檻調到不可能達到：AI 一定沒把握 → 標成低信心、請人工確認，並附上 AI 的四類機率讓主管判斷。
+    （10/7 起正式判斷是規則版：AI 沒把握時不硬選，用 low_confidence 與 warnings 提醒。）"""
     from app.modules.fault_analysis import model
 
     bundle = model.load_model()
     monkeypatch.setattr(bundle, "confidence_threshold", 1.01)
     body = post(client, case_id, make_window(damper=None))
-    assert body["data"]["label"] == "unknown"
-    assert body["status"] == "needs_review" and body["needs_human_review"] is True
-    assert body["data"]["class_probabilities"] is not None, "低信心時仍要顯示四類機率"
-    assert "需人工複核" in body["data"]["abstention_reason"]
-    assert "abstained" in trail(case_id, body)
+    data = body["data"]
+    assert data["low_confidence"] is True and body["needs_human_review"] is True
+    assert body["status"] in ("partial", "needs_review")
+    assert data["ai_comparison"]["abstained"] is True
+    assert data["ai_comparison"]["class_probabilities"] is not None, "低信心時仍要顯示四類機率"
+    assert data["label"] == "unknown" or any("AI 沒把握" in w for w in body["warnings"])
+    assert {"second_opinion_flag", "abstained"} & trail(case_id, body)
 
 
 @pytest.mark.skipif(not QUALITY_CASES.exists(), reason="還沒產生 quality_cases.jsonl")
@@ -117,13 +120,17 @@ def test_model_and_rules_both_unavailable_stops_automatic_judgement(client, case
 
 
 @needs_model
-def test_rules_broken_but_model_ok_still_uses_model(client, case_id, monkeypatch, tmp_path):
-    """規則版壞掉時，AI 模型照常判斷（組長 10/6：要確認真的用了模型，沒有模型檔時不能也通過）。"""
+def test_rules_broken_stops_formal_judgement_but_shows_ai(client, case_id, monkeypatch, tmp_path):
+    """規則版（10/7 起的正式判斷）壞掉時：停止正式判斷、回 unknown，不讓 test 上輸給規則版的 AI 頂上；
+    AI 對照照樣算、照樣顯示，只供參考（要確認真的用了模型，沒有模型檔時不能也通過）。"""
     monkeypatch.setenv("M3_RULES_PATH", str(tmp_path / "missing.json"))
     body = post(client, case_id, make_window())
-    assert body["data"]["method"] == "random_forest"
-    assert body["data"]["baseline"] is None
+    data = body["data"]
+    assert data["label"] == "unknown" and data["method"] == "none" and body["status"] == "needs_review"
+    assert data["baseline"] is None
+    assert data["ai_comparison"]["model_version"] == "rtu-fault-rf-v1.0.0", "AI 對照真的用了模型"
     assert any("規則版無法使用" in w for w in body["warnings"])
+    assert "formal_judgement_stopped" in trail(case_id, body)
 
 
 @needs_model

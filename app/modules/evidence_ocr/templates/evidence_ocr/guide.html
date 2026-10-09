@@ -1,0 +1,58 @@
+{#
+  覆核怎麼判斷 /demo/evidence/guide（pages.py 的 review_guide）：給要覆核的人（主管、報修者）看的說明。
+  內容對應第 4 步的防呆：四種決定什麼時候用、容易看錯的字、理由怎麼寫。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% block title %}覆核怎麼判斷｜M2 照片辨識｜RTU 維運平台{% endblock %}
+{% block crumbs %}<li class="breadcrumb-item active" aria-current="page">覆核怎麼判斷</li>{% endblock %}
+{% block heading %}覆核怎麼判斷{% endblock %}
+{% block subheading %}對照原圖確認系統讀到的值。確認或修正過的值，後續的故障分析才會使用，所以寧可多看一眼。{% endblock %}
+
+{% block m2_content %}
+<div class="m2-narrow">
+  <section class="mb-4">
+    <h2 class="h6">四種決定什麼時候用</h2>
+    <div class="table-responsive border rounded">
+      <table class="table mb-0">
+        <thead class="table-light"><tr><th style="width: 9rem">決定</th><th>什麼時候用</th><th style="width: 12rem">結果</th></tr></thead>
+        <tbody>
+          <tr><td><span class="badge text-bg-success">確認</span></td><td>每一格都跟原圖一樣，包括「畫面上沒有警報碼」也讀對了。</td><td>值給後續模組使用</td></tr>
+          <tr><td><span class="badge text-bg-primary">修正</span></td><td>有讀錯的格子：直接改成原圖上的值。模型漏讀的讀值可以新增，多讀的可以刪除。</td><td>用修正後的值；模型原本的值保留不改</td></tr>
+          <tr><td><span class="badge text-bg-warning">看不清楚，請重拍</span></td><td>照片模糊、反光、沒拍完整，連人都看不清楚，沒辦法判斷。</td><td>這張不使用，請報修者重拍</td></tr>
+          <tr><td><span class="badge text-bg-danger">不是設備畫面／傳錯案件</span></td><td>照片拍的不是 RTU 的螢幕，或拍的是別的案件的設備。</td><td>這張不使用（駁回）</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mb-4">
+    <h2 class="h6">怎麼核對</h2>
+    <ol class="mb-0">
+      <li>每一格左邊的小圖，是從原圖剪下來的那一塊；直接跟右邊的值比對。</li>
+      <li>小圖看不清楚，點那一格，原圖會框出位置；用「＋」放大看。</li>
+      <li>標「要核對」的格子，看過之後按「核對」。全部核對完才能按「確認」。</li>
+      <li>單位要一起看：°C 和 % 不要混。</li>
+    </ol>
+  </section>
+
+  <section class="mb-4">
+    <h2 class="h6">容易看錯的字</h2>
+    <p class="small text-body-secondary mb-2">值用等寬字體顯示，比較好分辨；有疑問就放大原圖。</p>
+    <div class="d-flex flex-wrap gap-2">
+      {% for pair in ["0 和 O", "1 和 I、l、7", "5 和 S", "8 和 B", "2 和 Z", "小數點和逗號"] %}
+      <span class="border rounded px-3 py-2 m2-mono">{{ pair }}</span>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <h2 class="h6">理由怎麼寫</h2>
+    <ul class="mb-0">
+      <li>寫「看到什麼」，例如「反光蓋住最後一碼，放大後確認是 7」，不要只寫「錯了」。</li>
+      <li>可以點常用理由，再補充說明。</li>
+      <li>理由會留在修改紀錄裡，稽核和後續處理的人都看得到。</li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

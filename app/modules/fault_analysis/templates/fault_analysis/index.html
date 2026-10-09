@@ -80,16 +80,25 @@
         <span class="small text-muted font-monospace text-break">fault_analysis_id: {{ data.fault_analysis_id }}</span>
       </div>
       <div class="card-body">
-        {% if data.label == "unknown" or data.low_confidence %}
+        {% set ai = data.ai_comparison %}
+        {% if data.label == "unknown" %}
         <div class="alert alert-warning"><strong>需人工複核：</strong>{{ data.abstention_reason or "信心不足，不硬選故障類別" }}</div>
+        {% elif data.low_confidence %}
+        <div class="alert alert-warning"><strong>需人工確認：</strong>
+          {% for warning in analysis.warnings %}<div>{{ warning }}</div>{% else %}信心不足，不當成已確認的故障{% endfor %}
+        </div>
         {% endif %}
         {% if data.method == "fallback_rule_based" %}
-        <div class="alert alert-info"><strong>fallback_rule_based</strong>：AI 模型無法使用，已自動改用版本化規則判斷（已寫入稽核紀錄）。</div>
+        <div class="alert alert-info"><strong>fallback_rule_based</strong>：AI 模型無法使用，只有規則版的判斷、沒有 AI 對照（已寫入稽核紀錄）。</div>
         {% endif %}
         <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
           <span class="badge fs-5 text-wrap text-start wrap-anywhere {{ label_class }}">{{ label_names[data.label] }}（{{ data.label }}）</span>
           <span>信心：<strong>{{ "%.1f%%" | format(analysis.confidence * 100) if analysis.confidence is not none else "不適用" }}</strong></span>
         </div>
+        {% if data.method in ("rule_based", "fallback_rule_based") %}
+        <div class="small mb-1">正式判斷：規則版（{{ analysis.model_version }}）；規則版沒有機率，不虛構信心分數。
+          依 REPORT 6.1，locked test 上規則版 macro-F1 0.423 高於 AI 0.365，所以正式判斷用規則版。</div>
+        {% endif %}
         <div class="small text-muted">
           方法：<span class="font-monospace">{{ data.method }}</span>
           ／模型版本：<span class="font-monospace">{{ analysis.model_version }}</span>
@@ -100,9 +109,26 @@
         <div class="small text-muted">規則版（{{ data.baseline.version }}）判斷：{{ label_names[data.baseline.label] }}（{{ data.baseline.label }}）</div>
         {% endif %}
         <hr>
+        {% if ai %}
+        <h2 class="h6">AI 對照（第二意見）</h2>
+        <div class="small text-muted mb-2">{{ ai.note }}</div>
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+          <span>AI 判斷：<strong class="wrap-anywhere">{{ label_names[ai.label] }}（{{ ai.label }}）</strong></span>
+          <span>AI 信心（校準後）：<strong>{{ "%.1f%%" | format(ai.confidence * 100) }}</strong></span>
+          {% if ai.abstained %}<span class="badge bg-warning text-dark">AI 沒把握</span>{% endif %}
+        </div>
+        {% if ai.abstention_reason %}<div class="small text-muted mb-2">AI：{{ ai.abstention_reason }}</div>{% endif %}
+        <div class="small mb-2">AI 前兩名：
+          {% for item in ai.top2 %}{{ label_names[item.label] }} {{ "%.1f%%" | format(item.probability * 100) }}{% if not loop.last %}、{% endif %}{% endfor %}
+        </div>
+        {% set probabilities = ai.class_probabilities %}
+        <h3 class="h6 small">AI 對照：四類機率</h3>
+        {% else %}
+        {% set probabilities = data.class_probabilities %}
         <h2 class="h6">四類機率</h2>
-        {% if data.class_probabilities %}
-          {% for key, value in data.class_probabilities.items() %}
+        {% endif %}
+        {% if probabilities %}
+          {% for key, value in probabilities.items() %}
           <div class="mb-2">
             <div class="small wrap-anywhere">{{ label_names[key] }}（{{ key }}）　{{ "%.1f" | format(value * 100) }}%</div>
             <div class="progress" style="height: 1.25rem">
@@ -111,7 +137,7 @@
           </div>
           {% endfor %}
         {% else %}
-          <div class="text-muted small">沒有機率：{{ "資料品質不合格或無法判斷" if data.method == "none" else "規則版沒有機率，不虛構信心分數" }}</div>
+          <div class="text-muted small">沒有機率：{{ "資料品質不合格或無法判斷" if data.method == "none" else "AI 對照無法使用，規則版沒有機率，不虛構信心分數" }}</div>
         {% endif %}
       </div>
     </div>
@@ -136,37 +162,51 @@
 </div>
 
 {# 4. 判斷依據 #}
+{% macro evidence_list(items) %}
+  {% for item in items %}
+  <div class="p-2 mb-2 bg-body {{ 'evidence-supports' if item.direction == 'supports' else 'evidence-opposes' }}">
+    <div class="fw-semibold small">{{ item.feature_name_zh or item.feature }}（{{ "支持" if item.direction == "supports" else "不支持" }}此判斷，貢獻 {{ "%.3f" | format(item.importance) }}）</div>
+    <div class="small">{{ item.summary }}</div>
+  </div>
+  {% else %}
+  <div class="text-muted small">沒有可用的判斷依據</div>
+  {% endfor %}
+{% endmacro %}
+{% set features = analysis.evidence | selectattr("type", "equalto", "model_feature") | list %}
+{% set rule_items = features | selectattr("source", "equalto", "rule_baseline") | list %}
+{% set ai_items = features | selectattr("source", "equalto", "ai_comparison") | list %}
 <div class="card mb-3">
   <div class="card-header">主要判斷依據</div>
   <div class="card-body">
-    {% set ex = data.explanation %}
     <div class="alert alert-secondary small py-2">
       以下是「模型判斷依據」（各特徵對結果的貢獻），<strong>不是故障的因果證明</strong>，也不是現場診斷；請搭配現場檢查確認。
-      {% if ex and ex.explains == "uncalibrated_random_forest" %}
-      <div class="mt-1">
+    </div>
+    {% if rule_items or ai_items %}
+      <h2 class="h6">正式判斷的依據（規則版）</h2>
+      {% if data.explanation and data.explanation.explains == "rule_baseline" %}
+      <div class="small text-muted mb-2">依據是規則版（{{ data.explanation.rule_version }}）實際比對的特徵與門檻，直接對應規則版的判斷。</div>
+      {% endif %}
+      {{ evidence_list(rule_items) }}
+      {% if data.ai_comparison %}
+      {% set ex = data.ai_comparison.explanation %}
+      <h2 class="h6 mt-3">AI 對照的判斷依據</h2>
+      <div class="small text-muted mb-2">
         依據來自<strong>校準前</strong>的 Random Forest：說明它對「{{ label_names[ex.explained_label] }}」算出 {{ "%.1f%%" | format(ex.uncalibrated_probability * 100) }}
-        的原因（bias＋各項貢獻＝這個機率）。上方的信心 {{ "%.1f%%" | format(ex.calibrated_probability * 100) }} 是<strong>校準後</strong>的機率，
+        的原因（bias＋各項貢獻＝這個機率）。上方 AI 信心 {{ "%.1f%%" | format(ex.calibrated_probability * 100) }} 是<strong>校準後</strong>的機率，
         兩者不同，貢獻加總也不等於信心。
       </div>
-      {% elif ex and ex.explains == "rule_baseline" %}
-      <div class="mt-1">依據是規則版（{{ ex.rule_version }}）實際比對的特徵與門檻，直接對應規則版的判斷。</div>
+      {% if not ex.same_class_before_and_after_calibration %}
+      <div class="alert alert-warning small py-2">
+        <strong>AI 的依據與 AI 的類別不完全對應：</strong>校準前模型最傾向「{{ label_names[ex.uncalibrated_top_label] }}」，
+        校準後才變成「{{ label_names[ex.explained_label] }}」。下面的依據只能說明校準前模型對「{{ label_names[ex.explained_label] }}」的機率。
+      </div>
       {% endif %}
-    </div>
-    {% if ex and ex.explains == "uncalibrated_random_forest" and not ex.same_class_before_and_after_calibration %}
-    <div class="alert alert-warning small py-2">
-      <strong>依據與最終類別不完全對應：</strong>校準前模型最傾向「{{ label_names[ex.uncalibrated_top_label] }}」，
-      校準後才變成「{{ label_names[ex.explained_label] }}」。下面的依據只能說明校準前模型對「{{ label_names[ex.explained_label] }}」的機率，請人工確認。
-    </div>
-    {% endif %}
-    {% set features = analysis.evidence | selectattr("type", "equalto", "model_feature") | list %}
-    {% for item in features %}
-    <div class="p-2 mb-2 bg-body {{ 'evidence-supports' if item.direction == 'supports' else 'evidence-opposes' }}">
-      <div class="fw-semibold small">{{ item.feature_name_zh or item.feature }}（{{ "支持" if item.direction == "supports" else "不支持" }}此判斷，貢獻 {{ "%.3f" | format(item.importance) }}）</div>
-      <div class="small">{{ item.summary }}</div>
-    </div>
+      {{ evidence_list(ai_items) }}
+      {% endif %}
     {% else %}
-    <div class="text-muted small">沒有可用的判斷依據</div>
-    {% endfor %}
+      {# 10/7 切換前存的分析：依據沒有 source，照舊顯示 #}
+      {{ evidence_list(features) }}
+    {% endif %}
   </div>
 </div>
 

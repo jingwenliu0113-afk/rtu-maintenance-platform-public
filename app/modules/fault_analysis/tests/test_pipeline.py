@@ -110,7 +110,7 @@ def test_evaluate_refuses_locked_test_without_confirmation(monkeypatch):
     assert exit_info.value.code == 2
 
 
-# --- compare_models（三種模型比較，_m3_notes/09_三種模型比較的事先規則.md 規則 2） ---
+# --- compare_models（三種模型比較，REPORT.md 附錄 A 規則 2） ---
 # 這裡只測 choose_family 這個純函式，以及「compare_models 完全沒有辦法讀到 test」；
 # 不需要真的訓練 LightGBM／XGBoost，所以不用 importorskip。
 

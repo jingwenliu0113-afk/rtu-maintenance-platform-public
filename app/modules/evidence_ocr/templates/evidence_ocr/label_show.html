@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拍攝目標｜M2 照片標註</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #ccc; font-family: sans-serif; overflow: hidden; }
+    /* 等比例放滿螢幕；像素字放大時保持銳利，不要糊掉 */
+    #target { width: 100vw; height: 100vh; object-fit: contain; image-rendering: pixelated; display: block; }
+    #info { position: fixed; top: 8px; left: 8px; background: rgba(0,0,0,.7); padding: 6px 10px; font-size: 14px; }
+    /* 全螢幕時把說明藏起來，照片裡才不會拍到多餘的字 */
+    :fullscreen #info { display: none; }
+  </style>
+</head>
+<body>
+  <img id="target" alt="拍攝目標">
+  <div id="info">
+    <span id="label"></span><br>
+    按 F 或點畫面：全螢幕　←／→：上一張／下一張　Esc：離開全螢幕　<a href="/" style="color:#8cf">回清單</a>
+  </div>
+<script>
+const TARGETS = {{ targets|tojson }};
+let index = {{ start }};
+function show() {
+  const t = TARGETS[index];
+  document.getElementById("target").src = t.url;
+  document.getElementById("label").textContent = `${t.image_id}（${t.split}，${t.kind_label}）　${index + 1} / ${TARGETS.length}`;
+  history.replaceState(null, "", `/show?start=${t.image_id}`);
+}
+function fullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); }
+document.addEventListener("keydown", event => {
+  if (event.key === "ArrowRight" && index + 1 < TARGETS.length) { index++; show(); }
+  if (event.key === "ArrowLeft" && index > 0) { index--; show(); }
+  if (event.key === "f" || event.key === "F") fullscreen();
+});
+document.getElementById("target").addEventListener("click", fullscreen);
+if (TARGETS.length) show();
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+{#
+  原圖檢視（照片頁「覆核」分頁的左邊）：可以放大縮小；可以疊上螢幕範圍、文字區塊、警報碼和讀值的框。
+  三個圖層選項一直都在；這次沒有資料的那個變灰、不能勾，並寫出原因（例如 baseline 不找螢幕）。
+  「所有讀到的文字」預設關閉（框太多畫面太亂）。不管圖層有沒有開，點右邊某一格，原圖上都會框出那一格的位置。
+  框是 _detail_script.html 依 detail_config 畫的；圖是預覽路由轉正後的原圖，座標跟框一致。
+#}
+<section class="border rounded" aria-label="原圖">
+  <div class="d-flex flex-wrap align-items-center gap-3 p-2 border-bottom small">
+    <span class="fw-semibold">原圖</span>
+    {% if view.has_ocr %}
+    {# 三個圖層選項一直都在；這次沒有資料的那個變灰、不能勾，並寫出原因（不會「勾了卻什麼都沒有」） #}
+    {% set has_screen = view.overlays.screen_region is not none %}
+    {% set has_text = view.overlays.text_blocks|length > 0 %}
+    <div class="form-check form-check-inline m-0">
+      <input class="form-check-input" type="checkbox" id="m2-layer-screen" data-m2-layer="screen"
+             {% if has_screen %}checked{% else %}disabled{% endif %}>
+      <label class="form-check-label{% if not has_screen %} text-body-secondary{% endif %}" for="m2-layer-screen"
+             {% if not has_screen %}title="baseline 不做螢幕定位；第 5 步改良版會找出螢幕範圍"{% endif %}>
+        <span class="m2-swatch bg-primary"></span>螢幕範圍{% if not has_screen %}（baseline 不找螢幕，改良版才會有）{% endif %}
+      </label>
+    </div>
+    <div class="form-check form-check-inline m-0">
+      <input class="form-check-input" type="checkbox" id="m2-layer-field" data-m2-layer="field" checked>
+      <label class="form-check-label" for="m2-layer-field"><span class="m2-swatch bg-warning"></span>警報碼和讀值</label>
+    </div>
+    <div class="form-check form-check-inline m-0">
+      <input class="form-check-input" type="checkbox" id="m2-layer-text" data-m2-layer="text" {% if not has_text %}disabled{% endif %}>
+      <label class="form-check-label{% if not has_text %} text-body-secondary{% endif %}" for="m2-layer-text">
+        <span class="m2-swatch" style="background:#0dcaf0"></span>所有讀到的文字{% if not has_text %}（這次沒有讀到字）{% endif %}
+      </label>
+    </div>
+    {% endif %}
+    <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="放大縮小">
+      <button type="button" class="btn btn-outline-secondary" data-m2-zoom="-1" aria-label="縮小">－</button>
+      <button type="button" class="btn btn-outline-secondary" data-m2-zoom="0" id="m2-zoom-label">符合寬度</button>
+      <button type="button" class="btn btn-outline-secondary" data-m2-zoom="1" aria-label="放大">＋</button>
+    </div>
+  </div>
+  <div class="m2-viewer" id="m2-viewer">
+    <div class="m2-stage" id="m2-stage">
+      <img id="m2-image" src="/demo/evidence/{{ view.evidence_id }}/image" alt="上傳的原圖（已依拍攝方向轉正）"
+           width="{{ view.width }}" height="{{ view.height }}">
+      <svg id="m2-overlay" viewBox="0 0 {{ view.width }} {{ view.height }}" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+  </div>
+  <div class="alert alert-danger m-2 d-none" role="alert" id="m2-image-error">
+    原圖載入失敗，沒辦法對照：這次只能選「看不清楚，請重拍」，或重新整理再試一次。
+  </div>
+  {% if view.has_ocr %}
+  <p class="small text-body-secondary px-2 py-1 mb-0">
+    <span class="text-danger fw-semibold">紅框</span>是警報碼、<span class="text-warning-emphasis fw-semibold">黃框</span>是讀值；虛線是模型沒讀出值、從讀到的文字推測的位置。點右邊某一格會標出那一格。
+  </p>
+  {% endif %}
+</section>
