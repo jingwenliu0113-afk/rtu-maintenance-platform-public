@@ -17,10 +17,17 @@ M2 改良版第二段：照片品質檢查（docs/02 第 3 節第 2 點、第 5.
     blur 模糊
         量「邊緣有多銳利」：清楚的邊緣，亮度在 1～2 個像素內就從暗變亮；糊掉的邊緣要好幾個像素才變過去。
         算法：Sobel 算每個像素的亮度變化（梯度），取最大的那 0.5%（第 99.5 百分位，就是最銳利的那些邊），
-        除以整張圖的亮度範圍（第 95 減第 5 百分位）——除以亮度範圍是為了讓「暗的照片」和「亮的照片」可以用同一個門檻。
-        整張照片先縮到長邊 1000 像素再算，手機原圖和小張的合成圖才比得起來。
-        限制：晃動造成的「動態模糊」（開發組 NEG-001）只在一個方向糊，這個數字仍有 0.51，擋不下來；
-        這種照片交給 final_check（讀不到設備關鍵字 → 要重拍）。
+        除以亮度範圍——除以亮度範圍是為了讓「暗的照片」和「亮的照片」可以用同一個門檻。
+        quality-v3（組長 10/9）：**找得到螢幕時，只量自動找到的螢幕區域**（screen_sharpness）；找不到螢幕時才量整張照片。
+          - 為什麼改：validation 的 PHONE-018（可讀）被誤判模糊。前景一大片失焦的牆面把整張照片的銳利度拉低，
+            但螢幕本身是清楚的。這個失敗案例是在 validation 上發現的；新規則和門檻只用 development 設計，
+            沒有看 PHONE-018 的數字調。舊規則（quality-v2）的結果保留在報告裡，新舊都列。
+          - 螢幕區域：轉正後寬度不超過 1000 像素（太大就縮小、不放大，避免放大本身把字變糊）。
+          - 亮度範圍用第 0.5 到第 99.5 百分位：螢幕的字只占很少的像素，用第 5 到第 95 百分位時，
+            合成畫面那種很平的底色會讓範圍趨近 0、數字爆掉（development 量到 195）。
+          - 門檻 SCREEN_BLUR_MIN_SHARPNESS = 0.56：development 可讀手機照片最低 0.623（PHONE-015），
+            模糊負例 NEG-001（晃動）0.502，取中間。舊方法量整張照片時 NEG-001 是 0.51、可讀照片最低 0.38，分不開。
+        整張照片（找不到螢幕時）：先縮到長邊 1000 像素，亮度範圍用第 5 到第 95 百分位，門檻 0.33（跟 quality-v2 一樣）。
     overexposed 過曝
         螢幕區域（轉正、字高統一成 32 像素後）亮度範圍很小、而且很亮：字和底色都被曝成一片白。
     glare 反光
@@ -55,8 +62,12 @@ from app.modules.evidence_ocr import screen
 
 # 整張照片的灰階標準差小於這個值，而且找不到螢幕 → 空白（空白負例 10.9～12.2；其他找不到螢幕的照片 39～49）
 BLANK_MAX_STD = 20.0
-# 邊緣銳利度小於這個值 → 模糊（失焦負例 0.08、0.30；可讀的手機照片最低 0.38）
+# 找不到螢幕時，整張照片的邊緣銳利度小於這個值 → 模糊（失焦負例 0.08、0.30；可讀的手機照片最低 0.38）
 BLUR_MIN_SHARPNESS = 0.33
+# 找得到螢幕時，螢幕區域的邊緣銳利度小於這個值 → 模糊（quality-v3；development：可讀手機照片最低 0.623、晃動負例 0.502）
+SCREEN_BLUR_MIN_SHARPNESS = 0.56
+# 量螢幕銳利度時，轉正後的寬度上限（只縮小、不放大）
+SCREEN_SHARPNESS_MAX_WIDTH = 1000
 # 螢幕區域亮度範圍小於這個值、平均亮度又大於 OVEREXPOSED_MIN_MEAN → 過曝（過曝負例範圍 3～4、平均 235；可讀照片範圍最小 26）
 OVEREXPOSED_MAX_CONTRAST = 15.0
 OVEREXPOSED_MIN_MEAN = 170.0
@@ -83,7 +94,7 @@ WHOLE_LONG_SIDE = 1000          # 整張照片縮到長邊 1000 像素再量
 NORMALIZED_CHAR_HEIGHT = 32     # 螢幕區域轉正後，字高統一成 32 像素再量（遠拍、近拍才比得起來）
 
 # 版本：門檻或量法改了就改版號，會寫進 model_version
-QUALITY_VERSION = "quality-v2"
+QUALITY_VERSION = "quality-v3"
 
 # 每一種問題給使用者的重拍建議（docs/02 第 10 節：靠近、對焦、避開反光、完整框入畫面）
 ADVICE = {
@@ -113,6 +124,7 @@ class QualityMetrics:
     whole_sharpness: float = 0.0
     screen_found: bool = False
     screen_contrast: float | None = None
+    screen_sharpness: float | None = None                       # 螢幕區域的邊緣銳利度（quality-v3）
     screen_mean: float | None = None
     glare_ratio: float | None = None
     side_ratio: float | None = None
@@ -134,10 +146,13 @@ class QualityReport:
     metrics: QualityMetrics
 
 
-def edge_sharpness(gray: np.ndarray) -> float:
-    """邊緣銳利度：梯度第 99.5 百分位 ÷ 亮度範圍（第 95 − 第 5 百分位）。算法見檔案開頭 blur。"""
+def edge_sharpness(gray: np.ndarray, range_percent: float = 5) -> float:
+    """
+    邊緣銳利度：梯度第 99.5 百分位 ÷ 亮度範圍（第 range_percent 到第 100 − range_percent 百分位）。算法見檔案開頭 blur。
+    整張照片用 5（第 5～95 百分位）；螢幕區域用 0.5（第 0.5～99.5），因為字只占很少的像素。
+    """
     values = gray.astype(np.float32)
-    low, high = np.percentile(values, [5, 95])
+    low, high = np.percentile(values, [range_percent, 100 - range_percent])
     # Sobel 3×3 的係數總和是 4，除以 4 讓「每個像素亮度變化多少」的單位跟灰階一樣
     grad_x = cv2.Sobel(values, cv2.CV_32F, 1, 0, ksize=3) / 4
     grad_y = cv2.Sobel(values, cv2.CV_32F, 0, 1, ksize=3) / 4
@@ -222,6 +237,13 @@ def measure(pixels: np.ndarray, found: screen.ScreenResult) -> QualityMetrics:
     metrics.screen_contrast = float(high - low)
     metrics.screen_mean = float(screen_gray.mean())
 
+    # 螢幕區域的銳利度（quality-v3）：原尺寸轉正，寬度超過 1000 才縮小（不放大）
+    sharp_width = int(min(quad_width, SCREEN_SHARPNESS_MAX_WIDTH))
+    sharp_height = max(int(round(sharp_width * quad_height / quad_width)), 1)
+    screen_only = cv2.warpPerspective(gray, screen.perspective_matrix(quad, sharp_width, sharp_height),
+                                      (sharp_width, sharp_height), flags=cv2.INTER_LINEAR)
+    metrics.screen_sharpness = edge_sharpness(screen_only, range_percent=0.5)
+
     hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
     glare = ((hsv[..., 2] >= GLARE_MIN_VALUE) & (hsv[..., 1] < GLARE_MAX_SATURATION)).astype(np.uint8)
     count, _, stats, _ = cv2.connectedComponentsWithStats(glare, connectivity=8)
@@ -241,7 +263,10 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
     """
     if not metrics.screen_found and metrics.whole_std < BLANK_MAX_STD:
         return _report("needs_recapture", ["blank"], metrics, ["blank"])
-    if metrics.whole_sharpness < BLUR_MIN_SHARPNESS:
+    # quality-v3：找得到螢幕就只看螢幕區域，找不到才看整張照片（見檔案開頭 blur）
+    blurred = (metrics.screen_sharpness < SCREEN_BLUR_MIN_SHARPNESS if metrics.screen_found
+               else metrics.whole_sharpness < BLUR_MIN_SHARPNESS)
+    if blurred:
         return _report("needs_recapture", ["blur"], metrics, ["blur"])
     if (metrics.screen_found and metrics.screen_contrast < OVEREXPOSED_MAX_CONTRAST
             and metrics.screen_mean > OVEREXPOSED_MIN_MEAN):

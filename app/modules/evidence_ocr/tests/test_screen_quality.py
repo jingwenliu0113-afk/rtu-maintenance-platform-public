@@ -92,6 +92,7 @@ def test_text_cut_by_the_photo_edge_is_cropped():
 
 def metrics_with(**values) -> quality.QualityMetrics:
     base = dict(whole_std=50.0, whole_sharpness=0.9, screen_found=True, screen_contrast=120.0, screen_mean=60.0,
+                screen_sharpness=0.9,
                 glare_ratio=0.0, side_ratio=1.0, char_height=30.0, text_marks=50)
     return quality.QualityMetrics(**(base | values))
 
@@ -152,3 +153,58 @@ def test_channel_with_clearer_text_is_chosen():
     cv2.putText(image, "ALARM E07", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 230), 4)
     _, name = preprocess._pick_gray_channel(image)
     assert name == "max_channel"
+
+
+# ---------- 組長 10/9：模糊改成量「自動找到的螢幕區域」 ----------
+# validation 的 PHONE-018（可讀）被誤判模糊：前景一大片失焦，整張照片的銳利度被拉低，但螢幕本身是清楚的。
+# 門檻只用 development 定（不看 PHONE-018 的數字）。
+
+def sharp_screen_blurred_foreground() -> np.ndarray:
+    """小螢幕清楚、房間偏暗，左半邊是很近、失焦的牆面（像 PHONE-018）。"""
+    photo, _ = panel_photo([[900, 500], [1180, 500], [1180, 660], [900, 660]])
+    photo = (photo * 0.5).astype(np.uint8)
+    wall = np.zeros_like(photo)
+    cv2.rectangle(wall, (0, 0), (620, 960), (235, 235, 235), -1)
+    cv2.rectangle(wall, (200, 100), (420, 860), (120, 120, 120), -1)
+    wall = cv2.GaussianBlur(wall, (0, 0), 25)
+    left = (np.arange(1280) < 640).astype(np.float32)[None, :].repeat(960, 0)
+    mask = cv2.GaussianBlur(left, (0, 0), 15)[..., None]
+    return (photo * (1 - mask) + wall * mask).astype(np.uint8)
+
+
+def blurred_screen_sharp_background() -> np.ndarray:
+    """螢幕糊掉（失焦），但背景有很多清楚的小方塊。"""
+    photo, corners = panel_photo()
+    background = photo.copy()
+    rng = np.random.default_rng(3)
+    for y in range(0, 960, 60):
+        for x in range(0, 1280, 60):
+            if rng.random() < 0.5:
+                cv2.rectangle(background, (x, y), (x + 20, y + 20), (40, 40, 40), -1)
+    inside = np.zeros((960, 1280), np.uint8)
+    cv2.fillPoly(inside, [corners.astype(np.int32)], 255)
+    return np.where(inside[..., None] > 0, cv2.GaussianBlur(photo, (0, 0), 5), background).astype(np.uint8)
+
+
+def test_sharp_screen_with_blurred_foreground_is_not_blur():
+    photo = sharp_screen_blurred_foreground()
+    metrics = quality.measure(photo, screen.find_screen(photo))
+    assert metrics.screen_found
+    report = quality.precheck(metrics)
+    assert report is None or "blur" not in report.issues, "螢幕本身清楚，前景失焦不算模糊"
+
+
+def test_blurred_screen_with_sharp_background_is_blur():
+    photo = blurred_screen_sharp_background()
+    metrics = quality.measure(photo, screen.find_screen(photo))
+    assert metrics.screen_found
+    report = quality.precheck(metrics)
+    assert report is not None and report.issues == ["blur"], "背景清楚不代表螢幕清楚"
+
+
+def test_screen_sharpness_ignores_flat_background():
+    """合成畫面底色很平（大部分像素同一個亮度）：銳利度不能因為亮度範圍趨近 0 而爆掉。"""
+    photo, _ = panel_photo()
+    metrics = quality.measure(photo, screen.find_screen(photo))
+    assert 0 < metrics.screen_sharpness <= 2
+

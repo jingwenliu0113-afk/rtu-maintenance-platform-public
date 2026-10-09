@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 212,
-        "wall_ms": 213
+        "processing_ms": 206,
+        "wall_ms": 207
       },
       "metrics": {
         "images": 20,
@@ -110,9 +110,9 @@
           "unrelated → readable": 1
         },
         "latency_ms": {
-          "median": 843.0,
-          "p95": 2722,
-          "max": 7916
+          "median": 846.0,
+          "p95": 2732,
+          "max": 7998
         }
       },
       "failures": [
@@ -358,35 +358,35 @@
       ]
     },
     "improved": {
-      "model_version": "improved+screen-v1+quality-v2+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v1",
+      "model_version": "improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v1",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 395,
-        "wall_ms": 397
+        "processing_ms": 387,
+        "wall_ms": 388
       },
       "metrics": {
         "images": 20,
         "readable_images": 15,
         "unreadable_images": 5,
         "alarm_accuracy": {
-          "successes": 4,
+          "successes": 5,
           "total": 11,
-          "rate": 0.3636,
+          "rate": 0.4545,
           "ci95": [
-            0.1517,
-            0.6462
+            0.2127,
+            0.7199
           ]
         },
         "alarm_wrong_outputs": 0,
         "cer_line": {
-          "errors": 175,
+          "errors": 171,
           "chars": 1069,
-          "rate": 0.1637
+          "rate": 0.16
         },
         "cer_whole": {
-          "errors": 201,
+          "errors": 196,
           "chars": 1159,
-          "rate": 0.1734
+          "rate": 0.1691
         },
         "reading_accuracy": {
           "successes": 2,
@@ -404,12 +404,12 @@
         },
         "output_rate": {
           "alarm_code": {
-            "successes": 4,
+            "successes": 5,
             "total": 11,
-            "rate": 0.3636,
+            "rate": 0.4545,
             "ci95": [
-              0.1517,
-              0.6462
+              0.2127,
+              0.7199
             ]
           },
           "readings": {
@@ -467,9 +467,9 @@
           "unrelated → needs_recapture": 1
         },
         "latency_ms": {
-          "median": 380.0,
-          "p95": 796,
-          "max": 2304
+          "median": 382.5,
+          "p95": 813,
+          "max": 2307
         }
       },
       "failures": [
@@ -552,7 +552,7 @@
           ]
         },
         {
-          "image_id": "M2-PHONE-018",
+          "image_id": "M2-PHONE-017",
           "kind": "phone_recapture",
           "truth_status": "readable",
           "output_status": "needs_recapture",
@@ -582,67 +582,67 @@
       ]
     },
     "improved_no_threshold": {
-      "model_version": "improved+screen-v1+quality-v2+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-none",
+      "model_version": "improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 372,
-        "wall_ms": 374
+        "processing_ms": 381,
+        "wall_ms": 382
       },
       "metrics": {
         "images": 20,
         "readable_images": 15,
         "unreadable_images": 5,
         "alarm_accuracy": {
-          "successes": 4,
+          "successes": 5,
           "total": 11,
-          "rate": 0.3636,
+          "rate": 0.4545,
           "ci95": [
-            0.1517,
-            0.6462
+            0.2127,
+            0.7199
           ]
         },
         "alarm_wrong_outputs": 0,
         "cer_line": {
-          "errors": 175,
+          "errors": 171,
           "chars": 1069,
-          "rate": 0.1637
+          "rate": 0.16
         },
         "cer_whole": {
-          "errors": 201,
+          "errors": 196,
           "chars": 1159,
-          "rate": 0.1734
+          "rate": 0.1691
         },
         "reading_accuracy": {
-          "successes": 13,
+          "successes": 15,
           "total": 45,
-          "rate": 0.2889,
+          "rate": 0.3333,
           "ci95": [
-            0.1773,
-            0.4337
+            0.2136,
+            0.4793
           ]
         },
         "reading_outcomes": {
-          "correct": 13,
+          "correct": 15,
           "wrong": 14,
-          "missed": 18
+          "missed": 16
         },
         "output_rate": {
           "alarm_code": {
-            "successes": 4,
+            "successes": 5,
             "total": 11,
-            "rate": 0.3636,
+            "rate": 0.4545,
             "ci95": [
-              0.1517,
-              0.6462
+              0.2127,
+              0.7199
             ]
           },
           "readings": {
-            "successes": 27,
+            "successes": 29,
             "total": 45,
-            "rate": 0.6,
+            "rate": 0.6444,
             "ci95": [
-              0.4545,
-              0.7298
+              0.4984,
+              0.7678
             ]
           }
         },
@@ -691,9 +691,9 @@
           "unrelated → needs_recapture": 1
         },
         "latency_ms": {
-          "median": 369.5,
-          "p95": 792,
-          "max": 2297
+          "median": 377.0,
+          "p95": 816,
+          "max": 2331
         }
       },
       "failures": [
@@ -836,7 +836,7 @@
           ]
         },
         {
-          "image_id": "M2-PHONE-018",
+          "image_id": "M2-PHONE-017",
           "kind": "phone_recapture",
           "truth_status": "readable",
           "output_status": "needs_recapture",
@@ -880,7 +880,7 @@
     }
   },
   "run": {
-    "finished_at": "2026-10-09T10:11:36+00:00",
+    "finished_at": "2026-10-09T10:21:44+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {
@@ -891,8 +891,8 @@
   },
   "relative_improvement": {
     "alarm_relative": null,
-    "alarm_absolute_change": 0.3636,
-    "cer_relative": 0.5805,
+    "alarm_absolute_change": 0.4545,
+    "cer_relative": 0.5909,
     "passed": true
   }
 }
