@@ -11,18 +11,19 @@ import pytest
 
 from app.modules.evidence_ocr import dot_matrix, improved
 from app.modules.evidence_ocr.ocr_engine import OcrWord
+from data_factory.generators.generate_m2 import FONT as GENERATOR_FONT
 
 CELL = 6        # 每一格點陣畫成 6×6 像素（字高 42 像素，跟改良版轉正後的字高接近）
-# 小數點、負號：比對時不用模板（看形狀和位置），所以不在 FONT_5X7 裡；這裡照產生器的字型畫
-EXTRA = {".": ("00000", "00000", "00000", "00000", "00000", "01100", "01100"),
-         "-": ("00000", "00000", "00000", "11111", "00000", "00000", "00000")}
 
 
 def render(text: str, cell: int = CELL, margin: int = 8) -> np.ndarray:
-    """用 5×7 點陣畫出一串字：深色底、亮色字（跟面板一樣），每個字占 6 格寬。"""
+    """
+    用 5×7 點陣畫出一串字：深色底、亮色字（跟面板一樣），每個字占 6 格寬。
+    字形用產生器原本的定義（generate_m2.FONT），不用 dot_matrix 裡抄的那份，測試才是獨立的對照。
+    """
     image = np.full((7 * cell + 2 * margin, 6 * cell * len(text) + 2 * margin), 30, np.uint8)
     for index, char in enumerate(text):
-        rows = EXTRA.get(char) or dot_matrix.FONT_5X7[char]
+        rows = GENERATOR_FONT[char]
         for y, line in enumerate(rows):
             for x, bit in enumerate(line):
                 if bit == "1":
@@ -126,3 +127,49 @@ def test_next_keyword_is_not_treated_as_a_unit():
              OcrWord("OAD", 0.9, [200, 0, 260, 40], (1, 1, 1))]
     _, log = improved.reread_fields(image, words)
     assert [item["field"] for item in log] == ["SAT.value"]
+
+
+# ---------- 修正 1（10/9）：名稱也用模板比對 ----------
+# development 有 19 筆讀值沒輸出，是因為 Tesseract 把名稱讀錯（OAD 12、SAT 4、RAT 3），程式找不到名稱，後面的數值就沒被重認。
+
+@pytest.mark.parametrize("name", ["SAT", "RAT", "OAD"])
+def test_reading_names_are_recognised_from_pixels(name):
+    reading = dot_matrix.read_name(render(name))
+    assert reading.text == name and reading.confidence > 0.8
+
+
+def test_letter_o_is_not_digit_zero_in_oad():
+    """OAD 的 O 是 O（沒有斜線），不能因為像 0 就不認；反過來 0AD（真的是零）不能被認成 OAD。"""
+    assert dot_matrix.read_name(render("OAD")).text == "OAD"
+    assert dot_matrix.read_name(render("0AD")).text is None
+
+
+@pytest.mark.parametrize("other", ["RTU", "UNIT", "ALARM", "E07", "S", "SA"])
+def test_other_words_are_not_turned_into_names(other):
+    assert dot_matrix.read_name(render(other)).text is None
+
+
+def test_misread_name_is_recognised_and_its_value_is_reread():
+    """Tesseract 把 OAD 讀成 0AD：名稱用模板認回 OAD，後面的數值、單位也跟著重認，紀錄裡寫明原本讀到什麼。"""
+    parts = [render("OAD"), render("35"), render("%")]
+    line = np.hstack(parts)
+    edges = np.cumsum([0] + [part.shape[1] for part in parts])
+    height = line.shape[0]
+
+    def box(index: int) -> list[int]:
+        return [int(edges[index]) + 4, 4, int(edges[index + 1]) - 4, height - 4]
+
+    words = [OcrWord("0AD", 0.6, box(0), (1, 1, 1)), OcrWord("3S", 0.5, box(1), (1, 1, 1)),
+             OcrWord("¥", 0.4, box(2), (1, 1, 1))]
+    reread, log = improved.reread_fields(line, words)
+    assert [w.text for w in reread] == ["OAD", "35", "%"]
+    assert log[0]["field"] == "name" and (log[0]["tesseract"], log[0]["dot_matrix"]) == ("0AD", "OAD")
+
+
+def test_word_without_anything_after_it_is_not_checked_as_a_name():
+    """名稱後面一定接數值；後面沒有字的短字（例如畫面角落的雜字）不拿去比名稱。"""
+    line = render("SAT")
+    words = [OcrWord("5AT", 0.6, [4, 4, line.shape[1] - 4, line.shape[0] - 4], (1, 1, 1))]
+    reread, log = improved.reread_fields(line, words)
+    assert reread[0].text == "5AT" and log == []
+

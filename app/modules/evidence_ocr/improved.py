@@ -175,6 +175,7 @@ def _crop(image: np.ndarray, box: list[int], pad: int = 3) -> np.ndarray:
 def reread_fields(image: np.ndarray, words: list[OcrWord]) -> tuple[list[OcrWord], list[dict[str, Any]]]:
     """
     把「SAT／RAT／OAD 後面的數值和單位」、「ALARM 後面的代碼」改用點陣模板比對重新認。
+    名稱本身被 Tesseract 讀錯（例如 0AD）時，先用模板認回名稱（修正 1）。
 
     只處理同一行、緊接在關鍵字後面的字（Tesseract 負責排版和找位置，模板比對負責認字）。
     模板認不出來（切字失敗、不符合格式）時，文字保留 Tesseract 的，但信心設成 0：
@@ -192,6 +193,19 @@ def reread_fields(image: np.ndarray, words: list[OcrWord]) -> tuple[list[OcrWord
         result[index] = OcrWord(text=text, confidence=round(confidence, 4), bbox=word.bbox, line_id=word.line_id)
         log.append({"field": field_name, "tesseract": word.text, "tesseract_confidence": word.confidence,
                     "dot_matrix": reading.text, "confidence": round(confidence, 4)})
+
+    # 修正 1：名稱也用模板比對。Tesseract 讀出的短字（2～4 個字元）不是關鍵字、後面同一行還有字時，
+    # 裁出來看是不是 SAT／RAT／OAD（例如 OAD 被讀成 0AD）；是的話換成那個名稱，下面就會接著重認它的數值和單位
+    for index, word in enumerate(words):
+        has_next = index + 1 < len(words) and words[index + 1].line_id == word.line_id
+        if has_next and 2 <= len(word.text) <= 4 and word.text.upper() not in ANCHOR_WORDS:
+            reading = dot_matrix.read_name(_crop(image, word.bbox))
+            if reading.text is not None:
+                result[index] = OcrWord(text=reading.text, confidence=round(reading.confidence, 4), bbox=word.bbox,
+                                        line_id=word.line_id)
+                log.append({"field": "name", "tesseract": word.text, "tesseract_confidence": word.confidence,
+                            "dot_matrix": reading.text, "confidence": round(reading.confidence, 4)})
+    words = list(result)
 
     for index, word in enumerate(words):
         name = word.text.upper()
