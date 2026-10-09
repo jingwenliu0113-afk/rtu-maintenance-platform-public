@@ -27,6 +27,10 @@ M2 改良版的信心門檻：只用驗證組（validation）選出來，存成 
 限制（要寫進報告）：
     驗證組只有 20 張（可讀 15 張）；2026-10-09 這次只有 4 個候選警報碼（全部讀對）、27 個候選讀值，門檻的估計很粗。
     警報碼 4 個全對，規則選出 0.00，等於信心門檻沒有擋任何警報碼，把關靠的是「格式不對就不輸出」；
+    2026-10-09 thr-v3（點陣模板＋三個修正＋找螢幕 screen-v2＋quality-v3 之後重選）：警報碼 11 個候選全對 → 0.00；
+    讀值 41 個候選錯 1 個（錯誤率 2.4% ≤ 5%）→ 0.00。點陣分支曾有 thr-v2（只有點陣、找螢幕還是 screen-v1），數值也是 0.00／0.00。
+    門檻 0.00 等於信心門檻沒有擋任何欄位，把關靠的是「格式不對就不輸出」；development 的讀錯會照樣輸出。
+    不能改用 development 選門檻（契約第 6.1 節），要不要另訂下限交給組長決定。
     正式成績以組長在鎖定測試組跑的結果為準。
 """
 
@@ -44,7 +48,8 @@ from app.modules.evidence_ocr import evaluation, improved
 SPLIT = "validation"                 # 寫死：信心門檻只能用驗證組選
 GRID = [round(step * 0.05, 2) for step in range(21)]       # 0.00、0.05、…、1.00
 MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限（契約第 9 節高信心錯誤率 ≤ 5%）
-THRESHOLDS_VERSION = "thr-v1"
+# thr-v1：PR #63（只有 Tesseract）；thr-v2：點陣分支（點陣＋screen-v1）；thr-v3：點陣＋screen-v2＋quality-v3
+THRESHOLDS_VERSION = "thr-v3"
 
 
 def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],
