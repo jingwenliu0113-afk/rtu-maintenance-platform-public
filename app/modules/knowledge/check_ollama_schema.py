@@ -15,13 +15,16 @@ app/common/llm.py 會檢查 maxLength：Ollama 如果不照長度做，寫太長
    所以正式設定把長度也寫進 pattern（length_in_pattern）。
 
 判斷方式：輸出被截斷（寫到輸出上限，不是完整的 JSON）時，從原始輸出裡讀出 answer 已經寫的部分，
-再看它多長、有沒有換行；不會因為「讀不到 answer」就判成沒照做。
+再看它多長、有沒有換行，用來找出是哪一項沒照做；不會因為「讀不到 answer」就判成不能換行沒照做。
+但第 1 次和第 3 次（正式設定）要**輸出是完整、合格的 JSON** 才算通過：JSON 沒寫完整，正式用的時候
+llm.py 一樣會判不合格、重寫，一樣會變慢（10/09 組長要求）。
 最後只給一個結論，不會建議互相矛盾的參數：
-- 正式設定兩項都照做：回 0，照順序重測。
+- 正式設定 JSON 完整、長度和不能換行都照做：回 0，照順序重測。
 - 不能換行沒照做（pattern 整個不管用，長度寫在 pattern 裡也沒用）：重測加 --no-single-paragraph，
   長度就只剩 maxLength；第 1 次 maxLength 也沒照做的話，再加 --answer-max-length 0。
 - 不能換行有照做、長度沒照做：重測加 --answer-max-length 0（長度只靠提示詞）。
-Ollama 沒開回 1；要加參數回 2。
+- 長度、換行都對，但 JSON 沒寫完整：不是加參數能解決的，先停下來，把結果傳給 M4。
+Ollama 沒開回 1；沒通過回 2。
 """
 
 import json
@@ -103,25 +106,36 @@ def one_paragraph(attempt: Attempt) -> bool:
     return attempt.answer is not None and not any(char in attempt.answer for char in "\n\r\\\"")
 
 
+def passed(attempt: Attempt, limit: int) -> bool:
+    """這一次算通過：輸出是完整、合格的 JSON，而且長度、不能換行都照做。"""
+    return attempt.complete and length_ok(attempt, limit) and one_paragraph(attempt)
+
+
 def _describe(attempt: Attempt) -> str:
+    whole = "JSON 完整" if attempt.complete else "JSON 沒寫完整"
     if attempt.answer is None:
-        return f"讀不到 answer；{attempt.note}"
-    written = "" if attempt.complete else "（被截斷，以已寫的部分判斷）"
+        return f"{whole}、讀不到 answer；{attempt.note}"
+    written = "" if attempt.complete else "（以已寫的部分判斷）"
     newline = "沒有換行" if one_paragraph(attempt) else "有換行"
-    return f"answer {len(attempt.answer)} 字{written}、{newline}；{attempt.note}"
+    return f"{whole}、answer {len(attempt.answer)} 字{written}、{newline}；{attempt.note}"
 
 
-def advice(short: Attempt, formal: Attempt, limit: int) -> list[str]:
-    """依檢查結果給一個結論（不會同時建議互相矛盾的參數）。空的代表正式設定可以直接用。"""
+def advice(short: Attempt, formal: Attempt, limit: int) -> list[str] | None:
+    """
+    依檢查結果給一個結論（不會同時建議互相矛盾的參數）：
+    空的清單＝正式設定可以直接用；None＝長度、換行都對，但 JSON 沒寫完整，不是加參數能解決的。
+    """
+    if passed(formal, limit):
+        return []
     if not one_paragraph(formal):
-        # pattern 整個不管用：長度寫在 pattern 裡也沒用，只剩 maxLength
+        # pattern 整個不管用：長度寫在 pattern 裡也沒用，只剩 maxLength（第 1 次也要 JSON 完整才算照做）
         flags = ["--no-single-paragraph"]
-        if not length_ok(short, SHORT_LIMIT):
+        if not (short.complete and length_ok(short, SHORT_LIMIT)):
             flags.append("--answer-max-length 0")
         return flags
     if not length_ok(formal, limit):
         return ["--answer-max-length 0"]
-    return []
+    return None
 
 
 def main() -> int:
@@ -135,13 +149,17 @@ def main() -> int:
         print(f"沒有完成：{error.message}（請先開 Ollama：sh evaluation/llm_bakeoff/serve_ollama_local.sh）", file=sys.stderr)
         return 1
 
-    print(f"1. 只限長度 maxLength {SHORT_LIMIT}：{'有照做' if length_ok(short, SHORT_LIMIT) else '沒照做'}"
-          f"（{_describe(short)}）")
+    short_ok = short.complete and length_ok(short, SHORT_LIMIT)
+    print(f"1. 只限長度 maxLength {SHORT_LIMIT}：{'有照做' if short_ok else '沒照做'}（{_describe(short)}）")
     print(f"2. 只限不能換行（pattern）：{'有照做' if one_paragraph(paragraph) else '沒照做'}（{_describe(paragraph)}）")
     pattern_rule = rag.answer_schema(settings)["properties"]["answer"].get("pattern", "")
     print(f"3. 正式設定（maxLength {limit}＋pattern {pattern_rule}）：長度{'有' if length_ok(formal, limit) else '沒'}照做、"
           f"不能換行{'有' if one_paragraph(formal) else '沒'}照做（{_describe(formal)}）")
     flags = advice(short, formal, limit)
+    if flags is None:
+        print(f"→ 正式設定的輸出 JSON 沒寫完整（{formal.note}），長度和換行都對，不是加參數能解決的："
+              "先停下來，把這次的結果傳給 M4")
+        return 2
     if not flags:
         print("→ 正式設定可以直接用，照順序重測")
         return 0

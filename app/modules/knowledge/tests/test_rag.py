@@ -274,7 +274,7 @@ def test_check_ollama_schema_reads_truncated_outputs_instead_of_calling_them_fai
     ollama(monkeypatch, {"answer": "短短一句"}, truncated("一段" * 450), truncated("字" * 1079))
     assert check_ollama_schema.main() == 2
     out = capsys.readouterr().out
-    assert "2. 只限不能換行（pattern）：有照做" in out and "被截斷" in out
+    assert "2. 只限不能換行（pattern）：有照做" in out and "JSON 沒寫完整" in out
     assert "長度沒照做、不能換行有照做" in out
     assert "--answer-max-length 0" in out and "--no-single-paragraph" not in out
 
@@ -286,6 +286,29 @@ def test_check_ollama_schema_never_suggests_conflicting_flags(monkeypatch, capsy
     assert check_ollama_schema.main() == 2
     out = capsys.readouterr().out
     assert "--no-single-paragraph" in out and "--length-in-pattern" not in out and "--answer-max-length 0" not in out
+
+
+def test_check_ollama_schema_incomplete_json_does_not_pass(monkeypatch, capsys):
+    """
+    JSON 沒寫完整就不算通過，即使 answer 已經寫的部分字數、換行都對（10/09 組長要求）：
+    例如 answer 寫完了，但後面的欄位寫到一半就斷了。正式用的時候 llm.py 會判不合格、重寫，一樣會變慢。
+    """
+    from app.modules.knowledge import check_ollama_schema
+    cut = '{"answer":"' + "一段" * 100 + '","answer_status":"grou'
+    ollama(monkeypatch, {"answer": "短短一句"}, {"answer": "一段沒有換行"}, cut)
+    assert check_ollama_schema.main() == 2
+    out = capsys.readouterr().out
+    assert "正式設定可以直接用" not in out and "JSON 沒寫完整" in out
+    assert "先停下來" in out
+
+
+def test_check_ollama_schema_incomplete_short_check_counts_as_not_followed(monkeypatch, capsys):
+    """第 1 次（只限長度）JSON 沒寫完整也算沒照做：pattern 不管用時，就要連長度一起靠提示詞。"""
+    from app.modules.knowledge import check_ollama_schema
+    ollama(monkeypatch, '{"answer":"短短一句","x', {"answer": "第一段\n第二段"}, formal("第一段\n第二段"))
+    assert check_ollama_schema.main() == 2
+    out = capsys.readouterr().out
+    assert "1. 只限長度 maxLength 40：沒照做" in out and "--no-single-paragraph --answer-max-length 0" in out
 
 
 def test_check_ollama_schema_nothing_followed(monkeypatch, capsys):
