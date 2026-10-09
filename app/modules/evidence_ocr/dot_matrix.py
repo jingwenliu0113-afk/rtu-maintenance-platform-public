@@ -42,6 +42,10 @@ M2 改良版：用「5×7 點陣字型模板比對」重新認讀值和警報碼
     手機照片糊掉時相鄰的字會黏成一塊（22.0 認成 2.0），整行是斜的時小數點會被當成雜點（25.0 認成 250）。
     字型每個字固定占 6 格寬，所以太寬的一塊照字距切開；小數點改跟左右兩個字的底部比高度。
 
+修正 3（2026-10-09）：分出黏在數值上的單位（read_value 的最後一個字元）
+    Tesseract 把「22.5 C」讀成一個字時，模板原本只拿數字比，C 被認成 2 或 6（22.52、12.46），整筆沒輸出。
+    改成最後一個字元也跟 C、% 比，比較像單位就分出來。另外單位那個字被讀成 3 個字元（例如「(fe」）時也重認。
+
 為什麼不是骨架化（skeletonization）：
     骨架化可以分析端點、分岔點、洞的位置（例如 Ø 的分岔點在對角、8 的在腰部），但手機照片上的字只有十幾～四十像素高，
     骨架容易長出雜枝；這個字型的格子是已知的，直接比整個字形比較直接、也比較穩。
@@ -53,7 +57,7 @@ import cv2
 import numpy as np
 
 # 版本：模板、切字或比對規則改了就改版號，會寫進 model_version
-DOT_MATRIX_VERSION = "dotmatrix-v3"
+DOT_MATRIX_VERSION = "dotmatrix-v4"
 
 # 面板的 5×7 點陣字型（抄自 data_factory/generators/generate_m2.py 的 FONT）：% 、0～9、A～Z。
 # 小數點、負號不比模板（看形狀和位置）。A～Z 全部放進來，是為了認名稱時「每個位置要比其他所有字母和數字都像」才算數（修正 1）。
@@ -304,20 +308,33 @@ def line_pitch(gray: np.ndarray, characters: int) -> float | None:
 
 
 def read_value(gray: np.ndarray, pitch: float | None = None) -> TokenReading:
-    """認讀值（例如 "12.0"、"-3.5"、"35"）：字元只在 0～9 裡比，小數點和負號靠位置和形狀判斷。pitch 見 segment。"""
+    """
+    認讀值（例如 "12.0"、"-3.5"、"35"）：字元只在 0～9 裡比，小數點和負號靠位置和形狀判斷。pitch 見 segment。
+
+    修正 3：Tesseract 常把「22.5 C」讀成一個字，單位黏在數值後面。所以最後一個字元另外跟單位（C、%）比，
+    比較像單位就分出來，回傳「22.5C」（parsing.py 的規則本來就接受數值和單位黏在一起）。
+    這個判斷的把握度＝單位贏數字多少（差不到 MIN_MARGIN 就按比例降信心）。
+    """
     glyphs = segment(gray, pitch)
     chars = [glyph for glyph in glyphs if glyph.kind == "char"]
     if not chars or len([g for g in glyphs if g.kind == "dot"]) > 1:
         return TokenReading(None, 0.0)
     text, details = "", []
-    for glyph in glyphs:
+    for index, glyph in enumerate(glyphs):
         if glyph.kind in ("dot", "minus"):
             text += "." if glyph.kind == "dot" else "-"
             continue
         result = _match(glyph.image, DIGITS)
+        if index == len(glyphs) - 1 and len(chars) >= 2:
+            unit = _match(glyph.image, UNIT_CHARS)
+            lead = unit["score"] - result["score"]
+            if lead > 0:                                    # 最後一個字元比較像 C 或 %：當成黏住的單位
+                result = {**unit, "confidence": round(unit["confidence"] * min(1.0, lead / MIN_MARGIN), 4),
+                          "unit_vs_digit": round(lead, 4)}
         text += result["char"]
         details.append(result)
-    if text.lstrip("-").startswith(".") or text.endswith("."):
+    number = text.rstrip(UNIT_CHARS)
+    if not number or number == "-" or number.lstrip("-").startswith(".") or number.endswith("."):
         return TokenReading(None, 0.0, details)
     return TokenReading(text, min(item["confidence"] for item in details), details)
 

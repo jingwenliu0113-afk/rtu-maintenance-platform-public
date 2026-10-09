@@ -219,7 +219,8 @@ def reread_fields(image: np.ndarray, words: list[OcrWord]) -> tuple[list[OcrWord
             replace(following[0], "alarm_code", dot_matrix.read_alarm, pitch)
         elif name in READING_NAMES and following:
             replace(following[0], f"{name}.value", dot_matrix.read_value, pitch)
-            if len(following) > 1 and following[1] == following[0] + 1 and len(words[following[1]].text) <= 2:
+            # 單位那個字：3 個字元以內都重認（修正 3：Tesseract 會把 C 讀成「(fe」這種 3 個字元），由模板判斷是不是 C 或 %
+            if len(following) > 1 and following[1] == following[0] + 1 and len(words[following[1]].text) <= 3:
                 replace(following[1], f"{name}.unit", dot_matrix.read_unit, pitch)
     return result, log
 

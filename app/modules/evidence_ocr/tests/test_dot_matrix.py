@@ -11,6 +11,7 @@ import pytest
 
 from app.modules.evidence_ocr import dot_matrix, improved
 from app.modules.evidence_ocr.ocr_engine import OcrWord
+from app.modules.evidence_ocr.parsing import parse_words
 from data_factory.generators.generate_m2 import FONT as GENERATOR_FONT
 
 CELL = 6        # 每一格點陣畫成 6×6 像素（字高 42 像素，跟改良版轉正後的字高接近）
@@ -245,4 +246,44 @@ def test_touching_digits_on_a_stretched_line_are_still_split():
              OcrWord("2.0", 0.6, [split + 6, 6, line.shape[1] - 6, height - 6], (1, 1, 1))]
     reread, _ = improved.reread_fields(line, words)
     assert reread[1].text == "22.0"
+
+
+# ---------- 修正 3（10/9）：分出黏在數值上的單位 ----------
+# development：Tesseract 把「22.5 C」讀成一個字，模板把 C 當成數字（22.52、12.46、22.06），整筆沒輸出；
+# 單位那個字被讀成 3 個字元（PHONE-012 的「(fe」）時，原本只重認 2 個字元以內，被跳過。
+
+@pytest.mark.parametrize("text", ["24.0C", "22.5C", "12.4C", "35%", "5%"])
+def test_unit_stuck_to_the_value_is_separated(text):
+    assert dot_matrix.read_value(render(text)).text == text
+
+
+@pytest.mark.parametrize("text", ["12.4", "100", "90", "8"])
+def test_values_without_unit_are_unchanged(text):
+    """沒有單位時不能把最後一個數字當成單位（例如 0 不能變成 C）。"""
+    assert dot_matrix.read_value(render(text)).text == text
+
+
+def line_of(parts: list[str], texts: list[str]) -> tuple[np.ndarray, list[OcrWord]]:
+    """把幾段字並排畫成一行；texts 是 Tesseract「讀到」的字（可以跟畫的不一樣）。"""
+    images = [render(part) for part in parts]
+    line = np.hstack(images)
+    edges = np.cumsum([0] + [image.shape[1] for image in images])
+    height = line.shape[0]
+    return line, [OcrWord(text, 0.6, [int(edges[i]) + 4, 4, int(edges[i + 1]) - 4, height - 4], (1, 1, 1))
+                  for i, text in enumerate(texts)]
+
+
+def test_value_with_stuck_unit_becomes_a_reading():
+    """Tesseract 讀成「RAT 24.0€」（單位黏在數值上，後面沒有單位的字）：要變成讀值 RAT 24.0 C。"""
+    line, words = line_of(["RAT", "24.0C"], ["RAT", "24.0€"])
+    reread, _ = improved.reread_fields(line, words)
+    readings = parse_words(reread).readings
+    assert [(r.name, r.value, r.unit) for r in readings] == [("RAT", 24.0, "C")]
+
+
+def test_unit_read_as_three_characters_is_still_reread():
+    """單位被 Tesseract 讀成 3 個字元（例如「(fe」），也要用模板重認。"""
+    line, words = line_of(["RAT", "25.0", "C"], ["RAT", "25.9", "(fe"])
+    reread, _ = improved.reread_fields(line, words)
+    assert [w.text for w in reread] == ["RAT", "25.0", "C"]
 
