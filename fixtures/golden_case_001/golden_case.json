@@ -16,7 +16,7 @@
     },
     {
       "owner": "M4",
-      "item": "M4 第 6 步（AI 版）做好後，在 Mac 上用真的手冊索引確認：M4-Q-001（步驟 5）前 5 段有第 64、90 頁、M4-Q-041（保固的反例）會拒答。9/30 在 Mac 上用規則版跑：Q-001 前 5 段沒有第 64、90 頁（找到的是第 148、70 頁等講風門的段落），Q-041 沒有拒答"
+      "item": "定稿前在 Mac 用 Golden 流程（帶 M3 故障標籤）再確認一次：M4-Q-001 回 grounded 且引用第 64 頁、M4-Q-041 拒答。10/7（提示詞 v3）帶標籤時有依據、引用第 64、144 頁；10/10 正式設定的 30 題評估（不帶標籤）Q-001 檢索最高分太低回證據不足，所以要用 Golden 流程再看一次"
     }
   ],
   "steps": [
@@ -134,15 +134,11 @@
             "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
             "page": 64,
             "section": "Economizer Fault Detection and Diagnostics"
-          },
-          {
-            "document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
-            "page": 90,
-            "section": "Service Test Mode"
           }
         ],
         "must_see": [
-          "只引用核准的文件，畫面上可以點回文件和位置"
+          "只引用核准的文件，畫面上可以點回文件和位置",
+          "至少引用第 64 頁（比對風門的命令與回授、2–10 Vdc）；第 90 頁 Service Test Mode 檢索前 5 段找不到，有引用更好、沒有也算過（組長 2026-10-07 選 A）"
         ]
       }
     },

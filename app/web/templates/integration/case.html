@@ -90,6 +90,29 @@
   </div>
 </div>
 
+<section id="ai-summary" class="mb-4">
+  <h2 class="h5">案件 AI 摘要</h2>
+  <p class="small text-body-secondary">AI 只根據上面各模組的紀錄整理，每句標示來源模組；不寫入資料庫、不改任何狀態。AI 不做決定，決定在下面的人工決策。</p>
+  <form method="post" action="/demo/cases/{{ case.case_id }}/ai-summary" class="mb-2">
+    <button type="submit" class="btn btn-sm btn-outline-primary">產生 AI 摘要（本機模型，約 20～30 秒）</button>
+  </form>
+  {% if ai_summary_error %}<p class="small text-danger mb-0">{{ ai_summary_error }}</p>{% endif %}
+  {% if ai_summary %}
+  {% if ai_summary.notices %}
+  <ul class="small mb-1" id="ai-summary-notices">
+    {% for note in ai_summary.notices %}<li class="text-warning-emphasis">系統提示（固定規則，不是 AI 寫的）：{{ note }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if ai_summary.lines %}
+  <ol class="small mb-1">
+    {% for line in ai_summary.lines %}<li data-sources="{{ line.sources|join(',') }}">{{ line.text }} {% for label in line.labels %}<span class="badge text-bg-secondary">{{ label }}</span>{% endfor %}</li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="small text-danger mb-1">AI 寫的句子都引用了沒有資料的模組，全部拿掉了；請再按一次。</p>{% endif %}
+  <p class="small text-body-secondary mb-0">模型 {{ ai_summary.model_version }}，{{ ai_summary.processing_ms }} 毫秒{% if ai_summary.dropped %}；有 {{ ai_summary.dropped }} 句因為引用了沒有資料的模組被拿掉{% endif %}</p>
+  {% endif %}
+</section>
+
 <section id="human-decisions" class="mb-4">
   <h2 class="h5">人工決策</h2>
   <p class="small text-body-secondary">主管、技師、報修者做的決定和操作（系統 Agent 做的不算）。</p>

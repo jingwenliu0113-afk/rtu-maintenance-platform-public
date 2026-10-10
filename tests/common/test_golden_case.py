@@ -207,7 +207,13 @@ def test_m4_step_is_a_development_evaluation_question():
     assert (question["question"], question["expected_status"]) == (m4["input"]["question"],
                                                                      m4["expected"]["answer_status"])
     assert m4["expected"]["cite_documents"] == question["expected_document_ids"]
-    assert m4["expected"]["pages_or_sections"] == question["expected_pages_or_sections"]
+    # 組長 2026-10-07 選 A：Golden Case 只要求「至少引用第 64 頁」（第 90 頁 Service Test Mode 檢索前 5 段找不到）；
+    # M4 評估題的預期頁碼不改（第 90 頁照樣算漏掉，Recall@5 照實），所以這裡是「子集合」不是「相等」
+    golden_pages = m4["expected"]["pages_or_sections"]
+    assert golden_pages == [{"document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN", "page": 64,
+                             "section": "Economizer Fault Detection and Diagnostics"}]
+    assert all(page in question["expected_pages_or_sections"] for page in golden_pages)
+    assert any("90" in item for item in m4["expected"]["must_see"]), "第 90 頁改成『有更好、沒有也算過』要寫在 must_see"
 
 
 def test_rag_counterexample_is_a_development_evaluation_question():
