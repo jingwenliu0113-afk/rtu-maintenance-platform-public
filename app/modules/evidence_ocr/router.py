@@ -74,6 +74,9 @@ IdempotencyKey = Annotated[str | None, Header(
     alias="Idempotency-Key", min_length=1, max_length=200,
     description="選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，"
                 "不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。")]
+UploadIdempotencyKey = Annotated[str | None, Header(
+    alias="Idempotency-Key", min_length=1, max_length=200,
+    description="選填。重送同一張照片時用同一個值，只會建立一筆證據；同一個值換了檔案或欄位回 409（docs/06 第 5.1 節）。")]
 
 
 class EvidenceReviewRequest(BaseModel):
@@ -358,6 +361,7 @@ OCR_RESPONSES: dict[int | str, dict[str, Any]] = {
 @router.post("/cases/{case_id}/evidence/images", response_model=SuccessEnvelope, status_code=201)
 async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
                                 asset_id: str | None = Form(None),
+                                idempotency_key: UploadIdempotencyKey = None,
                                 actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。
@@ -371,6 +375,9 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
     技師上傳的是完工照片：只存檔，不需要辨識和覆核，給 M5 的完工附件引用。
     同一個案件已經有一模一樣的照片（SHA-256 相同）時，照樣存成新的一筆，並在 warnings 提醒（docs/02 第 10 節）。
     asset_id 只當關聯資料，辨識時完全不會用到。
+    重送：同一個人用同一個 Idempotency-Key、同樣的檔案和欄位重送，回傳原本那一筆（不多存原圖、不多寫稽核紀錄）；
+    同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
+    寫共用資料庫失敗回 503 EVIDENCE_SAVE_FAILED（什麼都沒存，可以重試）。
     """
     if actor.role not in access.UPLOAD_ROLES:      # 先看角色，不合的角色連案件都不用查
         raise ApiError(403, "FORBIDDEN", "這個角色不能上傳照片", module=MODULE)
@@ -384,19 +391,40 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
     except ImageCheckError as error:
         raise ApiError(400, error.code, error.message, module=MODULE, details=error.details)
 
+    sha256 = hashlib.sha256(data).hexdigest()
+    idempotency = None
+    if idempotency_key is not None:
+        fingerprint = hashlib.sha256(json.dumps(
+            {"case_id": case_id, "sha256": sha256, "filename": file.filename, "content_type": image.content_type,
+             "asset_id": asset_id}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        try:
+            earlier_id = evidence_db.find_upload_repeat(actor, idempotency_key, fingerprint)
+        except evidence_db.SaveFailed:
+            raise _save_failed("暫時無法確認這張照片有沒有上傳過，請再上傳一次") from None
+        earlier = evidence_store.load_record(earlier_id) if earlier_id else None
+        if earlier is not None:
+            return _upload_envelope(earlier, [])
+        idempotency = (idempotency_key, fingerprint)
+
     # 存檔前先找同一個案件裡一模一樣的照片（存檔後再找，就會找到自己）
-    same_image = evidence_store.find_same_image(case_id, hashlib.sha256(data).hexdigest())
+    same_image = evidence_store.find_same_image(case_id, sha256)
     try:
         record = evidence_store.save_upload(
             case_id, data, filename=file.filename, content_type=image.content_type, extension=image.extension,
             width=image.width, height=image.height, created_by=actor.actor_id, asset_id=asset_id,
-            photo_kind=access.photo_kind_for(actor), on_save=lambda new: evidence_db.record_upload(new, actor))
+            photo_kind=access.photo_kind_for(actor),
+            on_save=lambda new: evidence_db.record_upload(new, actor, idempotency))
     except evidence_db.SaveFailed:
         raise _save_failed("照片沒有存進去，請再上傳一次") from None
     warnings = [f"這張照片已經上傳過（證據編號 {earlier['evidence_id']}）；如果不是要重新上傳，可以繼續使用原本那一筆"
                 for earlier in same_image[:1]]
+    return _upload_envelope(record, warnings)
+
+
+def _upload_envelope(record: dict[str, Any], warnings: list[str]) -> SuccessEnvelope:
+    """上傳的回應（新上傳和重送都一樣）。"""
     return SuccessEnvelope(
-        case_id=case_id,
+        case_id=record["case_id"],
         module=MODULE,
         status="success",
         data={**_public_metadata(record), "review_status": "unreviewed"},
