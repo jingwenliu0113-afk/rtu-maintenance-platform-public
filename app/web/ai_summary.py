@@ -135,8 +135,11 @@ def _contradicts(text: str, facts: dict[str, Any] | None) -> bool:
         return False
     norm = text.replace("已經", "已")
     allowed = _allowed_state_labels(facts)
+    scrubbed = norm
+    for label in sorted(allowed, key=len, reverse=True):   # 先把走過的狀態名稱遮掉，免得「待主管核准」被「核准」誤判
+        scrubbed = scrubbed.replace(label, "＊")
     for label in web.STATE_LABELS.values():
-        if label not in allowed and any(word in norm for word in _state_words(label)):
+        if label not in allowed and any(word in scrubbed for word in _state_words(label)):
             return True
     m3 = facts.get("m3")
     if m3:
