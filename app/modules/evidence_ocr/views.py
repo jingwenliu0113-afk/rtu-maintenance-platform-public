@@ -50,6 +50,23 @@ QUALITY_ISSUE_ADVICE = {
     "blank": ("螢幕沒有顯示", "確認設備有開機、螢幕亮著再拍"),
 }
 
+# 要重拍時給使用者的四個動作（docs/02 第 10 節：靠近、對焦、避開反光、完整框入畫面）。
+# 四個每次都列出來（拍照的人記得住同一份清單），這張照片有哪些問題，就把對應的動作標成「這次要做」。
+#   key     畫面和測試用的代號
+#   title   動作（契約的用詞）
+#   how     具體怎麼做
+#   issues  照片有這些品質問題（quality_issues）時，這個動作是「這次要做」的
+RECAPTURE_STEPS = [
+    {"key": "closer", "title": "靠近", "how": "靠近一點，讓螢幕佔滿照片的大部分。", "issues": ["too_small"]},
+    {"key": "focus", "title": "對焦", "how": "拿穩手機，點一下螢幕上的字對焦，等清楚了再按快門。", "issues": ["blur"]},
+    {"key": "glare", "title": "避開反光", "how": "換個角度，避開燈光、窗戶或陽光照在螢幕上的反光。",
+     "issues": ["glare", "overexposed"]},
+    {"key": "frame", "title": "完整框入", "how": "正對螢幕，把整個螢幕（四個角）都拍進照片，不要切到邊。",
+     "issues": ["cropped", "skew"]},
+]
+# 有畫面但讀不出字、又沒有單一原因（quality_issues 是空的，例如 unreadable）：先請他靠近、對焦
+RECAPTURE_STEPS_WHEN_UNCLEAR = ("closer", "focus")
+
 FIELD_LABELS = {
     "alarm_code": "警報碼",
     "SAT": "送風溫度 SAT",
@@ -68,6 +85,48 @@ REASON_OPTIONS = {
     "reject_unrelated": ["不是設備畫面"],
     "reject_wrong_case": ["傳錯案件，照片不是這個案件的設備"],
 }
+
+
+def recapture_steps(quality_status: str | None, issues: list[str]) -> list[dict[str, Any]] | None:
+    """
+    要重拍時的四個動作，每個多一個 needed：這張照片「這次要做」的是 True（docs/02 第 10 節）。
+    不用重拍（可讀）就回 None；不是設備畫面（unrelated）也回 None：那是要換一張照片，不是照著要點重拍。
+
+    例：quality_issues = ["blur"] → 「對焦」needed=True，其他三個 False。
+    """
+    if quality_status != "needs_recapture":
+        return None
+    needed = {step["key"] for step in RECAPTURE_STEPS if set(step["issues"]) & set(issues)}
+    if not needed:
+        needed = set(RECAPTURE_STEPS_WHEN_UNCLEAR)
+    return [{**step, "needed": step["key"] in needed} for step in RECAPTURE_STEPS]
+
+
+def withheld_fields(latest: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """
+    改良版「沒有填」的欄位和原因，給覆核的人看（docs/02 第 10 節：OCR 低信心或警報碼格式衝突時不硬填，交給人工）。
+
+    原因存在 OCR 紀錄的 details.withheld（improved.py 的 _apply_thresholds 寫的；不放進 API 回應，只在頁面上用）。
+    每一筆回傳 {"key": 欄位代號, "text": 「欄位：原因」}。baseline 或舊紀錄沒有這項，回空清單。
+    """
+    items = ((latest or {}).get("details") or {}).get("withheld") or []
+    return [{"key": item["field"],
+             "text": f"{FIELD_LABELS.get(item['field'], item['field'])}：{_withheld_reason(item)}"}
+            for item in items]
+
+
+def _withheld_reason(item: dict[str, Any]) -> str:
+    """一個沒填的欄位，用一句白話說明為什麼（原因代號見 improved.py 的 _apply_thresholds）。"""
+    reason = item.get("reason")
+    if reason == "low_confidence":
+        return f"辨識信心 {item['confidence']:.2f} 低於門檻 {item['threshold']:.2f}"
+    if reason == "unparseable":
+        return "讀到了，但格式不對（系統不會猜）"
+    if reason == "conflict":
+        return f"讀到不只一個警報碼（{'、'.join(item.get('candidates', []))}）"
+    if reason == "alarm_line_not_found":
+        return "沒有讀到警報列"
+    return reason or "原因不明"
 
 
 def review_status_label(status: str, current: dict[str, Any] | None) -> str:
@@ -147,6 +206,11 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
                             "advice": QUALITY_ISSUE_ADVICE.get(code, ("", ""))[1]}
                            for code in data.get("quality_issues", [])],
         "warnings": latest["warnings"] if latest else [],
+        # 要重拍時的四個動作（標出這次要做的）；不用重拍是 None
+        "recapture": recapture_steps(current["quality_status"] if current else data.get("quality_status"),
+                                     data.get("quality_issues", [])),
+        # 系統沒有填的欄位和原因（信心不夠、格式不對）；人工對照原圖輸入
+        "withheld": withheld_fields(latest),
         "fields": fields,
         "fields_to_check": [field["key"] for field in fields if field["needs_check"]],
         "overlays": {

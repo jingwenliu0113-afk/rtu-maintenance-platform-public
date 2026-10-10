@@ -11,6 +11,18 @@
     <h2 class="h6 mb-0">辨識結果</h2>
     <span class="small text-body-secondary">點一格，原圖上會框出位置</span>
   </div>
+  {% if view.withheld %}
+  {# 失敗情境 3（docs/02 第 10 節）：信心不夠或格式不對的欄位，系統不硬填；說清楚是哪一格、為什麼，交給人對照原圖輸入 #}
+  <div class="alert alert-warning py-2 small" role="status" id="m2-withheld">
+    <div class="fw-semibold">系統沒有填的欄位（系統不猜，請對照原圖輸入）</div>
+    <ul class="mb-0 ps-3">
+      {% for item in view.withheld %}<li>{{ item.text }}</li>{% endfor %}
+    </ul>
+    {% if can_review %}
+    <div class="mt-1">按下面的「修正」，在對應的格子填入原圖上的值；模型原本的結果會留在修改紀錄，不會被蓋掉。</div>
+    {% endif %}
+  </div>
+  {% endif %}
   {% for field in view.fields %}
   <div class="m2-field" data-m2-field="{{ field.key }}" tabindex="0" role="button"
        aria-label="{{ field.label }}，點一下在原圖上標出位置">

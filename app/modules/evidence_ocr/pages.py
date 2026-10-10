@@ -215,6 +215,8 @@ def upload_page(request: Request, case_id: str | None = None) -> Response:
         "case_id": case_id,
         "completion_mode": actor.role in access.COMPLETION_UPLOADER_ROLES,
         "limits": {"max_mb": router.MAX_IMAGE_BYTES // (1024 * 1024), "min_side": 200},
+        # 拍攝要點、要重拍時的四個動作（docs/02 第 10 節）；同一份，拍照前和重拍時看到的說法一樣
+        "recapture_steps": views.RECAPTURE_STEPS,
     }
     if not case_id:
         rows, _ = _visible_rows(actor, include_completion=True)
@@ -244,6 +246,8 @@ def upload_page(request: Request, case_id: str | None = None) -> Response:
             # 這個案件已經有的照片：選好照片時先比對，一樣的話讓使用者選擇沿用或重新上傳（docs/02 第 10 節）
             "existing": [{"sha256": p["record"]["sha256"], "evidenceId": p["evidence_id"]} for p in photos],
             "actorName": actor.display_name,
+            # 要重拍、但照片的問題對不到任何一個動作時，標出這幾個（views.RECAPTURE_STEPS_WHEN_UNCLEAR）
+            "recaptureWhenUnclear": list(views.RECAPTURE_STEPS_WHEN_UNCLEAR),
         },
     })
     return _page(request, "evidence_ocr/upload.html", actor, "upload", context)

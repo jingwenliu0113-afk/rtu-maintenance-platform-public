@@ -73,6 +73,17 @@
     {% if can_ocr %}<button type="button" class="btn btn-primary btn-sm m2-touch ms-auto" data-m2-run-ocr>執行辨識</button>{% endif %}
   </div>
   {% endif %}
+  {% if view.kind == "device" and view.recapture %}
+  {# 失敗情境 1（docs/02 第 10 節）：要重拍。不輸出警報碼和讀值，給具體的重拍動作，並讓人直接去上傳新照片 #}
+  <section class="alert alert-warning" role="alert" id="m2-recapture" aria-label="重拍建議">
+    <div class="fw-semibold">這張照片需要重拍：系統沒有輸出警報碼和讀值。</div>
+    <div class="small mb-2">請照標著「這次要做」的地方重拍一張：</div>
+    {{ parts.recapture_list(view.recapture) }}
+    {% if upload_url and role in ("reporter", "supervisor") %}
+    <a class="btn btn-primary m2-touch mt-2" href="{{ upload_url }}">上傳新照片</a>
+    {% endif %}
+  </section>
+  {% endif %}
   <div class="alert alert-danger d-none" role="alert" id="m2-ocr-error"></div>
 
   {# ---------- 分頁籤 ---------- #}
@@ -102,7 +113,8 @@
           {% if view.warnings %}
           <div class="small text-body-secondary mt-2">系統提醒：{{ view.warnings|join("；") }}</div>
           {% endif %}
-          {% for issue in view.quality_issues %}
+          {# 要重拍的照片：上面已經有完整的重拍建議，這裡不重複 #}
+          {% for issue in view.quality_issues if not view.recapture %}
           <div class="small text-warning-emphasis mt-1">照片品質：{{ issue.label }}。{{ issue.advice }}</div>
           {% endfor %}
         </div>

@@ -24,6 +24,27 @@
 {% if field.confidence is not none %}<span class="text-body-secondary">信心 {{ "%.2f"|format(field.confidence) }}</span>{% endif %}
 {%- endmacro %}
 
+{#
+  要重拍時的四個動作（docs/02 第 10 節：靠近、對焦、避開反光、完整框入；內容在 views.RECAPTURE_STEPS）。
+  四個都列出來，這次要做的（needed）加底色和「這次要做」標籤——一律「文字＋顏色」，不只靠顏色（UI 規範 14）。
+  data-issues：上傳頁的 JavaScript 依辨識結果的 quality_issues 決定要標哪幾個（覆核頁由伺服器先標好）。
+#}
+{% macro recapture_list(steps) -%}
+<ol class="list-unstyled row g-2 mb-0">
+  {% for step in steps %}
+  <li class="col-sm-6" data-m2-recapture-step="{{ step.key }}" data-needed="{{ 'true' if step.needed else 'false' }}" data-issues="{{ step.issues|join(' ') }}">
+    <div class="m2-step border rounded p-2 h-100">
+      <div class="d-flex align-items-center gap-2">
+        <span class="fw-semibold">{{ loop.index }}. {{ step.title }}</span>
+        <span class="badge text-bg-warning m2-step-badge">這次要做</span>
+      </div>
+      <div class="small">{{ step.how }}</div>
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{%- endmacro %}
+
 {# 案件資訊卡：放在照片旁邊，讓人對照「是不是這台設備」（防呆 U1）。報修者看得到的欄位比較少（共用的案件權限只給狀態和時間） #}
 {% macro case_card(case, case_id) -%}
 <div class="border rounded p-3 bg-body-tertiary" id="m2-case-card">
@@ -149,5 +170,8 @@
   .m2-tab-card:hover { border-color: var(--bs-border-color); }
   .m2-tab-card.active { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
   .m2-tab-card:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
+  /* 重拍的四個動作：這次要做的加底色；不用做的不顯示「這次要做」標籤 */
+  [data-needed="true"] > .m2-step { border-color: var(--bs-warning) !important; background: var(--bs-warning-bg-subtle); }
+  [data-needed="false"] .m2-step-badge { display: none; }
 </style>
 {%- endmacro %}
