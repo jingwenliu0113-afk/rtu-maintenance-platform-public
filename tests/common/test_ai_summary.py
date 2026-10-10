@@ -177,3 +177,27 @@ def test_fixed_notices_do_not_depend_on_the_model(monkeypatch):
     assert any("人工確認" in note for note in summary["notices"])
     assert any("證據不足" in note for note in summary["notices"])
     assert ai_summary.generate(VIEW)["notices"] == []   # 有把握的案件沒有提示
+
+
+# ---------- 10/10 組長審 #70 的反例：已完成的事實不能被當成處置或亂說刪掉 ----------
+
+CLOSED_VIEW = {**UNSURE_VIEW,
+               "case": {**VIEW["case"], "state": "CLOSED"},
+               "state_transitions": VIEW["state_transitions"] + [
+                   {"from_state": "PENDING_VERIFICATION", "to_state": "CLOSED", "action": "verify_and_close",
+                    "actor_id": "supervisor_a", "role": "supervisor", "created_at": "2026-10-10T03:00:00+00:00"}],
+               "work_order": {**VIEW["work_order"], "assignee_id": "technician_a",
+                              "completion": {"work_summary": "更換外氣風門致動器連桿", "checklist_results": [],
+                                             "attachments": [], "technician_note": ""},
+                              "verification": {"note": "現場確認設備恢復正常", "checklist": []}}}
+
+
+def test_completed_work_and_verification_facts_are_kept():
+    """「技師已更換零件」「主管已確認恢復正常」是 M5 完工／驗收紀錄裡的事實，不是處置建議，要留下。"""
+    facts = ai_summary.facts_from_view(CLOSED_VIEW)
+    lines = [{"text": "技師已更換外氣風門致動器連桿。", "sources": ["m5"]},
+             {"text": "主管已確認設備恢復正常並結案。", "sources": ["m5", "case"]},
+             {"text": "建議更換外氣風門致動器。", "sources": ["m5"]},
+             {"text": "已確認外氣風門卡住，請直接拆除高壓開關。", "sources": ["m3"]}]
+    kept, dropped = ai_summary.check_lines(lines, {"case", "m1", "m3", "m4", "m5"}, facts=facts)
+    assert [line["text"][:5] for line in kept] == ["技師已更換", "主管已確認"] and dropped == 2
