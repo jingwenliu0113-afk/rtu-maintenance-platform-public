@@ -89,6 +89,9 @@ MAX_TEXT_SHEAR = 3.0
 TOUCH_MARGIN = 2
 # 平場校正估計背景亮度用的高斯模糊 σ：圖高的 8%（比字大很多、比反光帶小）
 FLAT_FIELD_SIGMA_RATIO = 0.08
+# 高斯模糊的 σ 到這個值以上改用 FFT 計算（gaussian_blur）。小核時 cv2.GaussianBlur 本來就快、FFT 反而慢；
+# 量測（寬 480 的圖）：σ≈24 時兩者差不多，σ≈60 時 FFT 快約 1.6 倍。這個值是先定的，沒有依開發組的辨識結果調。
+FFT_MIN_SIGMA = 30.0
 # 直線候選去重複：四個角都在螢幕對角線的 1% 以內，算同一個
 DUPLICATE_CORNER_RATIO = 0.01
 
@@ -217,28 +220,73 @@ class TextGeometry:
     touching: int = 0
 
 
-def flat_field(gray: np.ndarray, sigma: float | None = None) -> np.ndarray:
+def flat_field(gray: np.ndarray, sigma: float | None = None, fast: bool = False) -> np.ndarray:
     """
     平場校正（flat-field correction）：把大範圍的亮度變化（反光帶、漸層）減掉，只留下字這種小尺度的細節。
 
     做法：用很大的高斯模糊（σ，預設是圖高的 FLAT_FIELD_SIGMA_RATIO）估計每個位置的「背景亮度」，原圖減掉它，
     再用第 1～99 百分位線性拉回 0～255。字比 σ 小很多，模糊後幾乎消失，所以不會被當成背景減掉；
     反光帶比 σ 大，會被估計成背景、減掉。之後黑白化用同一個門檻，反光帶裡的字也找得到（開發組 PHONE-008）。
+
+    fast：模糊改用 FFT 算（gaussian_blur），只給找螢幕的候選計分用（scoring_views）。
+        預設 False＝cv2.GaussianBlur。讀字前的平場校正（preprocess.py）一定要用預設：FFT 只有浮點誤差，
+        但送給 Tesseract 的圖只要少數像素差 1，讀出來的字就可能不同（2026-10-10 開發組 PHONE-008 的 OAD 因此沒讀到）。
     """
     sigma = sigma if sigma is not None else FLAT_FIELD_SIGMA_RATIO * gray.shape[0]
-    return _stretch(_remove_background(gray, sigma))
+    return _stretch(_remove_background(gray, sigma, fast))
 
 
-def _remove_background(gray: np.ndarray, sigma: float) -> np.ndarray:
+def _remove_background(gray: np.ndarray, sigma: float, fast: bool = False) -> np.ndarray:
     """
     平場校正的第一步：原圖減掉高斯模糊估計的背景亮度，回傳浮點數的「細節」（可正可負）。
 
     試過「縮小 σ/4 倍再模糊、放大回來」的近似（影像金字塔）來加速，但開發組 PHONE-003、008 挑到的框
     角度誤差從 0.5、0.2 度變成 3.5、5.0 度：傾斜角、剪切角對背景估計很敏感，所以用直接的高斯模糊。
-    速度改靠 screen_lines.MAX_CANDIDATES 限制候選數。
+    速度改靠 screen_lines.MAX_CANDIDATES 限制候選數；找螢幕時（fast=True）大 σ 的模糊再改用 FFT 計算。
     """
     image = gray.astype(np.float32)
-    return image - cv2.GaussianBlur(image, (0, 0), max(3.0, sigma))
+    sigma = max(3.0, sigma)
+    return image - (gaussian_blur(image, sigma) if fast else cv2.GaussianBlur(image, (0, 0), sigma))
+
+
+def gaussian_blur(image: np.ndarray, sigma: float) -> np.ndarray:
+    """
+    跟 cv2.GaussianBlur(image, (0, 0), sigma) 同一個運算（float32 圖），σ 大時改用 FFT 算，比較快。
+
+    為什麼（2026-10-10）：開發組手機照找螢幕 65% 的時間花在每個候選的平場校正；候選轉正後常是直長形（PHONE-013
+    平均高 754 像素），σ＝圖高的 8% ≈ 60，核寬約 480，一次模糊 50～70 毫秒，乘上幾十個候選就要好幾秒。
+    卷積用 FFT 算，時間幾乎不隨核寬增加。
+
+    怎麼保證結果一樣：用跟 OpenCV 相同的核（float 圖的核寬 round(σ×8+1)|1、cv2.getGaussianKernel）和相同的邊界補法
+    （BORDER_REFLECT_101，先補邊再卷積），先水平、再垂直各做一次一維卷積（高斯核可以拆成兩個方向）。
+    差別只有浮點誤差（< 0.001）；開發組 70 張找到的螢幕框完全一樣（工作紀錄「找螢幕加速」）。
+    """
+    if sigma < FFT_MIN_SIGMA:
+        return cv2.GaussianBlur(image, (0, 0), sigma)
+    ksize = int(round(sigma * 8 + 1)) | 1          # OpenCV 對 float 圖自動算核寬的公式
+    kernel = cv2.getGaussianKernel(ksize, sigma, cv2.CV_32F).ravel()
+    pad = ksize // 2
+    padded = cv2.copyMakeBorder(image.astype(np.float32), pad, pad, pad, pad, cv2.BORDER_REFLECT_101)
+    height, width = image.shape[:2]
+    rows = _convolve_rows(padded, kernel, keep=width)                       # 水平方向
+    return np.ascontiguousarray(_convolve_rows(np.ascontiguousarray(rows.T), kernel, keep=height).T)   # 垂直方向
+
+
+def _convolve_rows(image: np.ndarray, kernel: np.ndarray, keep: int) -> np.ndarray:
+    """
+    每一列各自跟 kernel 做一維卷積（用 cv2.dft 逐列轉換），回傳每列前 keep 個「完整重疊」的結果。
+    image 已經左右各補了 len(kernel)//2，所以第 j 個輸出剛好是以原圖第 j 欄為中心的加權和。
+    """
+    size = cv2.getOptimalDFTSize(image.shape[1] + kernel.size - 1)      # 補到 FFT 算得快的長度，避免循環卷積繞回來
+    rows = np.zeros((image.shape[0], size), np.float32)
+    rows[:, :image.shape[1]] = image
+    weights = np.zeros((1, size), np.float32)
+    weights[0, :kernel.size] = kernel
+    spectrum = cv2.mulSpectrums(cv2.dft(rows, flags=cv2.DFT_ROWS | cv2.DFT_COMPLEX_OUTPUT),
+                                np.repeat(cv2.dft(weights, flags=cv2.DFT_ROWS | cv2.DFT_COMPLEX_OUTPUT),
+                                          image.shape[0], axis=0), cv2.DFT_ROWS)
+    full = cv2.idft(spectrum, flags=cv2.DFT_ROWS | cv2.DFT_SCALE | cv2.DFT_REAL_OUTPUT)
+    return full[:, kernel.size - 1: kernel.size - 1 + keep]
 
 
 def _stretch(detail: np.ndarray) -> np.ndarray:
@@ -459,7 +507,7 @@ def scoring_views(pixels: np.ndarray, quads: list[np.ndarray]) -> list[np.ndarra
     views = []
     for quad in quads:
         warped = warp_quad(gray, quad * score_scale, SCORE_WARP_WIDTH)
-        views.append(None if warped is None else flat_field(warped))
+        views.append(None if warped is None else flat_field(warped, fast=True))   # 只有計分用 FFT（見 flat_field）
     return views
 
 
