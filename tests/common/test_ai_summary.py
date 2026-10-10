@@ -128,3 +128,52 @@ def test_lines_with_advice_or_decisions_are_dropped():
     ]
     kept, dropped = ai_summary.check_lines(lines, {"m3"}, facts=ai_summary.facts_from_view(VIEW))
     assert len(kept) == 1 and kept[0]["text"].startswith("故障分析") and dropped == 1
+
+
+# ---------- 10/10 組長審完 #67 後補強（組長 10/10 決定）：改寫句、沒把握卻說確認、固定提示 ----------
+
+UNSURE_VIEW = {**VIEW, "fault_analyses": [{"fault_analysis_id": "bbbb", "label": "oa_damper_stuck", "confidence": None,
+                                           "low_confidence": True, "model_version": "rule-baseline-v1",
+                                           "created_at": "2026-10-10T01:20:00+00:00"}],
+               "knowledge_answers": [{"knowledge_answer_id": "cccc", "answer_status": "insufficient_evidence",
+                                      "refusal_reason": "手冊裡找不到相關段落", "model_version": "gemma4",
+                                      "index_version": "rtu-kb-v2", "created_at": "2026-10-10T01:30:00+00:00"}],
+               "citations": []}
+
+
+def test_state_wording_variants_are_caught():
+    """「案件已經結案」「本案結案了」這種改寫，案件沒結案時一樣要丟掉。"""
+    facts = ai_summary.facts_from_view(VIEW)
+    lines = [{"text": "案件已經結案。", "sources": ["case"]},
+             {"text": "本案結案了，技師完成修復。", "sources": ["case", "m5"]},
+             {"text": "案件目前在待主管核准。", "sources": ["case"]}]
+    kept, dropped = ai_summary.check_lines(lines, {"case", "m5"}, facts=facts)
+    assert [line["text"] for line in kept] == ["案件目前在待主管核准。"] and dropped == 2
+
+
+def test_confirmed_fault_claims_are_dropped_when_m3_is_unsure():
+    """M3 信心不足（或沒有結果）時，模型寫「已確認外氣風門卡住，請直接拆除高壓開關」要丟掉（確認＋處置都不行）。"""
+    facts = ai_summary.facts_from_view(UNSURE_VIEW)
+    lines = [{"text": "已確認外氣風門卡住，請直接拆除高壓開關。", "sources": ["m3"]},
+             {"text": "故障分析判斷外氣風門卡住，但信心不足。", "sources": ["m3"]}]
+    kept, dropped = ai_summary.check_lines(lines, {"m3"}, facts=facts)
+    assert len(kept) == 1 and "信心不足" in kept[0]["text"] and dropped == 1
+
+
+def test_fault_names_that_differ_from_m3_label_are_dropped():
+    """M3 判的是外氣風門卡住，模型卻寫「送風溫度感測器偏移」：跟資料對不上，丟掉。"""
+    facts = ai_summary.facts_from_view(VIEW)
+    lines = [{"text": "故障分析判斷送風溫度感測器偏移。", "sources": ["m3"]},
+             {"text": "故障分析判斷外氣風門卡住。", "sources": ["m3"]}]
+    kept, dropped = ai_summary.check_lines(lines, {"m3"}, facts=facts)
+    assert [line["text"] for line in kept] == ["故障分析判斷外氣風門卡住。"] and dropped == 1
+
+
+def test_fixed_notices_do_not_depend_on_the_model(monkeypatch):
+    """沒把握的地方用固定規則提示（不是 AI 寫的）：M3 信心不足要人工確認、M4 證據不足沒有可用答案。"""
+    monkeypatch.setattr(ai_summary, "ask_model",
+                        lambda system, prompt, schema: result({"lines": [{"text": "案件目前在待主管核准。", "sources": ["case"]}]}))
+    summary = ai_summary.generate(UNSURE_VIEW)
+    assert any("人工確認" in note for note in summary["notices"])
+    assert any("證據不足" in note for note in summary["notices"])
+    assert ai_summary.generate(VIEW)["notices"] == []   # 有把握的案件沒有提示
