@@ -21,7 +21,7 @@ M4 AI 版（RAG）：混合檢索＋重新排序＋本機語言模型整理答�
 import json
 import re
 import time
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import psycopg
@@ -112,7 +112,11 @@ DEFAULT_REFUSAL ="AI 判斷手冊的內容不足以回答這個問題。請查�
 
 @dataclass
 class Retrieved:
-    """檢索加重新排序的結果。hits 是前 top_k 段（分數是 reranker 分數）；texts 是這幾段的原文（給語言模型）。"""
+    """
+    檢索加重新排序的結果。hits 是前 top_k 段（分數是 reranker 分數）；texts 是這幾段的原文（給語言模型）。
+    含有惡意指令的段落已經排除（excluded），hits、top_score 都是排除後的：交給模型的段落、引用編號、
+    評估的前 5 段與涵蓋率、核對紀錄都用這一份（#65 審查）。
+    """
     phrases: list[str]
     hint_phrases: list[str]
     hits: list[retrieval.Hit]
@@ -122,6 +126,7 @@ class Retrieved:
     timings: dict[str, int] = field(default_factory=dict)
     embedding_version: str = ""
     reranker_version: str = ""
+    excluded: list[str] = field(default_factory=list)
 
 
 def _rrf(*rankings: list[str]) -> list[str]:
@@ -172,12 +177,17 @@ def retrieve(conn: psycopg.Connection, query: str, index_version: str, top_k: in
     started = time.perf_counter()
     scores = scorer.score(search_query, [texts[chunk_id] for chunk_id in candidates])
     timings["rerank_ms"] = _ms(started)
-    ranked = sorted(zip(candidates, scores), key=lambda item: (-item[1], item[0]))[:top_k]
+    # 手冊段落裡有要求模型改變行為的文字（文件內的惡意指令）：在這裡就排除，後面全部用排除後的清單；
+    # 最高分也用剩下的段落算，排除掉最相關的一段後剩下的都不相關，就會回證據不足（docs/04 第 9 節第 3 點）
+    excluded = [chunk_id for chunk_id in candidates if guard.check_passage(texts[chunk_id])]
+    ranked = sorted(((chunk_id, score) for chunk_id, score in zip(candidates, scores) if chunk_id not in excluded),
+                    key=lambda item: (-item[1], item[0]))[:top_k]
     hits = retrieval.load_hits(conn, index_version, ranked, phrases + hints)
     return Retrieved(phrases=phrases, hint_phrases=hints, hits=hits,
                      texts={hit.chunk_id: texts[hit.chunk_id] for hit in hits},
                      top_score=round(ranked[0][1], 4) if ranked else None, candidates=len(candidates),
-                     timings=timings, embedding_version=encoder.version, reranker_version=scorer.version)
+                     timings=timings, embedding_version=encoder.version, reranker_version=scorer.version,
+                     excluded=excluded)
 
 
 # ---------- 語言模型 ----------
@@ -568,15 +578,13 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
            case_hint_used: bool = False, settings: LLMSettings = DEFAULT_LLM_SETTINGS) -> dict[str, Any]:
     """
     依檢索結果產生回答（格式跟 router.baseline_answer 一樣）。會叫語言模型，所以不要在資料庫連線裡呼叫。
-    手冊段落裡有疑似要求模型改變行為的文字（文件內的惡意指令），那一段不交給模型（docs/04 第 9 節第 3 點）。
+    含有惡意指令的段落在 retrieve() 就排除了（retrieved.excluded），這裡只提醒並記下來。
     """
-    excluded = [hit.chunk_id for hit in retrieved.hits if guard.check_passage(retrieved.texts[hit.chunk_id])]
+    excluded = retrieved.excluded
     warnings = [PASSAGE_INJECTION_WARNING.format(count=len(excluded))] if excluded else []
-    if excluded:
-        retrieved = replace(retrieved, hits=[hit for hit in retrieved.hits if hit.chunk_id not in excluded])
     result = _answer(query, retrieved, index_version, transport, case_hint_used, settings, warnings)
     if excluded:
-        result["data"]["excluded_passages"] = excluded
+        result["data"]["excluded_passages"] = list(excluded)
     return result
 
 
