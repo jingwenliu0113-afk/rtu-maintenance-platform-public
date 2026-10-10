@@ -39,7 +39,7 @@ def test_report_states_the_holdout_numbers_honestly():
     assert "還在等組長" not in text
     section = text[text.index("鎖定測試（holdout 20 題）正式分數"):]
     for number in (f"{rag['recall_at_5']:.4f}", f"{rag['latency_ms_p95'] / 1000:.1f}", f"{rag['refusal_recall']:.3f}",
-                   "0.882", "0.810"):
+                   "0.868", "46/53", "0.810"):
         assert number in section, f"REPORT 少了 {number}"
     for qid in ("Q-030", "Q-028", "Q-049"):
         assert qid in section, f"失敗案例 {qid} 要寫進去"
