@@ -3,8 +3,8 @@ M2 寫進共用資料庫（第 8 步第一階段，組長 10/10；docs/06 第 3�
 
 在整體流程中的位置：
 
-    router.py → evidence_store.py（存原圖、record.json）
-                   └─ 寫 record.json 之前呼叫 on_save → 【這個檔案：寫資料庫＋稽核紀錄】
+    router.py → evidence_store.py（存原圖、讀資料、locked() 鎖住一張照片）
+                   └─ 【這個檔案：寫資料庫＋稽核紀錄】
 
 M3、M4、M5 引用照片時去共用的 evidence 表查（case_id + evidence_id），查不到就 404；所以：
   - 上傳：evidence 一列（metadata 放檔名、大小、寬高等；revision 從 0 開始）；有帶 Idempotency-Key 的一起記下
@@ -12,14 +12,17 @@ M3、M4、M5 引用照片時去共用的 evidence 表查（case_id + evidence_id
           revision 加一
   - 覆核：ocr_reviews 一列（migration 008，組長 10/10），更新那次辨識的 review_status，revision 加一
 後續模組讀 evidence_current（migration 008 的 view）：有效值、原始值、覆核來源、要不要警示。
-record.json 照樣寫（讀取還是讀它）；讀取改成查資料庫、拿掉 record.json 是第二階段的下一段（2b）。
+在 evidence_store.locked() 裡呼叫時，用它那一條連線（同一個交易，變成交易裡的 savepoint）。
 每一步都寫一筆稽核紀錄（module=evidence_ocr），跟資料在同一個交易：要嘛都成功，要嘛都不算。
 寫之前先鎖住案件（稽核雜湊鏈要求），再確認案件沒有結束（檢查權限之後、寫入之前剛好被結案也擋得到）。
 
-資料庫連不上或寫失敗，丟 SaveFailed（router 回 503、可以重試）；這時 evidence_store 不會寫 record.json。
+資料庫連不上或寫失敗，丟 SaveFailed（router 回 503、可以重試）；整個交易復原，上傳的原圖也會被刪掉。
 """
 
 import math
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -39,6 +42,35 @@ class SaveFailed(Exception):
     """資料庫連不上或寫入失敗；什麼都沒寫進去，可以重試。"""
 
 
+# evidence_store.locked() 拿到的連線（同一個執行緒裡，讀和寫都用它，才會在同一個交易）
+_held = threading.local()
+
+
+def held_connection() -> psycopg.Connection | None:
+    return getattr(_held, "conn", None)
+
+
+@contextmanager
+def holding(conn: psycopg.Connection) -> Iterator[None]:
+    """這段時間裡，這個執行緒的讀寫都用 conn。"""
+    _held.conn = conn
+    try:
+        yield
+    finally:
+        _held.conn = None
+
+
+@contextmanager
+def connection() -> Iterator[psycopg.Connection]:
+    """在 locked() 裡就用它那一條連線（同一個交易）；外面就開一條新的。"""
+    conn = held_connection()
+    if conn is not None:
+        yield conn
+        return
+    with db.connect() as conn:
+        yield conn
+
+
 METADATA_KEYS = ("filename", "size_bytes", "width", "height", "source", "asset_id", "photo_kind")
 
 
@@ -48,7 +80,7 @@ def find_upload_repeat(actor: Actor, idempotency_key: str, fingerprint: str) -> 
     同一個 key 換了內容回 409；沒用過回 None。存檔前先問，重送就不會多存一份原圖。
     """
     try:
-        with db.connect() as conn:
+        with connection() as conn:
             saved = conn.execute("SELECT fingerprint, response FROM idempotency_keys "
                                  "WHERE actor_id = %s AND idempotency_key = %s",
                                  (actor.actor_id, idempotency_key)).fetchone()
@@ -138,7 +170,7 @@ def record_review(saved: dict[str, Any], sha256: str, actor: Actor) -> None:
 def _in_transaction(case_id: str, action: str, write) -> None:
     """鎖住案件 → 確認沒結束 → 寫入；全部在同一個交易。資料庫的錯誤一律變成 SaveFailed。"""
     try:
-        with db.connect() as conn, conn.transaction():
+        with connection() as conn, conn.transaction():
             row = conn.execute("SELECT state FROM cases WHERE case_id = %s FOR UPDATE", (case_id,)).fetchone()
             if row is None:                             # 權限檢查時還在，寫入前不見了（正常不會發生）
                 raise ApiError(404, "CASE_NOT_FOUND", "找不到這個案件", module=MODULE)

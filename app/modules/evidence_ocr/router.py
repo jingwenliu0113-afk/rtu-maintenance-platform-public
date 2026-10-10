@@ -12,8 +12,9 @@ M2 設備畫面與警報碼 OCR — API 路由（docs/02 第 5.1 節的 5 個端
 
 第 3 步（baseline）：上傳真的存檔、算 SHA-256、建立 evidence_id；OCR 用整張原圖直接辨識（docs/02 第 7.1 節）。
 第 4 步：權限照 access.py（案件權限問共用的 cases.get_case_view；上傳、辨識、覆核、查看分開），
-人工覆核真的存下來（review.py）。資料先存成檔案（runtime/evidence/）。
-第 8 步第一階段：上傳、辨識、覆核同時寫進共用資料庫（evidence_db.py）；寫失敗回 503 EVIDENCE_SAVE_FAILED、可以重試。
+人工覆核真的存下來（review.py）。
+第 8 步：照片資料、辨識結果、覆核都存在共用資料庫（evidence_store.py、evidence_db.py；原圖還是檔案）；
+寫失敗回 503 EVIDENCE_SAVE_FAILED、可以重試。
 第 5 步：OCR 端點改用改良版（improved.py：品質檢查、找螢幕、轉正增強、信心門檻，docs/02 第 7.2 節）；
 baseline 保留給評估比較（evaluation.py）。要換回 baseline，把 OCR_METHOD 改成 "baseline"。
 
@@ -411,9 +412,8 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
     try:
         record = evidence_store.save_upload(
             case_id, data, filename=file.filename, content_type=image.content_type, extension=image.extension,
-            width=image.width, height=image.height, created_by=actor.actor_id, asset_id=asset_id,
-            photo_kind=access.photo_kind_for(actor),
-            on_save=lambda new: evidence_db.record_upload(new, actor, idempotency))
+            width=image.width, height=image.height, actor=actor, asset_id=asset_id,
+            photo_kind=access.photo_kind_for(actor), idempotency=idempotency)
     except evidence_db.SaveFailed:
         raise _save_failed("照片沒有存進去，請再上傳一次") from None
     warnings = [f"這張照片已經上傳過（證據編號 {earlier['evidence_id']}）；如果不是要重新上傳，可以繼續使用原本那一筆"
@@ -476,9 +476,9 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     # 辨識比較久，不鎖；存結果時 add_ocr_result 會鎖住、重新讀出最新的紀錄再追加，同時辨識兩次兩筆都會留下
     try:
         ocr_result = evidence_store.add_ocr_result(
-            evidence_id, model_version=result.model_version, data=result.data, confidence=result.confidence,
-            processing_ms=result.processing_ms, warnings=result.warnings, status=status, details=details,
-            on_save=lambda new: evidence_db.record_ocr(new, record["sha256"], actor))
+            evidence_id, actor=actor, model_version=result.model_version, data=result.data,
+            confidence=result.confidence, processing_ms=result.processing_ms, warnings=result.warnings,
+            status=status, details=details)
     except evidence_store.RecordBusy:
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再辨識一次", module=MODULE,
                        retryable=True) from None
@@ -591,7 +591,9 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest, idempotency_k
     if evidence_id == MOCK_EVIDENCE_ID:
         return _mock_review(body, actor)
 
-    _load_record_or_404(evidence_id)
+    # 權限在上鎖之前檢查：被擋下時共用的案件權限會另開交易寫安全紀錄、鎖案件，在鎖裡做會自己等自己。
+    # 鎖住之後寫入前，evidence_db 會再確認一次案件沒有結束。
+    access.check_review(_load_record_or_404(evidence_id), actor)
     try:
         with evidence_store.locked(evidence_id):
             record, saved = _save_review(evidence_id, body, idempotency_key, actor)
@@ -628,12 +630,12 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
                  actor: Actor) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     覆核的「讀出 → 檢查 → 存」，要在 evidence_store.locked() 裡呼叫。回傳 (證據紀錄, 存下來或原本的那一筆覆核)。
-    順序：權限 → 有沒有辨識過 → 重送（有 key 看 key；沒 key 看是不是跟最新一筆一模一樣）→ 內容檢查 → 版本 → 存。
+    順序（權限已經在上鎖前檢查過）：有沒有辨識過 → 重送（有 key 看 key；沒 key 看是不是跟最新一筆一模一樣）
+    → 內容檢查 → 版本 → 存。
     重送放在內容檢查和版本檢查前面：第一次已經存好、只是回應沒收到的人重送，
     目前的值和版本都已經被第一次改掉了，要先認出是同一個請求、回原本那一筆，而不是 400 或 409。
     """
     record = _load_record_or_404(evidence_id)
-    access.check_review(record, actor)
     latest = evidence_store.latest_ocr_result(record)
     if latest is None:
         raise ApiError(409, "OCR_NOT_RUN", "這張照片還沒辨識，沒有結果可以覆核；請先執行辨識", module=MODULE)
@@ -664,8 +666,7 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
         raise ApiError(409, "VERSION_CONFLICT", "有人剛剛重新辨識或覆核過這張照片，請重新載入看過最新的內容再覆核",
                        module=MODULE, details={"expected_version": body.expected_version,
                                                "current_version": current_version})
-    return record, evidence_store.add_review(
-        evidence_id, new_review, on_save=lambda saved: evidence_db.record_review(saved, record["sha256"], actor))
+    return record, evidence_store.add_review(evidence_id, new_review, actor)
 
 
 def _mock_review(body: EvidenceReviewRequest, actor: Actor) -> SuccessEnvelope:

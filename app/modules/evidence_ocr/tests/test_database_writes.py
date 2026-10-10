@@ -3,7 +3,7 @@ M2 第 8 步：照片和辨識結果寫進共用資料庫（組長 10/10；docs/
 
 M3、M4、M5 引用照片時去共用的 evidence 表查，查不到就回 404；所以上傳要寫 evidence、辨識要寫 ocr_results，
 每一步都寫稽核紀錄（audit_logs）。原圖檔案照樣存在 runtime/evidence/（大型檔案存檔案，資料庫存位置和雜湊）。
-模型的原始結果寫進 ocr_results.data 之後不改；人工覆核只更新 review_status，細節另外存（第一階段先留在 record.json）。
+模型的原始結果寫進 ocr_results.data 之後不改；人工覆核另外存在 ocr_reviews，只更新 review_status。
 
 用真的測試資料庫（use_test_database）；本機沒開資料庫時跳過，GitHub 的自動檢查一定會跑。
 
@@ -260,7 +260,7 @@ def test_revision_counts_every_ocr_and_review():
 
 
 def test_review_failure_changes_nothing(monkeypatch):
-    """覆核寫到一半失敗：覆核紀錄、review_status、修訂版號、稽核紀錄、record.json 全部不變。"""
+    """覆核寫到一半失敗：覆核紀錄、review_status、修訂版號、稽核紀錄全部不變。"""
     case_id = new_case()
     supervisor, evidence_id = uploaded_and_read(case_id)
 

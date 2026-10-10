@@ -1,6 +1,6 @@
 """
-同時存辨識結果（組長 10/5 審查 PR #32）：「讀出 record.json → 追加 → 寫回」整段要鎖住，
-兩個請求同時存，兩筆都要留下；不同的程式（程序）同時存也一樣；每次寫回用不同的暫存檔，寫完不留下暫存檔。
+同時存辨識結果（組長 10/5 審查 PR #32）：「讀出 → 追加 → 存」整段要鎖住，兩個請求同時存，兩筆都要留下；
+不同的程式（程序）同時存也一樣。第 8 步起鎖的是資料庫的列（evidence_store.locked），資料夾裡只有原圖。
 
     pytest app/modules/evidence_ocr/tests/test_ocr_concurrency.py -q
 """
@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 
+from app.common.auth import DEMO_ACCOUNTS
 from app.modules.evidence_ocr import evidence_store, ocr_engine, router
 from app.modules.evidence_ocr.tests.test_evidence_flow import fake_tesseract, upload
 from app.modules.evidence_ocr.tests.test_router import login
@@ -37,7 +38,7 @@ def evidence_id():
 @pytest.fixture
 def slow_read(monkeypatch):
     """
-    讀 record.json 之後停 0.2 秒，讓兩個請求一定會「都讀完、才開始寫」。
+    讀出紀錄之後停 0.2 秒，讓兩個請求一定會「都讀完、才開始寫」。
     沒有鎖的話，後寫的那個會蓋掉先寫的（組長重現的情況：2 次 OCR 都成功、最後只留 1 筆）。
     """
     original = evidence_store.load_record
@@ -51,8 +52,8 @@ def slow_read(monkeypatch):
 
 
 def save_ocr(evidence_id: str, number: int = 0) -> dict:
-    return evidence_store.add_ocr_result(evidence_id, model_version=f"test-{number}", data={"alarm_code": None},
-                                         confidence=None, processing_ms=0, warnings=[])
+    return evidence_store.add_ocr_result(evidence_id, actor=DEMO_ACCOUNTS["reporter_a"], model_version=f"test-{number}",
+                                         data={"alarm_code": None}, confidence=None, processing_ms=0, warnings=[])
 
 
 def test_two_ocr_results_saved_at_the_same_time_are_both_kept(evidence_id, slow_read):
@@ -86,18 +87,16 @@ def test_two_ocr_requests_at_the_same_time_both_succeed_and_are_kept(evidence_id
 
 
 def test_ocr_results_from_separate_processes_are_all_kept(evidence_id):
-    """3 個獨立的 Python 程式各存 10 次辨識結果：30 筆都要在（檔案鎖要跨程序才有效）。"""
+    """3 個獨立的 Python 程式各存 10 次辨識結果：30 筆都要在（鎖要跨程序才有效；子程式連同一個測試資料庫）。"""
     script = (
         "import sys\n"
-        "from pathlib import Path\n"
+        "from app.common.auth import DEMO_ACCOUNTS\n"
         "from app.modules.evidence_ocr import evidence_store\n"
-        "evidence_store.EVIDENCE_DIR = Path(sys.argv[1])\n"
         "for n in range(10):\n"
-        "    evidence_store.add_ocr_result(sys.argv[2], model_version='test', data={'alarm_code': None}, "
-        "confidence=None, processing_ms=0, warnings=[])\n"
+        "    evidence_store.add_ocr_result(sys.argv[1], actor=DEMO_ACCOUNTS['reporter_a'], model_version='test', "
+        "data={'alarm_code': None}, confidence=None, processing_ms=0, warnings=[])\n"
     )
-    workers = [subprocess.Popen([sys.executable, "-c", script, str(evidence_store.EVIDENCE_DIR), evidence_id],
-                                cwd=ROOT)
+    workers = [subprocess.Popen([sys.executable, "-c", script, evidence_id], cwd=ROOT)
                for _ in range(3)]
     assert all(worker.wait(timeout=60) == 0 for worker in workers)
     results = evidence_store.load_record(evidence_id)["ocr_results"]
@@ -105,20 +104,11 @@ def test_ocr_results_from_separate_processes_are_all_kept(evidence_id):
     assert len({result["ocr_result_id"] for result in results}) == 30
 
 
-def test_each_write_uses_its_own_temporary_file(evidence_id, monkeypatch):
-    """每次寫回的暫存檔名字都不一樣（不再共用 record.tmp），寫完之後也不會留下來。"""
-    original_replace = evidence_store.os.replace
-    temporaries = []
-
-    def remember(source, target):
-        temporaries.append(Path(source).name)
-        original_replace(source, target)
-
-    monkeypatch.setattr(evidence_store.os, "replace", remember)
+def test_evidence_folder_keeps_only_the_original(evidence_id):
+    """辨識結果存在資料庫，照片資料夾裡只有原圖（沒有 record.json、暫存檔、鎖檔）。"""
     for number in range(3):
         save_ocr(evidence_id, number)
-    assert len(set(temporaries)) == 3 and "record.tmp" not in temporaries
-    assert not list((evidence_store.EVIDENCE_DIR / evidence_id).glob("*.tmp"))
+    assert [path.name for path in (evidence_store.EVIDENCE_DIR / evidence_id).iterdir()] == ["original.png"]
 
 
 def test_lock_can_be_entered_again_by_the_same_thread(evidence_id):
