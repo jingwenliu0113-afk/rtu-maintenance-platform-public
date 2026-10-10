@@ -1,22 +1,391 @@
 {% extends "base.html" %}
-{% block title %}M3 RTU 故障分析｜RTU 維運平台{% endblock %}
+{% block title %}M3 故障分析｜RTU 維運平台{% endblock %}
 {% block content %}
-<h1 class="h4">M3 RTU 故障分析</h1>
-<p>頁面佔位中。資料來自 <code>POST /api/v1/cases/{case_id}/fault-analyses</code>。</p>
+<style>
+  #chartWrap { position: relative; height: 320px; }
+  .evidence-supports { border-left: 4px solid #198754; }
+  .evidence-opposes { border-left: 4px solid #6c757d; }
+  /* 英文代碼很長（例如 supply_air_temperature_sensor_bias），手機上允許任意處斷行 */
+  .wrap-anywhere { overflow-wrap: anywhere; }
+</style>
 
-{# actor 是現在登入的人（沒登入是 None），每一頁都有 #}
-{% if actor %}
-<p class="text-body-secondary">你現在是 {{ actor.display_name }}（{{ actor.role|role_label }}）。</p>
+<h1 class="h4 mb-1">M3 RTU 故障分析</h1>
+<p class="text-muted small mb-3">
+  教學型概念驗證（PoC）：資料來自美國勞倫斯柏克萊國家實驗室（LBNL）公開的 RTU 資料集，
+  準確率只代表本專題測試條件，未經真實現場驗證。
+</p>
+
+{% if not authorized %}
+<div class="alert alert-warning">要看案件與故障分析，請在上方切換成<strong>主管</strong>或<strong>稽核</strong>帳號。</div>
+{% else %}
+
+{# 1. 選案件、選感測時窗 #}
+<div class="card mb-3">
+  <div class="card-body">
+    <form class="row g-2 align-items-end" method="get" action="/demo/fault-analysis">
+      <div class="col-md-6">
+        <label class="form-label" for="caseId">案件</label>
+        <input id="caseId" name="case_id" class="form-control font-monospace" list="recentCases"
+               value="{{ case_id }}" placeholder="選最近的案件，或貼上 case_id">
+        <datalist id="recentCases">
+          {% for item in recent_cases %}
+          <option value="{{ item.case_id }}">{{ item.site_code or "" }}　{{ item.state | state_label }}　{{ item.updated_at | taipei_time }}</option>
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button class="btn btn-outline-primary" type="submit">載入這個案件</button>
+      </div>
+    </form>
+    {% if can_write %}
+    <div class="row g-2 align-items-end mt-1">
+      <div class="col-md-6">
+        <label class="form-label" for="sampleSelect">感測時窗</label>
+        <select id="sampleSelect" class="form-select">
+          {% for group, title in [("golden", "Golden Case"), ("validation", "validation 範例"), ("quality", "資料品質反例")] %}
+          <optgroup label="{{ title }}">
+            {# value 必須是整個 samples 清單的序號，不能用分組內的序號 #}
+            {% for s in samples %}{% if s.group == group %}
+            <option value="{{ loop.index0 }}" data-id="{{ s.sample_id }}">{{ s.title }}</option>
+            {% endif %}{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button id="analyzeBtn" class="btn btn-primary" type="button" data-key="{{ new_key() }}">執行分析</button>
+      </div>
+      <div class="col-12 small text-muted" id="sampleInfo"></div>
+    </div>
+    {% endif %}
+    {% if message %}<div class="alert alert-info small mt-3 mb-0">{{ message }}</div>{% endif %}
+  </div>
+</div>
+
+{# 2. 時序圖 #}
+<div class="card mb-3">
+  <div class="card-header">感測時序（台北時間；溫度 °C 左軸，外氣風門命令 % 右軸）</div>
+  <div class="card-body"><div id="chartWrap"><canvas id="seriesChart"></canvas></div></div>
+</div>
+
+{% if analysis %}
+{% set data = analysis.data %}
+{% set label_class = "bg-success" if data.label == "normal" else ("bg-warning text-dark" if data.label == "unknown" else "bg-danger") %}
+<div class="row g-3 mb-3">
+  {# 3. 判斷結果 #}
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex flex-wrap justify-content-between gap-1">
+        <span>判斷結果</span>
+        <span class="small text-muted font-monospace text-break">fault_analysis_id: {{ data.fault_analysis_id }}</span>
+      </div>
+      <div class="card-body">
+        {% set ai = data.ai_comparison %}
+        {% if data.label == "unknown" %}
+        <div class="alert alert-warning"><strong>需人工複核：</strong>{{ data.abstention_reason or "信心不足，不硬選故障類別" }}</div>
+        {% elif data.low_confidence %}
+        <div class="alert alert-warning"><strong>需人工確認：</strong>
+          {% for warning in analysis.warnings %}<div>{{ warning }}</div>{% else %}信心不足，不當成已確認的故障{% endfor %}
+        </div>
+        {% endif %}
+        {% if data.method == "fallback_rule_based" %}
+        <div class="alert alert-info"><strong>fallback_rule_based</strong>：AI 模型無法使用，只有規則版的判斷、沒有 AI 對照（已寫入稽核紀錄）。</div>
+        {% endif %}
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+          <span class="badge fs-5 text-wrap text-start wrap-anywhere {{ label_class }}">{{ label_names[data.label] }}（{{ data.label }}）</span>
+          <span>信心：<strong>{{ "%.1f%%" | format(analysis.confidence * 100) if analysis.confidence is not none else "不適用" }}</strong></span>
+        </div>
+        {% if data.method in ("rule_based", "fallback_rule_based") %}
+        <div class="small mb-1">正式判斷：規則版（{{ analysis.model_version }}）；規則版沒有機率，不虛構信心分數。
+          依 REPORT 6.1，locked test 上規則版 macro-F1 0.423 高於 AI 0.365，所以正式判斷用規則版。</div>
+        {% endif %}
+        <div class="small text-muted">
+          方法：<span class="font-monospace">{{ data.method }}</span>
+          ／模型版本：<span class="font-monospace">{{ analysis.model_version }}</span>
+          ／狀態：<span class="font-monospace">{{ analysis.status }}</span>
+          ／分析時間：{{ data.analyzed_at | taipei_time }}
+        </div>
+        {% if data.baseline %}
+        <div class="small text-muted">規則版（{{ data.baseline.version }}）判斷：{{ label_names[data.baseline.label] }}（{{ data.baseline.label }}）</div>
+        {% endif %}
+        <hr>
+        {% if ai %}
+        <h2 class="h6">AI 對照（第二意見）</h2>
+        <div class="small text-muted mb-2">{{ ai.note }}</div>
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+          <span>AI 判斷：<strong class="wrap-anywhere">{{ label_names[ai.label] }}（{{ ai.label }}）</strong></span>
+          <span>AI 信心（校準後）：<strong>{{ "%.1f%%" | format(ai.confidence * 100) }}</strong></span>
+          {% if ai.abstained %}<span class="badge bg-warning text-dark">AI 沒把握</span>{% endif %}
+        </div>
+        {% if ai.abstention_reason %}<div class="small text-muted mb-2">AI：{{ ai.abstention_reason }}</div>{% endif %}
+        <div class="small mb-2">AI 前兩名：
+          {% for item in ai.top2 %}{{ label_names[item.label] }} {{ "%.1f%%" | format(item.probability * 100) }}{% if not loop.last %}、{% endif %}{% endfor %}
+        </div>
+        {% set probabilities = ai.class_probabilities %}
+        <h3 class="h6 small">AI 對照：四類機率</h3>
+        {% else %}
+        {% set probabilities = data.class_probabilities %}
+        <h2 class="h6">四類機率</h2>
+        {% endif %}
+        {% if probabilities %}
+          {% for key, value in probabilities.items() %}
+          <div class="mb-2">
+            <div class="small wrap-anywhere">{{ label_names[key] }}（{{ key }}）　{{ "%.1f" | format(value * 100) }}%</div>
+            <div class="progress" style="height: 1.25rem">
+              <div class="progress-bar {{ 'bg-success' if key == 'normal' else 'bg-danger' }}" style="width: {{ '%.1f' | format(value * 100) }}%"></div>
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="text-muted small">沒有機率：{{ "資料品質不合格或無法判斷" if data.method == "none" else "AI 對照無法使用，規則版沒有機率，不虛構信心分數" }}</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {# 資料品質 #}
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">資料品質</div>
+      <div class="card-body">
+        {% set q = data.data_quality %}
+        <div>狀態：<span class="badge {{ 'bg-success' if q.status == 'pass' else ('bg-warning text-dark' if q.status == 'warn' else 'bg-danger') }}">{{ q.status }}</span>
+          　缺值比例：{{ "%.1f" | format(q.missing_ratio * 100) }}%　筆數：{{ q.row_count }}</div>
+        <div class="small text-muted">資料版本：<span class="font-monospace text-break">{{ data.telemetry_dataset_id }}</span>
+          ／時窗：<span class="font-monospace text-break">{{ data.telemetry_window_id }}</span></div>
+        <ul class="small mt-2 mb-0 wrap-anywhere">
+          {% for issue in q.issues %}<li>[{{ issue.severity }}] {{ issue.code }}：{{ issue.message }}</li>{% endfor %}
+        </ul>
+        {% if analysis.warnings %}<div class="small text-muted mt-2">{{ analysis.warnings | join("；") }}</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{# 4. 判斷依據 #}
+{% macro evidence_list(items) %}
+  {% for item in items %}
+  <div class="p-2 mb-2 bg-body {{ 'evidence-supports' if item.direction == 'supports' else 'evidence-opposes' }}">
+    <div class="fw-semibold small">{{ item.feature_name_zh or item.feature }}（{{ "支持" if item.direction == "supports" else "不支持" }}此判斷，貢獻 {{ "%.3f" | format(item.importance) }}）</div>
+    <div class="small">{{ item.summary }}</div>
+  </div>
+  {% else %}
+  <div class="text-muted small">沒有可用的判斷依據</div>
+  {% endfor %}
+{% endmacro %}
+{% set features = analysis.evidence | selectattr("type", "equalto", "model_feature") | list %}
+{% set rule_items = features | selectattr("source", "equalto", "rule_baseline") | list %}
+{% set ai_items = features | selectattr("source", "equalto", "ai_comparison") | list %}
+<div class="card mb-3">
+  <div class="card-header">主要判斷依據</div>
+  <div class="card-body">
+    <div class="alert alert-secondary small py-2">
+      以下是「模型判斷依據」（各特徵對結果的貢獻），<strong>不是故障的因果證明</strong>，也不是現場診斷；請搭配現場檢查確認。
+    </div>
+    {% if rule_items or ai_items %}
+      <h2 class="h6">正式判斷的依據（規則版）</h2>
+      {% if data.explanation and data.explanation.explains == "rule_baseline" %}
+      <div class="small text-muted mb-2">依據是規則版（{{ data.explanation.rule_version }}）實際比對的特徵與門檻，直接對應規則版的判斷。</div>
+      {% endif %}
+      {{ evidence_list(rule_items) }}
+      {% if data.ai_comparison %}
+      {% set ex = data.ai_comparison.explanation %}
+      <h2 class="h6 mt-3">AI 對照的判斷依據</h2>
+      <div class="small text-muted mb-2">
+        依據來自<strong>校準前</strong>的 Random Forest：說明它對「{{ label_names[ex.explained_label] }}」算出 {{ "%.1f%%" | format(ex.uncalibrated_probability * 100) }}
+        的原因（bias＋各項貢獻＝這個機率）。上方 AI 信心 {{ "%.1f%%" | format(ex.calibrated_probability * 100) }} 是<strong>校準後</strong>的機率，
+        兩者不同，貢獻加總也不等於信心。
+      </div>
+      {% if not ex.same_class_before_and_after_calibration %}
+      <div class="alert alert-warning small py-2">
+        <strong>AI 的依據與 AI 的類別不完全對應：</strong>校準前模型最傾向「{{ label_names[ex.uncalibrated_top_label] }}」，
+        校準後才變成「{{ label_names[ex.explained_label] }}」。下面的依據只能說明校準前模型對「{{ label_names[ex.explained_label] }}」的機率。
+      </div>
+      {% endif %}
+      {{ evidence_list(ai_items) }}
+      {% endif %}
+    {% else %}
+      {# 10/7 切換前存的分析：依據沒有 source，照舊顯示 #}
+      {{ evidence_list(features) }}
+    {% endif %}
+  </div>
+</div>
+
+{# 5. 主管人工覆核與稽核紀錄 #}
+<div class="card mb-3">
+  <div class="card-header">主管人工覆核</div>
+  <div class="card-body">
+    <p class="small mb-2">模型原判：<strong class="wrap-anywhere">{{ label_names[data.model_label] }}（{{ data.model_label }}）</strong>（覆核不會覆寫模型原判，兩者都保留）</p>
+    {% if can_write %}
+    {% set last_review = data.reviews[-1] if data.reviews else none %}
+    <form class="api-form row g-2" data-method="POST" data-url="/api/v1/fault-analyses/{{ data.fault_analysis_id }}/reviews"
+          data-key="{{ new_key() }}" data-label="覆核故障分析" data-next="?fault_analysis_id={{ data.fault_analysis_id }}">
+      <input type="hidden" name="actor_id" value="{{ actor.actor_id }}">
+      {# 送出時看到的最新覆核；別人搶先覆核時伺服器回 409，不會互相覆蓋 #}
+      <input type="hidden" name="based_on_review_id" value="{{ last_review.review_id if last_review else '' }}">
+      <div class="col-md-3">
+        <select name="review_label" class="form-select" aria-label="覆核結果">
+          {% set current = data.latest_review_label or data.model_label %}
+          {% for key, name in label_names.items() %}
+          <option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ name }}（{{ key }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-7"><textarea name="review_note" class="form-control" rows="1" required placeholder="覆核說明（必填）"></textarea></div>
+      <div class="col-md-2 d-grid"><button type="submit" class="btn btn-success">送出覆核</button></div>
+    </form>
+    {% endif %}
+    <div class="table-responsive mt-3">
+      <table class="table table-sm small mb-0">
+        <thead><tr><th>時間</th><th>主管</th><th>模型原判</th><th>覆核結果</th><th>說明</th></tr></thead>
+        <tbody>
+          {% for review in data.reviews %}
+          <tr class="wrap-anywhere">
+            <td>{{ review.reviewed_at | taipei_time }}</td><td>{{ review.actor_id | account_name }}</td>
+            <td>{{ label_names[review.model_label] }}</td><td>{{ label_names[review.review_label] }}</td><td>{{ review.review_note }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="text-muted">尚無覆核紀錄</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <h2 class="h6 mt-3">稽核紀錄</h2>
+    <ul class="small mb-0 wrap-anywhere">
+      {% for event in data.audit_events %}
+      <li>{{ event.timestamp | taipei_time }}　{{ event.actor_id | account_name }}
+        {{ {"fault_analysis_create": "建立分析", "fault_analysis_review": "主管覆核", "security_rejection": "被擋下的操作"}.get(event.action, event.action) }}
+        {% if event.fallback_used %}（AI 模型不可用，改用規則版）{% endif %}
+        {% if event.review_label %}（{{ label_names[event.model_label] }} → {{ label_names[event.review_label] }}）{% endif %}
+        {% if event.reason %}（{{ event.reason }}）{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+{# 6. 交給後續模組 #}
+<div class="card mb-5">
+  <div class="card-header">交給後續模組</div>
+  <div class="card-body d-flex flex-wrap gap-2 align-items-center">
+    {% if can_write %}
+    <button id="toM4Btn" class="btn btn-outline-dark" type="button" data-key="{{ new_key() }}"
+            data-case-id="{{ analysis.case_id }}" data-fault-analysis-id="{{ data.fault_analysis_id }}"
+            data-query="{{ label_names[data.label] }}時，手冊建議先檢查哪些項目？">送交 M4 查維修手冊</button>
+    {% endif %}
+    <a class="btn btn-outline-dark" href="/demo/cases/{{ analysis.case_id }}">在整合頁看這個案件</a>
+    <a id="toM5Link" class="btn btn-outline-dark"
+       href="/demo/supervisor/work-orders?case_id={{ analysis.case_id }}&fault_analysis_id={{ data.fault_analysis_id }}">前往 M5 主管工單</a>
+    <span id="handoffResult" class="small"></span>
+  </div>
+</div>
 {% endif %}
 
-<h2 class="h6 mt-4">這一頁之後要有（docs/03 第 7 節）</h2>
-<ul>
-  <li>選擇既有案件或載入 Golden Case</li>
-  <li>輸入資料版本、時窗、缺失與品質警告</li>
-  <li>感測時序圖（供風／回風／外氣溫度、風門命令）</li>
-  <li>四類機率、最終標籤、信心，低信心／未知要醒目</li>
-  <li>三項以上主要證據，以及「非因果診斷」提示</li>
-  <li>主管人工覆核／更正欄位與稽核紀錄</li>
-  <li>一鍵把 <code>fault_analysis_id</code> 交給模組 04／05</li>
-</ul>
+<script type="application/json" id="samplesData">{{ samples | tojson }}</script>
+<script type="application/json" id="observationsData">{{ observations | tojson }}</script>
+<script src="/demo/fault-analysis/static/chart.umd.min.js"></script>
+<script>
+(() => {
+  const samples = JSON.parse(document.getElementById("samplesData").textContent);
+  const stored = JSON.parse(document.getElementById("observationsData").textContent);
+  const $ = (id) => document.getElementById(id);
+  let chart = null;
+
+  function flash(ok, text) {
+    const box = $("flash");
+    const alert = document.createElement("div");
+    alert.className = `alert ${ok ? "alert-success" : "alert-danger"}`;
+    alert.textContent = text;   // 一律用 textContent，不把內容當 HTML
+    box.replaceChildren(alert);
+  }
+
+  function drawChart(observations) {
+    if (typeof Chart === "undefined" || !observations.length) return;
+    const format = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false });
+    const labels = observations.map((o) => { const t = new Date(o.timestamp); return isNaN(t) ? "?" : format.format(t); });
+    const series = [
+      ["outdoor_air_temp_c", "外氣溫度", "#0d6efd"], ["return_air_temp_c", "回風溫度", "#6f42c1"],
+      ["mixed_air_temp_c", "混合空氣溫度", "#fd7e14"], ["supply_air_temp_c", "送風溫度", "#20c997"],
+    ].map(([key, label, color]) => ({ label, data: observations.map((o) => o[key] ?? null), borderColor: color,
+      pointRadius: 0, borderWidth: 2, yAxisID: "y" }));
+    series.push({ label: "外氣風門命令 %", data: observations.map((o) => o.oa_damper_command_pct ?? null),
+      borderColor: "#dc3545", borderDash: [6, 4], pointRadius: 0, borderWidth: 2, yAxisID: "y1" });
+    if (chart) chart.destroy();
+    chart = new Chart($("seriesChart"), {
+      type: "line", data: { labels, datasets: series },
+      options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+        scales: { y: { title: { display: true, text: "°C" } },
+                  y1: { position: "right", min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: "%" } } } },
+    });
+  }
+
+  const select = $("sampleSelect");
+  function currentSample() { return select ? samples[Number(select.value)] : null; }
+  function showSample() {
+    const sample = currentSample();
+    if (!sample) return;
+    $("sampleInfo").textContent = `資料版本 ${sample.telemetry_dataset_id}／時窗 ${sample.telemetry_window_id}／${sample.observations.length} 筆　${sample.note || ""}`;
+    drawChart(sample.observations);
+  }
+  if (select) select.addEventListener("change", showSample);
+
+  async function post(url, body, key) {
+    const response = await fetch(url, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "Idempotency-Key": key },
+      body: JSON.stringify(body),
+    });
+    const json = await response.json().catch(() => null);
+    return { ok: response.ok, status: response.status, json };
+  }
+  const errorText = (result) => result.json?.error ? `${result.json.error.message}（${result.json.error.code}）` : `伺服器回應 ${result.status}`;
+
+  const analyzeBtn = $("analyzeBtn");
+  if (analyzeBtn) {
+    analyzeBtn.addEventListener("click", async () => {
+      const caseId = $("caseId").value.trim();
+      const sample = currentSample();
+      if (!caseId || !sample) return flash(false, "請先選案件和感測時窗");
+      analyzeBtn.disabled = true;   // 連點也只送一次；同一個 Idempotency-Key 伺服器也只做一次
+      try {
+        const result = await post(`/api/v1/cases/${encodeURIComponent(caseId)}/fault-analyses`, {
+          telemetry_dataset_id: sample.telemetry_dataset_id, telemetry_window_id: sample.telemetry_window_id,
+          observations: sample.observations, source_evidence_ids: [],
+        }, analyzeBtn.dataset.key);
+        if (result.ok) {
+          window.location.assign(`?fault_analysis_id=${encodeURIComponent(result.json.data.fault_analysis_id)}`);
+          return;
+        }
+        flash(false, `執行分析沒有成功——${errorText(result)}`);
+      } catch {
+        flash(false, "執行分析沒有成功——連不上伺服器，請稍後再試");
+      }
+      analyzeBtn.disabled = false;
+    });
+  }
+
+  const toM4 = $("toM4Btn");
+  if (toM4) {
+    toM4.addEventListener("click", async () => {
+      toM4.disabled = true;
+      const target = $("handoffResult");
+      try {
+        const result = await post(`/api/v1/cases/${encodeURIComponent(toM4.dataset.caseId)}/knowledge-queries`, {
+          query: toM4.dataset.query, fault_analysis_id: toM4.dataset.faultAnalysisId, audience: "supervisor", top_k: 5,
+        }, toM4.dataset.key);
+        target.className = `small ${result.ok ? "text-success" : "text-danger"}`;
+        target.textContent = result.ok ? "M4 已收到（fault_analysis_id 已一併送出）"
+          : (result.status === 404 && result.json?.error?.code === "NOT_FOUND" ? "M4 的 API 尚未接上主程式" : `M4 回報錯誤：${errorText(result)}`);
+      } catch {
+        target.className = "small text-danger";
+        target.textContent = "連不上伺服器，請稍後再試";
+      }
+      toM4.disabled = false;
+    });
+  }
+
+  if (stored.length) drawChart(stored); else showSample();
+})();
+</script>
+{% endif %}
 {% endblock %}

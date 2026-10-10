@@ -133,6 +133,17 @@ def test_example_page_uses_shared_layout():
     assert "M3 RTU 故障分析" in html
 
 
+def test_m2_page_is_served_by_the_main_app_with_shared_layout():
+    """M2 的照片清單頁 /demo/evidence 由主程式提供（閔暄第 4 步合併後由組長接上），套共用版型：有上方導覽和 Demo 帳號切換。"""
+    client = TestClient(app)   # 主程式，不是上面測試用的小程式
+    assert client.post("/api/v1/demo/session", json={"account_id": "supervisor_a"}).status_code == 200
+    response = client.get("/demo/evidence")
+    assert response.status_code == 200, response.text[:200]
+    html = response.text
+    assert 'href="/demo/evidence"' in html and 'href="/demo/intake"' in html  # 上方導覽
+    assert "/static/web/demo.js" in html  # 共用版型
+
+
 def test_nav_links_point_to_real_pages():
     """上方導覽的每個連結，主程式都真的有這一頁（沒登入可能是 401，但不可以是 404）。"""
     client = TestClient(app)
@@ -142,9 +153,9 @@ def test_nav_links_point_to_real_pages():
 
 
 def test_every_module_page_has_a_nav_link():
-    """接上主程式的模組頁面，上方導覽都有入口，不用自己打網址（M1、M3、M4、M5 和整合頁）。"""
+    """接上主程式的模組頁面，上方導覽都有入口，不用自己打網址（M1、M2、M3、M4、M5 和整合頁）。"""
     urls = {link["url"] for link in web.NAV_LINKS}
-    assert {"/demo/intake", "/demo/fault-analysis", "/demo/knowledge", "/demo/supervisor/work-orders",
+    assert {"/demo/intake", "/demo/evidence", "/demo/fault-analysis", "/demo/knowledge", "/demo/supervisor/work-orders",
             "/demo/technician/work-orders", "/demo/cases"} <= urls
 
 

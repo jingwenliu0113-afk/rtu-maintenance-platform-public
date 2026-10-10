@@ -1,7 +1,8 @@
 """
 測試用的合成手冊：自己寫的英文段落，不是真的手冊內容（真的手冊不能上 GitHub，自動檢查上也沒有）。
 
-write_corpus(tmp_path) 會在暫存資料夾寫好建索引要的三個檔案：
+write_corpus(tmp_path) 會在暫存資料夾寫好建索引要的三個檔案（embedding=True 時 rag_manifest 記 embedding 模型，
+建出 rtu-kb-v2 的索引，AI 版的測試用）：
 段落檔 chunks.jsonl、文件清冊 document_manifest.csv、rag_manifest.yaml，而且彼此的雜湊對得上。
 """
 
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from app.modules.knowledge import models
 from app.modules.knowledge.index import chunk_set_sha256, index_version_for
 
 GUIDE = "TEST-RTU-GUIDE"
@@ -49,7 +51,7 @@ def chunk(document_id: str, page: int, section: str, text: str, ordinal: int = 1
 
 
 def write_corpus(folder: Path, passages: list[tuple] = PASSAGES, approved: bool = True,
-                 chunked_from: dict[str, str] | None = None) -> tuple[Path, Path]:
+                 chunked_from: dict[str, str] | None = None, embedding: bool = False) -> tuple[Path, Path]:
     """寫好建索引要的三個檔案，回傳 (段落檔, 放清冊的資料夾)。chunked_from 可以故意寫錯切段落時的 PDF 雜湊。"""
     folder.mkdir(parents=True, exist_ok=True)
     chunks = [chunk(*passage) for passage in passages]
@@ -73,6 +75,7 @@ def write_corpus(folder: Path, passages: list[tuple] = PASSAGES, approved: bool 
     shas = chunked_from or {document_id: DOCUMENTS[document_id]["sha256"] for document_id in used}
     rag_manifest = {"chunk_set_sha256": chunk_set, "chunking": {"chunker": "chunker-test"},
                     "documents": [{"document_id": document_id, "sha256": shas[document_id]} for document_id in used],
-                    "index_version": index_version_for(chunk_set)}
+                    "embedding": {**models.EMBEDDING.manifest(), "dim": models.EMBEDDING_DIM} if embedding else None,
+                    "index_version": index_version_for(chunk_set, models.EMBEDDING.manifest() if embedding else None)}
     (folder / "rag_manifest.yaml").write_text(yaml.safe_dump(rag_manifest, allow_unicode=True), encoding="utf-8")
     return chunks_path, folder

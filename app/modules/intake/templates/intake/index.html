@@ -74,14 +74,25 @@
 {% endif %}
 {% if data.rejected_values %}
 <div class="alert alert-warning small" role="alert" id="rejected-values">
-  {% for item in data.rejected_values %}<div>「{{ item.quote }}」不在設備名冊裡，系統沒有填入，也不會猜最接近的設備。請在右邊從清單選，或改填設備描述交給人工辨識。</div>{% endfor %}
+  {% for item in data.rejected_values %}<div>「{{ item.quote }}」不在設備名冊裡，系統沒有填入，也不會猜最接近的設備。請在「直接修改欄位」表單從清單選，或改填設備描述交給人工辨識。</div>{% endfor %}
 </div>
 {% endif %}
 {% for notice in data.notices %}<div class="alert alert-warning small" role="alert">{{ notice }}</div>{% endfor %}
+{% if manual_form %}
+<div class="alert alert-warning" role="alert" id="manual-form-fallback">
+  系統從目前的描述裡抓不到任何必要欄位（地點、設備、症狀、時間、影響、安全），沒有自己補任何值，也還不能送出分析。
+  請直接在「直接修改欄位」表單逐欄填寫（已經幫你打開了），不知道的可以交給主管確認。
+</div>
+{% endif %}
+{% if supplying %}
+<div class="alert alert-info" role="status" id="supply-information">
+  這個案件需要補充資料。直接在下面輸入，或在「直接修改欄位」表單補上缺的欄位；送出後會回到填寫中，資料齊了再按「送出分析」。
+</div>
+{% endif %}
 {% if data.intake_status == "needs_information" %}
 <div class="alert alert-warning" role="alert" id="needs-information">
   有幾個欄位問了兩次還是沒有答案：{% for name in data.exhausted_fields %}{{ field_labels[name] }}{% if not loop.last %}、{% endif %}{% endfor %}。
-  請直接在右邊的表單填寫，不知道的可以交給主管確認。
+  請直接在「直接修改欄位」表單填寫，不知道的可以交給主管確認。
 </div>
 {% endif %}
 
@@ -99,7 +110,7 @@
         {% if turn.question and not (loop.last and not data.next_question) %}
         <div class="align-self-start bg-body-tertiary rounded px-3 py-2"{% if loop.last %} id="next-question"{% endif %}>{{ turn.question }}</div>
         {% elif loop.last and data.intake_status == "ready_to_submit" %}
-        <div class="align-self-start bg-success-subtle rounded px-3 py-2">資料都齊了。請看一下右邊的報修草稿，沒問題就勾選確認、送出分析。</div>
+        <div class="align-self-start bg-success-subtle rounded px-3 py-2">資料都齊了。請看一下「報修草稿」，沒問題就勾選確認、送出分析。</div>
         {% endif %}
         {% endfor %}
       </div>
@@ -109,6 +120,8 @@
         <textarea class="form-control" id="message-text" rows="2" maxlength="2000" required placeholder="輸入報修內容或回答上面的問題"></textarea>
         <div><button type="submit" class="btn btn-primary">送出</button></div>
       </form>
+      {% elif record.case_state == "NEEDS_INFORMATION" %}
+      <p class="small text-body-secondary mb-0">這個案件在等報修人補充資料。</p>
       {% elif record.case_state != "INTAKE_DRAFT" %}
       <p class="small text-body-secondary mb-0">這個案件已經送出分析，不能再修改報修內容。</p>
       {% endif %}
@@ -157,7 +170,7 @@
 
     {% if can_edit %}
     <section class="border rounded p-3 mb-3" id="manual-edit">
-      <details{% if data.intake_status == "needs_information" or data.rejected_values %} open{% endif %}>
+      <details id="edit-details"{% if data.intake_status == "needs_information" or data.rejected_values or manual_form %} open{% endif %}>
         <summary class="h6">直接修改欄位</summary>
         <form id="edit-form" class="row g-2 mt-1">
           <div class="col-sm-6">
