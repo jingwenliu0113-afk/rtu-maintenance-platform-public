@@ -14,7 +14,7 @@ M2 測試共用的設定（pytest 會自動讀這個檔案）。
 import pytest
 
 from app.common.errors import ApiError
-from app.modules.evidence_ocr import access
+from app.modules.evidence_ocr import access, evidence_db
 
 # 假案件：case_id → 狀態、報修者、被指派的技師
 CASE_OF_REPORTER_A = "11111111-1111-4111-8111-111111111111"     # 也是 Golden Case 假資料的案件
@@ -57,7 +57,12 @@ def fake_lookup_case(case_id, actor):
 
 @pytest.fixture(autouse=True)
 def fake_case_access(request, monkeypatch):
-    """M2 的每個測試都用假案件清單；用到 use_test_database 的測試（接真的資料庫）不換。"""
+    """
+    M2 的每個測試都用假案件清單，也不寫資料庫（假案件不在資料庫裡）；
+    用到 use_test_database 的測試（接真的資料庫）兩個都不換。寫資料庫的測試在 test_database_writes.py。
+    """
     if "use_test_database" in request.fixturenames:
         return
     monkeypatch.setattr(access, "lookup_case", fake_lookup_case)
+    for name in ("record_upload", "record_ocr", "record_review"):
+        monkeypatch.setattr(evidence_db, name, lambda *_args: None)

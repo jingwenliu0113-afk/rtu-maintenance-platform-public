@@ -12,7 +12,8 @@ M2 設備畫面與警報碼 OCR — API 路由（docs/02 第 5.1 節的 5 個端
 
 第 3 步（baseline）：上傳真的存檔、算 SHA-256、建立 evidence_id；OCR 用整張原圖直接辨識（docs/02 第 7.1 節）。
 第 4 步：權限照 access.py（案件權限問共用的 cases.get_case_view；上傳、辨識、覆核、查看分開），
-人工覆核真的存下來（review.py）。資料先存成檔案（runtime/evidence/），第 8 步再接資料庫。
+人工覆核真的存下來（review.py）。資料先存成檔案（runtime/evidence/）。
+第 8 步第一階段：上傳、辨識、覆核同時寫進共用資料庫（evidence_db.py）；寫失敗回 503 EVIDENCE_SAVE_FAILED、可以重試。
 第 5 步：OCR 端點改用改良版（improved.py：品質檢查、找螢幕、轉正增強、信心門檻，docs/02 第 7.2 節）；
 baseline 保留給評估比較（evaluation.py）。要換回 baseline，把 OCR_METHOD 改成 "baseline"。
 
@@ -33,7 +34,7 @@ from pydantic import BaseModel, Field
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.evidence_ocr import access, evidence_store, improved, review
+from app.modules.evidence_ocr import access, evidence_db, evidence_store, improved, review
 from app.modules.evidence_ocr.baseline import run_baseline
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image, decode_image
 from app.modules.evidence_ocr.ocr_engine import OcrEngineError
@@ -112,6 +113,11 @@ def _ensure_role(actor: Actor, roles: frozenset[str], action: str) -> None:
     """假資料那一筆用：只檢查角色（它的案件不在資料庫裡，沒辦法檢查案件權限）。"""
     if actor.role not in roles:
         raise ApiError(403, "FORBIDDEN", f"這個角色不能{action}", module=MODULE)
+
+
+def _save_failed(message: str) -> ApiError:
+    """寫共用資料庫失敗：什麼都沒存，可以重試（docs/02 第 10 節：不丟失原圖與 evidence_id）。"""
+    return ApiError(503, "EVIDENCE_SAVE_FAILED", message, module=MODULE, retryable=True)
 
 
 def _evidence_not_found() -> ApiError:
@@ -380,10 +386,13 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
 
     # 存檔前先找同一個案件裡一模一樣的照片（存檔後再找，就會找到自己）
     same_image = evidence_store.find_same_image(case_id, hashlib.sha256(data).hexdigest())
-    record = evidence_store.save_upload(
-        case_id, data, filename=file.filename, content_type=image.content_type, extension=image.extension,
-        width=image.width, height=image.height, created_by=actor.actor_id, asset_id=asset_id,
-        photo_kind=access.photo_kind_for(actor))
+    try:
+        record = evidence_store.save_upload(
+            case_id, data, filename=file.filename, content_type=image.content_type, extension=image.extension,
+            width=image.width, height=image.height, created_by=actor.actor_id, asset_id=asset_id,
+            photo_kind=access.photo_kind_for(actor), on_save=lambda new: evidence_db.record_upload(new, actor))
+    except evidence_db.SaveFailed:
+        raise _save_failed("照片沒有存進去，請再上傳一次") from None
     warnings = [f"這張照片已經上傳過（證據編號 {earlier['evidence_id']}）；如果不是要重新上傳，可以繼續使用原本那一筆"
                 for earlier in same_image[:1]]
     return SuccessEnvelope(
@@ -440,10 +449,13 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     try:
         ocr_result = evidence_store.add_ocr_result(
             evidence_id, model_version=result.model_version, data=result.data, confidence=result.confidence,
-            processing_ms=result.processing_ms, warnings=result.warnings, status=status, details=details)
+            processing_ms=result.processing_ms, warnings=result.warnings, status=status, details=details,
+            on_save=lambda new: evidence_db.record_ocr(new, record["sha256"], actor))
     except evidence_store.RecordBusy:
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再辨識一次", module=MODULE,
                        retryable=True) from None
+    except evidence_db.SaveFailed:
+        raise _save_failed("辨識結果沒有存進去，請再辨識一次（照片沒有受影響）") from None
     return _ocr_envelope(record, ocr_result, include_metadata=False)
 
 
@@ -558,6 +570,8 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest, idempotency_k
     except evidence_store.RecordBusy:
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再送一次", module=MODULE,
                        retryable=True) from None
+    except evidence_db.SaveFailed:
+        raise _save_failed("覆核沒有存進去，請再送一次") from None
     return SuccessEnvelope(
         request_id=saved["request_id"],
         case_id=record["case_id"],
@@ -622,7 +636,8 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
         raise ApiError(409, "VERSION_CONFLICT", "有人剛剛重新辨識或覆核過這張照片，請重新載入看過最新的內容再覆核",
                        module=MODULE, details={"expected_version": body.expected_version,
                                                "current_version": current_version})
-    return record, evidence_store.add_review(evidence_id, new_review)
+    return record, evidence_store.add_review(
+        evidence_id, new_review, on_save=lambda saved: evidence_db.record_review(saved, record["sha256"], actor))
 
 
 def _mock_review(body: EvidenceReviewRequest, actor: Actor) -> SuccessEnvelope:

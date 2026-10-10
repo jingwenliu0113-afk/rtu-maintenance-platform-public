@@ -7,10 +7,13 @@ M2 證據的存放：原圖、SHA-256、evidence_id、OCR 結果（docs/02 第 4
     辨識 → baseline.py 算出結果 → 【這個檔案：把 OCR 結果記下來】
     查詢 → 【這個檔案：讀出原圖資訊和最新的 OCR 結果】
 
-目前先存成檔案（第 3 步的規定：「先存成檔案就好，資料庫之後再接」）。
-欄位名稱刻意跟資料庫已經有的兩張表一樣（db/migrations/001_core_tables.sql），第 8 步接資料庫時直接對應：
+第 8 步第一階段（組長 10/10）：除了存檔，同時寫進共用資料庫（evidence_db.py），M3、M4、M5 才查得到照片。
+欄位名稱刻意跟資料庫的兩張表一樣（db/migrations/001_core_tables.sql）：
     evidence：evidence_id、case_id、file_path、sha256、content_type、created_by、created_at
     ocr_results：ocr_result_id、evidence_id、case_id、model_version、review_status、data、created_at
+save_upload、add_ocr_result、add_review 都可以帶 on_save：在寫 record.json 之前呼叫（router 用它寫資料庫）。
+on_save 失敗就不寫 record.json（上傳連原圖資料夾一起刪掉），檔案和資料庫不會一邊有、一邊沒有。
+資料表沒有欄位的細節（檔名、寬高、覆核內容）第一階段還是只在 record.json，等組長決定 migration 再搬。
 
 存放位置（組長 10/4 決定）：repo 根目錄的 runtime/evidence/，已經被 .gitignore 排除，不會上傳。
 每筆證據一個資料夾：
@@ -30,10 +33,11 @@ M2 證據的存放：原圖、SHA-256、evidence_id、OCR 結果（docs/02 第 4
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +57,9 @@ RECORD_FILE = "record.json"
 LOCK_FILE = "record.lock"
 # 等鎖最多等幾秒；正常一次覆核只要幾毫秒，等這麼久代表有東西卡住
 LOCK_TIMEOUT_SECONDS = 10.0
+
+# 寫 record.json 之前要先做的事（router 用它寫共用資料庫）；收到要存的那一筆
+OnSave = Callable[[dict[str, Any]], None]
 
 
 class RecordBusy(Exception):
@@ -182,9 +189,10 @@ def record_version(record: dict[str, Any]) -> int:
 
 def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type: str, extension: str,
                 width: int, height: int, created_by: str, asset_id: str | None = None,
-                photo_kind: str = "device") -> dict[str, Any]:
+                photo_kind: str = "device", on_save: OnSave | None = None) -> dict[str, Any]:
     """
     存一張剛上傳的圖片，建立新的 evidence_id，回傳這筆證據的紀錄（record）。
+    on_save（選填）在原圖存好、record.json 還沒寫之前呼叫；它失敗的話，整個資料夾刪掉、錯誤照樣丟出去。
 
     參數：
         case_id      這張圖屬於哪個案件
@@ -226,7 +234,13 @@ def save_upload(case_id: str, data: bytes, *, filename: str | None, content_type
         # ---- 每一次人工覆核，新的接在後面；模型的結果（ocr_results）不會被改動（docs/02 第 5.5 節）----
         "reviews": [],
     }
-    _write_json_atomically(folder / RECORD_FILE, record)
+    try:
+        if on_save is not None:
+            on_save(record)
+        _write_json_atomically(folder / RECORD_FILE, record)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)       # 沒存成功的照片不留檔案（沒有人拿到這個 evidence_id）
+        raise
     return record
 
 
@@ -280,9 +294,10 @@ def find_same_image(case_id: str, sha256: str) -> list[dict[str, Any]]:
 
 def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any], confidence: float | None,
                    processing_ms: int, warnings: list[str], status: str = "success",
-                   details: dict[str, Any] | None = None) -> dict[str, Any]:
+                   details: dict[str, Any] | None = None, on_save: OnSave | None = None) -> dict[str, Any]:
     """
     把一次 OCR 的結果接在這筆證據後面，回傳這次的結果（含 ocr_result_id）。
+    on_save（選填）在鎖裡、寫 record.json 之前呼叫；它失敗的話這次結果不存。
 
     舊的結果不覆蓋：同一張圖重跑 OCR（例如換了方法），每次都留下來，
     才能追溯「模型原始結果」（docs/02 第 5.5 節：保留模型原始結果，不得覆蓋到無法追溯）。
@@ -312,12 +327,14 @@ def add_ocr_result(evidence_id: str, *, model_version: str, data: dict[str, Any]
             "status": status,
             "details": details or {},
         }
+        if on_save is not None:
+            on_save(result)
         record["ocr_results"].append(result)
         _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)
         return result
 
 
-def add_review(evidence_id: str, review: dict[str, Any]) -> dict[str, Any]:
+def add_review(evidence_id: str, review: dict[str, Any], on_save: OnSave | None = None) -> dict[str, Any]:
     """
     把一次人工覆核接在這筆證據後面，回傳存下來的那一筆（docs/02 第 5.5 節）。
 
@@ -329,6 +346,7 @@ def add_review(evidence_id: str, review: dict[str, Any]) -> dict[str, Any]:
 
     「檢查有沒有人先改過 → 存」要在同一個 locked() 裡（router.py 的覆核就是這樣做）；
     這裡自己也會上鎖，單獨呼叫一樣安全。
+    on_save（選填）在鎖裡、寫 record.json 之前呼叫；它失敗的話這次覆核不存。
     """
     with locked(evidence_id):
         record = load_record(evidence_id)
@@ -338,6 +356,8 @@ def add_review(evidence_id: str, review: dict[str, Any]) -> dict[str, Any]:
                  **review, "created_at": _now()}
         record.setdefault("reviews", []).append(saved)
         saved["version"] = record_version(record)
+        if on_save is not None:
+            on_save(saved)
         _write_json_atomically(_evidence_folder(evidence_id) / RECORD_FILE, record)
         return saved
 
