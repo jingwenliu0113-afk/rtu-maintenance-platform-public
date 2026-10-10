@@ -95,8 +95,9 @@ def available_modules(view: dict[str, Any]) -> set[str]:
 
 
 # AI 不做決定、不建議處置（處置由 M5 和主管決定）：句子裡有這些字就丟掉
-ADVICE_WORDS = ("建議", "應該", "應立即", "請技師", "請主管", "請盡快", "請直接", "需更換", "需要更換", "必須更換",
-                "更換", "拆除", "關閉電源", "立即", "馬上", "操作步驟", "處置")
+# 只抓「叫人去做」的寫法；「技師已更換零件」「主管已確認恢復正常」是完工／驗收紀錄裡的事實，要留下（10/10 組長反例）
+ADVICE_WORDS = ("建議", "應該", "應立即", "請技師", "請主管", "請盡快", "請直接", "請先", "需更換", "需要更換", "必須更換",
+                "立即", "馬上", "操作步驟")
 # M3 沒把握（信心不足、沒有結果）時，不能把故障講成確認過的
 CONFIRM_WORDS = ("已確認", "確認為", "確定是", "確定為", "判定為", "證實")
 M3_UNSURE_LABELS = (None, "", "unknown")
@@ -147,7 +148,11 @@ def _contradicts(text: str, facts: dict[str, Any] | None) -> bool:
         others = [name for key, name in LABEL_NAMES_ZH.items() if name != current and key not in ("normal", "unknown")]
         if any(name in text for name in others):
             return True
-        if _m3_unsure(facts) and any(word in text for word in CONFIRM_WORDS):
+        # 只擋「把故障講成確認過的」：句子要同時提到故障（故障名稱或「故障」二字）才算；
+        # 「主管已確認設備恢復正常」是驗收紀錄的事實，不擋
+        fault_words = [name for key, name in LABEL_NAMES_ZH.items() if key not in ("normal", "unknown")] + ["故障"]
+        if (_m3_unsure(facts) and any(word in text for word in CONFIRM_WORDS)
+                and any(word in text for word in fault_words)):
             return True
     return False
 
