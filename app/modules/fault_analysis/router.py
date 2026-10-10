@@ -96,7 +96,13 @@ def _envelope(record: dict[str, Any]) -> SuccessEnvelope:
 @router.post("/cases/{case_id}/fault-analyses", response_model=SuccessEnvelope, status_code=201)
 def create_fault_analysis(case_id: str, body: FaultAnalysisRequest, idempotency_key: IdempotencyKey = None,
                           actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """依感測資料判斷 RTU 故障類別；資料品質不合格或信心不足時回 unknown（status=needs_review）。"""
+    """依感測資料判斷 RTU 故障類別。正式判斷用規則版，AI 當第二意見（`data.ai_comparison`）。
+
+    - 資料品質不足、風機沒運轉、規則版不能用，或規則版判正常／Economizer 但這段時間物理上看不出來
+      → 回 `unknown`（status=needs_review）。
+    - AI 第二意見信心不足、類別接近、認為看不出來，或與規則版判斷不一樣 → **不回 unknown**，照樣給規則版的判斷，
+      但 `low_confidence` 與 `needs_human_review` 都是 true（status=partial），原因寫在 `warnings`，需要人工確認。
+    """
     if actor.role not in WRITE_ROLES:
         raise _forbid(actor, case_id, store.CREATE_ACTION, "只有主管可以執行故障分析")
     if not store.case_exists(case_id):
