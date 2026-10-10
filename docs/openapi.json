@@ -2380,14 +2380,14 @@
                       "type": "image"
                     }
                   ],
-                  "model_version": "baseline-raw+tesseract-5.5.3+regex-v2",
+                  "model_version": "mock-v0",
                   "module": "evidence_ocr",
                   "needs_human_review": true,
-                  "processing_ms": 210,
+                  "processing_ms": 0,
                   "request_id": "00000000-0000-4000-8000-000000000001",
                   "status": "success",
                   "warnings": [
-                    "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+                    "目前為假資料（mock），尚未接上 OCR"
                   ]
                 },
                 "schema": {
