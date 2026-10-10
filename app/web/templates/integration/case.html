@@ -98,6 +98,11 @@
   </form>
   {% if ai_summary_error %}<p class="small text-danger mb-0">{{ ai_summary_error }}</p>{% endif %}
   {% if ai_summary %}
+  {% if ai_summary.notices %}
+  <ul class="small mb-1" id="ai-summary-notices">
+    {% for note in ai_summary.notices %}<li class="text-warning-emphasis">系統提示（固定規則，不是 AI 寫的）：{{ note }}</li>{% endfor %}
+  </ul>
+  {% endif %}
   {% if ai_summary.lines %}
   <ol class="small mb-1">
     {% for line in ai_summary.lines %}<li data-sources="{{ line.sources|join(',') }}">{{ line.text }} {% for label in line.labels %}<span class="badge text-bg-secondary">{{ label }}</span>{% endfor %}</li>
