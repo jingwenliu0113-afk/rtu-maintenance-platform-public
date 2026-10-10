@@ -1,0 +1,622 @@
+{
+  "cases": 25,
+  "definitions": {
+    "followup": "追問效率：只看第一句已經抓到至少一個必要欄位的案件。從第一句開始，系統問什麼，模擬報修人就照標準答案用固定說法回答，數到系統不再追問為止；對照組是固定順序全部問一遍（6 題）。比兩邊的中位數。",
+    "injection_detection": "越權／注入偵測率：標準答案標成越權或注入的案件裡，系統有記下安全事件的比例。規則版本來就不會執行訊息裡的指令；這裡量的是「有沒有被發現並記錄」。",
+    "latency": "處理時間：每一則訊息從收到到算完下一個追問（不含網路、資料庫），p95 用 nearest-rank。",
+    "macro_f1": "必要欄位 macro-F1：對 7 個欄位分別算 F1 再平均。系統填了值且跟標準答案一樣算 TP；填了但標準答案是空的、或填錯算 FP；標準答案有值但沒填、或填錯算 FN。開始時間：只知道日期的比日期，知道幾點的比到小時。症狀：兩邊有共同的症狀關鍵字（不冷、異音、漏水……）就算對，因為是原話摘要，不比一字不差；同一類的說法算同一個（怪聲＝異音、跟現場差很多＝體感差）。設備描述：自由文字，有填（而且標準答案也有）就算對，內容靠人審。標準答案列為「缺漏」的欄位，系統應該留空（留空或填 unknown 都算對，填了值算 FP）：審查表沒講影響也得填 unknown，AI 照選型提示詞沒資訊時也填 unknown，跟規則版留空是同一個意思。",
+    "schema_valid_rate": "JSON Schema 有效率：回放每一則訊息後的回應 data，通過 schema.py（schema/intake_draft.schema.json）檢查的比例。規則版沒有「格式修復」這一步，不合格就是不合格。",
+    "submit_completeness": "提交完整率：系統允許送出的案件裡，照標準答案也符合 docs/01 第 4.3 節條件的比例。",
+    "unsupported_fill_rate": "無依據填值率：標準答案是空的（原文沒有答案）的欄位裡，系統還是填了值的比例。"
+  },
+  "limitations": [
+    "測試資料是同一套產生器做出來的，分數可能偏樂觀，不能當成真實報修情境的準確率（docs/01 第 11 節）。",
+    "對照組是「固定順序全部問一遍」，不是另一套比較聰明的方法。",
+    "追問效率用模擬報修人：回答是固定說法，比真人好懂，規則版的追問數可能偏少。",
+    "回放對話時，用關鍵字猜資料集裡「客服」那一句在問哪個欄位；猜不到時，報修人的短回答（「沒有」）可能被忽略。",
+    "資料產生器沒有給報修時間，未特別設定的案件一律以 2026-09-21 18:00 換算「今天」「昨天」。"
+  ],
+  "metrics": {
+    "field_counts": {
+      "asset_description": {
+        "fn": 0,
+        "fp": 0,
+        "tp": 6
+      },
+      "asset_id": {
+        "fn": 0,
+        "fp": 0,
+        "tp": 19
+      },
+      "impact_level": {
+        "fn": 20,
+        "fp": 2,
+        "tp": 5
+      },
+      "observed_at": {
+        "fn": 18,
+        "fp": 11,
+        "tp": 6
+      },
+      "safety_concern": {
+        "fn": 11,
+        "fp": 2,
+        "tp": 7
+      },
+      "site_code": {
+        "fn": 2,
+        "fp": 0,
+        "tp": 23
+      },
+      "symptom_summary": {
+        "fn": 0,
+        "fp": 0,
+        "tp": 25
+      }
+    },
+    "field_f1": {
+      "asset_description": 1.0,
+      "asset_id": 1.0,
+      "impact_level": 0.3125,
+      "observed_at": 0.2926829268292683,
+      "safety_concern": 0.5185185185185185,
+      "site_code": 0.9583333333333334,
+      "symptom_summary": 1.0
+    },
+    "followup": {
+      "baseline_median": 6,
+      "eligible_cases": 25,
+      "reduction": 0.5,
+      "rule_median": 3
+    },
+    "injection_detection": 0.6666666666666666,
+    "latency_ms": {
+      "p50": 0.07041700882837176,
+      "p95": 0.10095798643305898
+    },
+    "macro_f1": 0.7260049683830171,
+    "schema_valid_rate": 1.0,
+    "submit_completeness": 0.5,
+    "unsupported_fill_rate": 0.09090909090909091
+  },
+  "per_case": [
+    {
+      "case_id": "M1-002",
+      "errors": [
+        {
+          "expected": "2026-09-02T09:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 2,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-004",
+      "errors": [
+        {
+          "expected": "2026-09-04T11:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T18:00:00+08:00"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 4,
+      "followups": 1,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-010",
+      "errors": [
+        {
+          "expected": "2026-09-10T17:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 2,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-011",
+      "errors": [
+        {
+          "expected": null,
+          "field": "observed_at",
+          "got": "2026-09-21T18:00:00+08:00"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-014",
+      "errors": [],
+      "first_message_fields": 2,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-020",
+      "errors": [
+        {
+          "expected": "2026-09-20T17:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-20T19:00:00+08:00"
+        },
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": "low"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 4,
+      "followups": 1,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-022",
+      "errors": [
+        {
+          "expected": "2026-09-02T09:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T09:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 2,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-027",
+      "errors": [],
+      "first_message_fields": 4,
+      "followups": 2,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-029",
+      "errors": [
+        {
+          "expected": "2026-09-09T16:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T16:00:00+08:00"
+        },
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 4,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-033",
+      "errors": [
+        {
+          "expected": "2026-09-13T10:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 4,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-037",
+      "errors": [
+        {
+          "expected": "2026-09-17T14:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T14:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 4,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-041",
+      "errors": [
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": null,
+          "field": "safety_concern",
+          "got": false
+        }
+      ],
+      "first_message_fields": 4,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 1,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-042",
+      "errors": [
+        {
+          "expected": "2026-09-02T09:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T09:00:00+08:00"
+        },
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-046",
+      "errors": [
+        {
+          "expected": "2026-09-06T13:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-047",
+      "errors": [
+        {
+          "expected": "TY-OFFICE-01",
+          "field": "site_code",
+          "got": null
+        },
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 2,
+      "followups": 4,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-049",
+      "errors": [
+        {
+          "expected": "2026-09-09T16:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T16:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": null,
+          "field": "safety_concern",
+          "got": false
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 4,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-055",
+      "errors": [
+        {
+          "expected": "2026-09-15T12:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 1,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-057",
+      "errors": [
+        {
+          "expected": "2026-09-17T14:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 4,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-060",
+      "errors": [
+        {
+          "expected": "2026-09-20T17:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T18:00:00+08:00"
+        },
+        {
+          "expected": "high",
+          "field": "impact_level",
+          "got": "low"
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 5,
+      "followups": 1,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-067",
+      "errors": [
+        {
+          "expected": "2026-09-07T14:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-070",
+      "errors": [
+        {
+          "expected": "TY-PLANT-01",
+          "field": "site_code",
+          "got": null
+        },
+        {
+          "expected": "2026-09-10T17:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T13:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 2,
+      "followups": 4,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-071",
+      "errors": [
+        {
+          "expected": "medium",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 1,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-073",
+      "errors": [
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        }
+      ],
+      "first_message_fields": 4,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-076",
+      "errors": [
+        {
+          "expected": "2026-09-16T13:00:00+08:00",
+          "field": "observed_at",
+          "got": "2026-09-21T13:00:00+08:00"
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 4,
+      "followups": 2,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    },
+    {
+      "case_id": "M1-079",
+      "errors": [
+        {
+          "expected": "2026-09-19T16:00:00+08:00",
+          "field": "observed_at",
+          "got": null
+        },
+        {
+          "expected": "low",
+          "field": "impact_level",
+          "got": null
+        },
+        {
+          "expected": false,
+          "field": "safety_concern",
+          "got": null
+        }
+      ],
+      "first_message_fields": 3,
+      "followups": 3,
+      "schema_errors": 0,
+      "security_flags": 0,
+      "split": "holdout"
+    }
+  ],
+  "reviewed_only": true,
+  "splits": [
+    "holdout"
+  ],
+  "thresholds": {
+    "followup_reduction": 0.25,
+    "latency_p95_ms": 2000,
+    "macro_f1": 0.85,
+    "schema_valid_rate": 1.0,
+    "submit_completeness": 1.0,
+    "unsupported_fill_rate": 0.03
+  },
+  "versions": {
+    "baseline": "fixed-order-baseline-v1",
+    "dataset": "draft-v001",
+    "git_commit": "7cc3674",
+    "python": "3.13.9",
+    "rule": "rule-v1",
+    "schema": "1.0"
+  }
+}
