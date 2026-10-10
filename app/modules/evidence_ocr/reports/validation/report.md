@@ -1,8 +1,8 @@
 # M2 評估報告｜validation
 
-- 時間：2026-10-10T05:26:18+00:00　平台：win32　Tesseract：tesseract-5.5.3.20260724
+- 時間：2026-10-10T11:58:50+00:00　平台：win32　Tesseract：tesseract-5.5.3.20260724
 - 照片：20 張（每個方法跑同一批照片）
-- 信心門檻：警報碼 0.0、讀值 0.85（thr-v2，由驗證組選出）
+- 信心門檻：警報碼 0.0、讀值 0.85（thr-v3，由驗證組選出）
 - 這是「本 PoC 測試結果」，不代表真實工廠的準確率（docs/02 第 9 節）。
 - 契約門檻只看 holdout 的正式結果；development、validation 的數字只供開發參考。
 
@@ -20,7 +20,7 @@
 | 有輸出的比例（警報碼） | — | 0.0%（0/11） | 45.5%（5/11） | 45.5%（5/11） | — |
 | 有輸出的比例（讀值） | — | 46.7%（21/45） | 4.4%（2/45） | 64.4%（29/45） | — |
 | 可讀照片被誤拒的比例 | — | 0.0%（0/15） | 6.7%（1/15） | 6.7%（1/15） | — |
-| 單張處理時間 p95（毫秒） | ≤ 5000（Mac） | 2722 | 814 | 811 | ✅（非 Mac 僅供參考） |
+| 單張處理時間 p95（毫秒） | ≤ 5000（Mac） | 2923 | 825 | 824 | ✅（非 Mac 僅供參考） |
 
 - 正確率的分母是「應該有的值」全部，沒輸出也算沒答對；「有輸出的比例」看拒答了多少。
 - 這份只有**模型原始結果**。人工覆核後的資料品質要從覆核紀錄另外算（docs/02 第 9 節），目前資料集沒有覆核紀錄。
@@ -43,9 +43,8 @@
 
 | 組合 | baseline | 改良版 | 改良版（未套門檻） |
 |---|---|---|---|
-| needs_recapture → needs_recapture | 0 | 2 | 2 |
+| needs_recapture → needs_recapture | 0 | 4 | 4 |
 | needs_recapture → readable | 4 | 0 | 0 |
-| needs_recapture → unrelated | 0 | 2 | 2 |
 | readable → needs_recapture | 0 | 1 | 1 |
 | readable → readable | 15 | 14 | 14 |
 | unrelated → needs_recapture | 0 | 1 | 1 |
@@ -53,15 +52,15 @@
 
 ## 暖機（第一張，不算進 p95）
 
-- baseline：{'image_id': 'M2-CLEAN-041', 'processing_ms': 210, 'wall_ms': 211}
-- 改良版：{'image_id': 'M2-CLEAN-041', 'processing_ms': 390, 'wall_ms': 392}
-- 改良版（未套門檻）：{'image_id': 'M2-CLEAN-041', 'processing_ms': 382, 'wall_ms': 383}
+- baseline：{'image_id': 'M2-CLEAN-041', 'processing_ms': 220, 'wall_ms': 221}
+- 改良版：{'image_id': 'M2-CLEAN-041', 'processing_ms': 396, 'wall_ms': 397}
+- 改良版（未套門檻）：{'image_id': 'M2-CLEAN-041', 'processing_ms': 392, 'wall_ms': 393}
 
 ## 版本
 
 - baseline：`baseline-raw+tesseract-5.5.3.20260724+regex-v2`
-- 改良版：`improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v2`
-- 改良版（未套門檻）：`improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-none`
+- 改良版：`improved+screen-v1+quality-v4+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v3`
+- 改良版（未套門檻）：`improved+screen-v1+quality-v4+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-none`
 
 ## 改良版的失敗案例
 

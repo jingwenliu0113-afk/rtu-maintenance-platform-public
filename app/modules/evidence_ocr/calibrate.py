@@ -47,8 +47,9 @@ from app.modules.evidence_ocr import evaluation, improved
 SPLIT = "validation"                 # 寫死：信心門檻只能用驗證組選
 GRID = [round(step * 0.05, 2) for step in range(21)]       # 0.00、0.05、…、1.00
 MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限（契約第 9 節高信心錯誤率 ≤ 5%）
-# thr-v1：quality-v2 時選的；thr-v2：品質檢查換成 quality-v3 後重選（組長 10/10：母體不一樣了）
-THRESHOLDS_VERSION = "thr-v2"
+# thr-v1：quality-v2 時選的；thr-v2：品質檢查換成 quality-v3 後重選（組長 10/10：母體不一樣了）；
+# thr-v3：品質檢查換成 quality-v4（找不到螢幕改 needs_recapture）後照同一條規則重選
+THRESHOLDS_VERSION = "thr-v3"
 
 
 def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],

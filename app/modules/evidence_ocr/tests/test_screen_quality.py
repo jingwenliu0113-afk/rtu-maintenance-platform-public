@@ -102,9 +102,15 @@ def test_overexposed_screen_is_rejected():
     assert (report.status, report.issues) == ("needs_recapture", ["overexposed"])
 
 
-def test_no_screen_in_a_busy_photo_is_unrelated():
+def test_no_screen_found_asks_for_recapture_with_reason():
+    """
+    自動找不到螢幕 → needs_recapture，原因寫 screen_not_found，並給重拍建議（組長 10/10）。
+    找不到螢幕不代表一定不是設備（可能拍太斜、太遠、被裁切），所以不判 unrelated；
+    確定非設備（找得到畫面但讀不到設備關鍵字、字又少）才判 unrelated，見下一個測試。
+    """
     report = quality.precheck(metrics_with(screen_found=False, whole_std=45.0))
-    assert (report.status, report.issues) == ("unrelated", [])
+    assert (report.status, report.issues) == ("needs_recapture", ["screen_not_found"])
+    assert report.advice == [quality.ADVICE["screen_not_found"]]
 
 
 @pytest.mark.parametrize("marks, status", [(10, "unrelated"), (40, "needs_recapture")])

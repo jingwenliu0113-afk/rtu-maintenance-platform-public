@@ -7,9 +7,9 @@
 > 教學型概念驗證（PoC）：資料以自製合成畫面和有限的手機重拍為主，所有數字只代表本專題的測試條件，
 > 不代表任何廠牌設備、字型或實際場域的準確率（docs/02 第 9 節）。
 
-- 改良版：`improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v2`
+- 改良版：`improved+screen-v1+quality-v4+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v3`
 - baseline：`baseline-raw+tesseract-5.5.3.20260724+regex-v2`（整張原圖直接 OCR，docs/02 第 7.1 節）
-- 信心門檻：警報碼 0.00、讀值 0.85（thr-v2，`improved_thresholds.json`，只用 validation 選；品質檢查換成 quality-v3 後重選，見第 3 節）
+- 信心門檻：警報碼 0.00、讀值 0.85（thr-v3，`improved_thresholds.json`，只用 validation 選；品質檢查換成 quality-v4 後重選，見第 3 節）
 - 量測環境：Windows、Tesseract 5.5.3；處理時間只供參考，Mac 的正式速度由組長量
 - 重跑：`python -m app.modules.evidence_ocr.evaluation --split development --publish`（validation 同理；結果在 `reports/`）
 
@@ -122,6 +122,24 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 - **沒有為 PHONE-017 調門檻**：那等於用 validation 回頭調規則。改善方法是在 development 補幾張「找得到螢幕的模糊照片」
   重新定門檻（待組長決定）。
 
+### 找不到螢幕的分類：quality-v3 → quality-v4（組長 10/10）
+
+- **改了什麼**：空白、模糊、過曝都不成立、但自動找不到螢幕時，原本回 `unrelated`（`quality_issues` 是空的，看不出原因）；
+  改成 `needs_recapture`，`quality_issues = ["screen_not_found"]`，並給重拍建議。手動框選螢幕放第 6 步。
+- **為什麼**：找不到螢幕不代表一定不是設備，拍太斜、太遠、螢幕被裁切都可能找不到。確定非設備（找得到畫面、
+  但讀不到設備關鍵字、字又少）才判 `unrelated`，這條規則沒改。
+- 這一條在讀字之前判斷，所以照片裡的文字本來就不會保留；其他量法和門檻跟 quality-v3 一樣。
+- `screen_not_found` 是新加的 `quality_issues` 值，已補進契約第 4.2 節的白名單（只由系統輸出，不用於人工標註）。
+- **結果**：正確率、可讀照片被誤拒的比例、完整文字 CER、不可讀照片擋下的比例全部不變；只有品質狀態的對照表變了：
+
+| 資料組 | 答案 → 系統（quality-v3） | 答案 → 系統（quality-v4） |
+|---|---|---|
+| development | unrelated → unrelated 3 張 | unrelated → unrelated 2 張、unrelated → needs_recapture 1 張（找不到螢幕） |
+| validation | needs_recapture → unrelated 2 張、needs_recapture → needs_recapture 2 張 | needs_recapture → needs_recapture 4 張 |
+
+  development 那 1 張非設備照片現在會請使用者重拍，而不是直接標成非設備：照樣不輸出任何辨識結果，
+  但使用者看到的是「找不到螢幕、請重拍」，不是「這不是設備」。這是組長選的取捨（寧可請重拍，不誤判成非設備）。
+
 ## 3. 信心門檻（validation）
 
 規則（事先定好）：信心 ≥ 門檻才輸出；在 0.00、0.05、…、1.00 中選「輸出欄位錯誤率 ≤ 5%」的最小門檻（5% 來自高信心錯誤率門檻）。
@@ -132,6 +150,9 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 - **重選紀錄（組長 10/10）**：thr-v1 是品質檢查還是 quality-v2 時選的；換成 quality-v3 後，進到門檻候選的照片不一樣了
   （PHONE-018 不再被誤擋，PHONE-017 改成被擋），所以重跑 `calibrate.py` 選出 thr-v2。
   候選數：警報碼 4 → 5、讀值 27 → 29；選出的數值跟 thr-v1 相同（0.00／0.85），所以兩份報告的指標都沒有變。
+- **再重選（10/10，quality-v4）**：品質檢查改版後照同一條規則重跑 `calibrate.py`，選出 thr-v3。
+  找不到螢幕的照片在讀字前就被擋下，v3、v4 都不產生候選，所以候選完全相同（警報碼 5、讀值 29），
+  每個門檻的統計表也一模一樣，數值照舊是 0.00／0.85。
 
 ## 4. 失敗案例（docs/02 第 3 節第 7 點：至少三類）
 
