@@ -246,3 +246,16 @@ def test_published_files_use_lf_line_endings_on_every_platform(tmp_path, labels_
     for name in ("report.md", "metrics.json"):
         assert b"\r\n" not in (out_dir / name).read_bytes(), name
 
+
+# ---------- 組長 10/10：門檻要用「現在的管線」選（換了品質規則，母體就不一樣） ----------
+
+def test_committed_thresholds_were_selected_on_the_current_pipeline():
+    """
+    improved_thresholds.json 記的 pipeline 要跟程式現在組出來的一樣（不含引擎版本和門檻版本）。
+    改了品質檢查、找螢幕、前處理、解析任何一段卻沒重跑 calibrate，這個測試會失敗，提醒要用 validation 重選。
+    """
+    content = json.loads(improved.THRESHOLDS_FILE.read_text(encoding="utf-8"))
+    current = improved.build_model_version("(engine)", improved.NO_THRESHOLDS).rsplit("+", 1)[0]
+    assert content["pipeline"] == current
+    assert content["version"] == calibrate.THRESHOLDS_VERSION
+

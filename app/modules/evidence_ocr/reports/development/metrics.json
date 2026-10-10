@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 219,
-        "wall_ms": 220
+        "processing_ms": 213,
+        "wall_ms": 214
       },
       "metrics": {
         "images": 70,
@@ -90,8 +90,8 @@
           "total": 0,
           "rate": null,
           "ci95": [
-            NaN,
-            NaN
+            null,
+            null
           ]
         },
         "high_confidence_error_rate": {
@@ -110,9 +110,9 @@
           "unrelated → readable": 3
         },
         "latency_ms": {
-          "median": 198.5,
-          "p95": 2716,
-          "max": 3269
+          "median": 195.0,
+          "p95": 2706,
+          "max": 3260
         }
       },
       "failures": [
@@ -947,11 +947,11 @@
       ]
     },
     "improved": {
-      "model_version": "improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v1",
+      "model_version": "improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 389,
-        "wall_ms": 391
+        "processing_ms": 400,
+        "wall_ms": 407
       },
       "metrics": {
         "images": 70,
@@ -1055,9 +1055,9 @@
           "unrelated → unrelated": 3
         },
         "latency_ms": {
-          "median": 379.5,
+          "median": 376.5,
           "p95": 667,
-          "max": 1027
+          "max": 1023
         }
       },
       "failures": [
@@ -1487,8 +1487,8 @@
       "model_version": "improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 382,
-        "wall_ms": 383
+        "processing_ms": 394,
+        "wall_ms": 395
       },
       "metrics": {
         "images": 70,
@@ -1592,9 +1592,9 @@
           "unrelated → unrelated": 3
         },
         "latency_ms": {
-          "median": 375.0,
-          "p95": 661,
-          "max": 1024
+          "median": 373.5,
+          "p95": 668,
+          "max": 1018
         }
       },
       "failures": [
@@ -2220,13 +2220,13 @@
     }
   },
   "run": {
-    "finished_at": "2026-10-09T10:20:49+00:00",
+    "finished_at": "2026-10-10T05:25:23+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {
       "alarm_code": 0.0,
       "reading": 0.85,
-      "version": "thr-v1"
+      "version": "thr-v2"
     }
   },
   "relative_improvement": {

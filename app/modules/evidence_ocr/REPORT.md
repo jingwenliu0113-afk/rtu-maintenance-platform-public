@@ -7,9 +7,9 @@
 > 教學型概念驗證（PoC）：資料以自製合成畫面和有限的手機重拍為主，所有數字只代表本專題的測試條件，
 > 不代表任何廠牌設備、字型或實際場域的準確率（docs/02 第 9 節）。
 
-- 改良版：`improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v1`
+- 改良版：`improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v2`
 - baseline：`baseline-raw+tesseract-5.5.3.20260724+regex-v2`（整張原圖直接 OCR，docs/02 第 7.1 節）
-- 信心門檻：警報碼 0.00、讀值 0.85（`improved_thresholds.json`，只用 validation 選）
+- 信心門檻：警報碼 0.00、讀值 0.85（thr-v2，`improved_thresholds.json`，只用 validation 選；品質檢查換成 quality-v3 後重選，見第 3 節）
 - 量測環境：Windows、Tesseract 5.5.3；處理時間只供參考，Mac 的正式速度由組長量
 - 重跑：`python -m app.modules.evidence_ocr.evaluation --split development --publish`（validation 同理；結果在 `reports/`）
 
@@ -118,9 +118,12 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 
 規則（事先定好）：信心 ≥ 門檻才輸出；在 0.00、0.05、…、1.00 中選「輸出欄位錯誤率 ≤ 5%」的最小門檻（5% 來自高信心錯誤率門檻）。
 
-- 警報碼：4 個候選全對 → 0.00。信心門檻等於沒有擋，把關靠「格式不對就不輸出」和「衝突就不輸出」。
-- 讀值：任何門檻下輸出的讀值約一半是錯的，只有 0.85 時剩 2 筆全對 → 0.85，幾乎不輸出讀值。
+- 警報碼：5 個候選全對 → 0.00。信心門檻等於沒有擋，把關靠「格式不對就不輸出」和「衝突就不輸出」。
+- 讀值：29 個候選裡 14 個是錯的（0.00 時錯誤率 14/29＝48.3%），只有 0.85 時剩 2 筆全對 → 0.85，幾乎不輸出讀值。
 - 樣本很小（20 張），門檻的估計很粗。
+- **重選紀錄（組長 10/10）**：thr-v1 是品質檢查還是 quality-v2 時選的；換成 quality-v3 後，進到門檻候選的照片不一樣了
+  （PHONE-018 不再被誤擋，PHONE-017 改成被擋），所以重跑 `calibrate.py` 選出 thr-v2。
+  候選數：警報碼 4 → 5、讀值 27 → 29；選出的數值跟 thr-v1 相同（0.00／0.85），所以兩份報告的指標都沒有變。
 
 ## 4. 失敗案例（docs/02 第 3 節第 7 點：至少三類）
 
