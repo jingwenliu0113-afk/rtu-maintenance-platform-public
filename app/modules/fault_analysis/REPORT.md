@@ -1,8 +1,8 @@
 # M3 RTU 故障分析｜評估報告
 
-> **狀態：開發期報告，只含 validation。** 正式分數由組長用鎖定的 test 執行：
-> `python -m app.modules.fault_analysis.pipeline.evaluate --split test --confirm-locked-test`，
-> 跑完後把結果填進最下方「正式分數」一節。owner 開發期間沒有跑過 test。
+> **狀態：正式分數見 6.2。** 鎖定的 test 已在 2026-10-07 由組長在 Mac 跑過唯一一次（AI macro-F1 0.365、規則版 0.423，兩者都未達契約門檻 0.70，
+> 組長核定「不改門檻、照實報告」），之後正式判斷改用規則版（6.3），test 不再跑。
+> 第 2～5 節是開發期的 validation 結果（owner 開發期間沒有跑過 test）。
 >
 > 教學型概念驗證（PoC）：資料來自 LBNL 公開的 ORNL 實驗型 RTU 資料，所有數字只代表本專題測試條件，
 > 未經真實現場驗證，不代表任何品牌設備或實際場域的準確率。
@@ -466,7 +466,7 @@ isotonic 校準是對每一類分別做單調轉換再重新正規化，沒有�
 - **校準器只在 validation 上學**：validation 的 Economizer 時窗全部看不出來，讓校準把 Economizer 的機率壓低（第 4 節第 6 點）；
   改善需要有看得出來的 Economizer 時窗的校準資料，這輪不做，要做須另寫計畫並重新凍結。
 
-## 6. 正式分數（locked test，組長執行後填寫）
+## 6. 正式分數（locked test，2026-10-07 組長執行）
 
 ### 6.1 跑 test 之前就寫好的規則（2026-10-01 寫好，2026-10-02 跟著第 4 步的 PR 放上 GitHub）
 

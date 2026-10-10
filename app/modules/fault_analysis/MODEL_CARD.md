@@ -23,7 +23,7 @@
 | 規則 baseline／fallback | `rule-baseline-v1`（`artifacts/baseline_rules.json`） |
 | 特徵 | `features-v2`（19 個物理特徵，見 `features.py`） |
 | 品質規則 | `quality-v4`（`quality.py`；筆數、取樣間隔、時間跨度與訓練時窗一致：每分鐘一筆、2 小時、至少 114 筆） |
-| 模型檔 | `artifacts/rf_model.pkl`（scikit-learn pickle，純 CPU，Mac ARM64 可載入；不進 Git） |
+| 模型檔 | `artifacts/rf_model.pkl`（scikit-learn pickle，純 CPU，Mac ARM64 可載入；凍結的這個檔已用 `git add -f` 放進 repo，見下段） |
 | sha256 | `11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943`（Windows／Python 3.14／scikit-learn 1.8.0 訓練） |
 | 完整訓練紀錄 | `artifacts/model_manifest.json` |
 
@@ -64,6 +64,21 @@ test 在開發期間完全沒有使用（`model_manifest.json` 的 `test_used: f
 macro-F1 0.567、macro PR-AUC 0.644、ECE：validation 0.088（校準器看過同一份資料，偏樂觀）、39 檔分組交叉驗證 0.264（較實際，超過門檻 0.20）；
 兩道拒答後 coverage 20.3%、selective accuracy 100%（只有信心門檻時為 35.6%／92.9%）。
 **多數契約門檻在 validation 上沒有達到**；規則版 macro-F1 0.405。
+
+## Locked test 表現（正式分數，詳見 REPORT 6.2）
+
+2026-10-07 由組長在 Mac 用凍結的模型檔（SHA-256 同上）跑過唯一一次，之後不再跑。test 13 個檔、97 個時窗。
+
+| 指標 | 契約門檻 | 這個模型 | 規則版 |
+|---|---:|---:|---:|
+| 四類 macro-F1 | ≥ 0.70 | 0.365 | 0.423 |
+| macro PR-AUC | ≥ 0.75 | 0.445 | － |
+| ECE | ≤ 0.20 | 0.247 | － |
+| 三類故障 recall（風門卡住／Economizer／感測偏移） | 各 ≥ 0.60 | 0.259／0.036／0.571 | 0.481／0.250／0.893 |
+
+- **這個模型和規則版都沒有達到契約門檻**；**驗收處置**由組長 10/7 核定「不改門檻、照實報告」。
+- 依 REPORT 6.1 第 2 條，規則版 macro-F1 較高，正式判斷改用規則版，這個模型改當第二意見（本文件開頭）。
+- Economizer recall 只有 0.036：校準在 test 上把 58 個 Economizer 時窗改成 normal（REPORT 6.2「照實記錄的觀察」、第 4 節第 6 點）。
 
 ## 為什麼選 Random Forest（三種模型比較）
 
