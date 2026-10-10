@@ -125,7 +125,7 @@ def calibrate(*, labels_file: Path = evaluation.LABELS_FILE,
 def main() -> int:
     content = calibrate()
     # newline="\n"：Windows 上 write_text 預設會轉成 CRLF，指定 LF 才跟 Mac 產生的一樣
-    improved.THRESHOLDS_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    improved.THRESHOLDS_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
                                         newline="\n")
     for name in ("alarm_code", "reading"):
         print(f"\n【{name}】選出的門檻：{content[name]}")
