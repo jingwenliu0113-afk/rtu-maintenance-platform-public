@@ -328,6 +328,9 @@ def _mock_envelope(data: dict[str, Any], *, case_id: str = MOCK_CASE_ID, confide
 # OCR 回應範例：寫進 OpenAPI（docs/openapi.json、/docs 頁面），讓其他組員看得到 data 裡有哪些欄位。
 # 共用的 SuccessEnvelope 把 data 定義成「任意欄位」，不加範例的話，規格檔看不到 alarm_box、text_blocks 這些欄位。
 # 內容用 Golden Case 那一筆（E23）；request_id、created_at 寫固定值，規格檔每次重新產生才會一樣。
+# 範例資料是固定的假資料，所以 model_version 和 warnings 照假資料那一筆寫（mock-v0），
+# 不能標成真實辨識的版本（組長 10/10，PR #63 第 1c 點）。真實 OCR 的 model_version 由
+# improved.build_model_version() 依實際的引擎與門檻設定組成完整字串。
 OCR_RESPONSE_EXAMPLE = {
     "request_id": "00000000-0000-4000-8000-000000000001",
     "case_id": MOCK_CASE_ID,
@@ -337,9 +340,9 @@ OCR_RESPONSE_EXAMPLE = {
     "confidence": 0.92,
     "evidence": [{"type": "image", "id": MOCK_EVIDENCE_ID, "sha256": MOCK_SHA256}],
     "needs_human_review": True,
-    "warnings": ["baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"],
-    "model_version": "baseline-raw+tesseract-5.5.3+regex-v2",
-    "processing_ms": 210,
+    "warnings": [MOCK_WARNING],
+    "model_version": MOCK_MODEL_VERSION,
+    "processing_ms": 0,
     "created_at": "2026-10-05T09:12:00+08:00",
 }
 OCR_RESPONSES: dict[int | str, dict[str, Any]] = {

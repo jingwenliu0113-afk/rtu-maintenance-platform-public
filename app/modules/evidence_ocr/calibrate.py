@@ -25,12 +25,21 @@ M2 改良版的信心門檻：只用驗證組（validation）選出來，存成 
     警報碼和讀值分開選（兩種欄位的信心分布不一樣）。
 
 限制（要寫進報告）：
-    驗證組只有 20 張（可讀 15 張）；2026-10-09 這次只有 4 個候選警報碼（全部讀對）、27 個候選讀值，門檻的估計很粗。
-    警報碼 4 個全對，規則選出 0.00，等於信心門檻沒有擋任何警報碼，把關靠的是「格式不對就不輸出」；
-    2026-10-09 thr-v3（點陣模板＋三個修正＋找螢幕 screen-v2＋quality-v3 之後重選）：警報碼 11 個候選全對 → 0.00；
-    讀值 41 個候選錯 1 個（錯誤率 2.4% ≤ 5%）→ 0.00。點陣分支曾有 thr-v2（只有點陣、找螢幕還是 screen-v1），數值也是 0.00／0.00。
-    門檻 0.00 等於信心門檻沒有擋任何欄位，把關靠的是「格式不對就不輸出」；development 的讀錯會照樣輸出。
-    不能改用 development 選門檻（契約第 6.1 節），要不要另訂下限交給組長決定。
+    驗證組只有 20 張（可讀 15 張），門檻的估計很粗。
+    PR #63（只有 Tesseract）這一條：
+      thr-v1（2026-10-09，quality-v2）：4 個候選警報碼（全部讀對）、27 個候選讀值。
+      thr-v2（2026-10-10，quality-v3 後重選，組長要求：換了品質規則，進到候選的照片就不一樣）：
+      5 個候選警報碼（全部讀對）、29 個候選讀值（錯 14 個）；選出的數值跟 thr-v1 相同（警報碼 0.00、讀值 0.85）。
+      thr-v3（2026-10-10，quality-v4 後重選）：數值不變。
+    點陣分支（m2-step5-accuracy）這一條，原本也叫 thr-v2、thr-v3，跟上面撞名，2026-10-11 合併時改稱 thr-dm-*：
+      thr-dm-v2（點陣＋screen-v1）：0.00／0.00。
+      thr-dm-v3（2026-10-09，點陣模板＋三個修正＋找螢幕 screen-v2＋quality-v3）：警報碼 11 個候選全對 → 0.00；
+      讀值 41 個候選錯 1 個（錯誤率 2.4% ≤ 5%）→ 0.00。門檻 0.00 等於信心門檻沒有擋任何欄位，
+      把關靠的是「格式不對就不輸出」；development 的讀錯會照樣輸出。
+    合併 PR #63（quality-v4）之後管線又變了，而且第 5 步 E／D 點（組長 10/11）還要改，
+    方法固定後再照同一條規則用 validation 選 thr-v4（下一次執行就會寫成 thr-v4）。
+    警報碼全對時規則選出 0.00，等於信心門檻沒有擋任何警報碼，把關靠的是「格式不對就不輸出」；
+    不能改用 development 選門檻（契約第 6.1 節）。
     正式成績以組長在鎖定測試組跑的結果為準。
 """
 
@@ -48,8 +57,10 @@ from app.modules.evidence_ocr import evaluation, improved
 SPLIT = "validation"                 # 寫死：信心門檻只能用驗證組選
 GRID = [round(step * 0.05, 2) for step in range(21)]       # 0.00、0.05、…、1.00
 MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限（契約第 9 節高信心錯誤率 ≤ 5%）
-# thr-v1：PR #63（只有 Tesseract）；thr-v2：點陣分支（點陣＋screen-v1）；thr-v3：點陣＋screen-v2＋quality-v3
-THRESHOLDS_VERSION = "thr-v3"
+# 版本：PR #63 那一條 thr-v1（quality-v2）、thr-v2（quality-v3）、thr-v3（quality-v4）；
+# 點陣分支原本的 thr-v2、thr-v3 跟它撞名，2026-10-11 合併時改稱 thr-dm-v2、thr-dm-v3（見檔案開頭）。
+# 下一次選（點陣＋screen-v2＋quality-v4＋E／D 點的新欄位固定後）是 thr-v4
+THRESHOLDS_VERSION = "thr-v4"
 
 
 def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],
@@ -130,7 +141,7 @@ def calibrate(*, labels_file: Path = evaluation.LABELS_FILE,
 def main() -> int:
     content = calibrate()
     # newline="\n"：Windows 上 write_text 預設會轉成 CRLF，指定 LF 才跟 Mac 產生的一樣
-    improved.THRESHOLDS_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    improved.THRESHOLDS_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
                                         newline="\n")
     for name in ("alarm_code", "reading"):
         print(f"\n【{name}】選出的門檻：{content[name]}")

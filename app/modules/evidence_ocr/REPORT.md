@@ -7,9 +7,9 @@
 > 教學型概念驗證（PoC）：資料以自製合成畫面和有限的手機重拍為主，所有數字只代表本專題的測試條件，
 > 不代表任何廠牌設備、字型或實際場域的準確率（docs/02 第 9 節）。
 
-- 改良版：`improved+screen-v1+quality-v3+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v1`
+- 改良版：`improved+screen-v1+quality-v4+pre-v3+tesseract-5.5.3.20260724+psm6+regex-v2+thr-v3`
 - baseline：`baseline-raw+tesseract-5.5.3.20260724+regex-v2`（整張原圖直接 OCR，docs/02 第 7.1 節）
-- 信心門檻：警報碼 0.00、讀值 0.85（`improved_thresholds.json`，只用 validation 選）
+- 信心門檻：警報碼 0.00、讀值 0.85（thr-v3，`improved_thresholds.json`，只用 validation 選；品質檢查換成 quality-v4 後重選，見第 3 節）
 - 量測環境：Windows、Tesseract 5.5.3；處理時間只供參考，Mac 的正式速度由組長量
 - 重跑：`python -m app.modules.evidence_ocr.evaluation --split development --publish`（validation 同理；結果在 `reports/`）
 
@@ -22,9 +22,17 @@
 | holdout | 30 | 組長正式評分 | 沒有跑 |
 
 - 讀資料時先用文字挑出指定 split 的那幾行才解析，別的 split 的內容不會被讀進程式。
-- **holdout 揭露**：holdout 的照片和答案沒有讀、沒有拿來調。但 owner 看過兩樣東西：
-  整份標註的版面代號數量（B3、B4 各 13 張；任務清單本來就寫 holdout 用 B 版面），
-  以及負例的檔名清單（含 holdout 負例的檔名與副檔名）。兩者都沒有用在任何規則或門檻上。
+- **holdout 揭露**（分兩個時期寫，組長 10/10）：
+  - **資料準備期（2026-10-04～10-06）**：owner 依契約第 6.3 節核對過 holdout 的照片和標註——
+    `labels.jsonl` 的 30 筆 holdout 標註都是 owner 核對、approved 的，其中 10 張 holdout 手機照片也是 owner 拍的。
+  - **演算法開發期（2026-10-09 起，第 5 步）**：只用 development、validation 設計方法、調參數和門檻；
+    程式讀資料時先用文字挑出指定 split，沒有讀過 holdout 的照片或標註，也沒有跑過 holdout。
+    這段期間 owner 另外看過兩樣東西：整份標註的版面代號數量（B3、B4 各 13 張；任務清單本來就寫 holdout 用 B 版面），
+    以及負例的檔名清單（含 holdout 負例的檔名與副檔名）。兩者都沒有用在任何規則或門檻上。
+    另外，開發期間的討論訊息曾提到部分 holdout 照片的警報碼，所以不能說開發期完全沒接觸 holdout 內容；
+    沒有依那些代碼補拍照片，也沒有據此調整方法、規則或門檻。
+  - 資料準備期看過的內容可能留在記憶裡，這是 owner 自己核對標註無法避免的；開發期的規則、參數、門檻都以
+    development、validation 的結果為依據，報告裡每個門檻都寫了依據的照片和數字。
 - 品質檢查的門檻當成「規則」，只用 development 定；validation 不拿來回頭調（組長 10/9 確認）。
 
 ## 2. 契約第 9 節指標（模型原始結果）
@@ -114,13 +122,37 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 - **沒有為 PHONE-017 調門檻**：那等於用 validation 回頭調規則。改善方法是在 development 補幾張「找得到螢幕的模糊照片」
   重新定門檻（待組長決定）。
 
+### 找不到螢幕的分類：quality-v3 → quality-v4（組長 10/10）
+
+- **改了什麼**：空白、模糊、過曝都不成立、但自動找不到螢幕時，原本回 `unrelated`（`quality_issues` 是空的，看不出原因）；
+  改成 `needs_recapture`，`quality_issues = ["screen_not_found"]`，並給重拍建議。手動框選螢幕放第 6 步。
+- **為什麼**：找不到螢幕不代表一定不是設備，拍太斜、太遠、螢幕被裁切都可能找不到。確定非設備（找得到畫面、
+  但讀不到設備關鍵字、字又少）才判 `unrelated`，這條規則沒改。
+- 這一條在讀字之前判斷，所以照片裡的文字本來就不會保留；其他量法和門檻跟 quality-v3 一樣。
+- `screen_not_found` 是新加的 `quality_issues` 值，已補進契約第 4.2 節的白名單（只由系統輸出，不用於人工標註）。
+- **結果**：正確率、可讀照片被誤拒的比例、完整文字 CER、不可讀照片擋下的比例全部不變；只有品質狀態的對照表變了：
+
+| 資料組 | 答案 → 系統（quality-v3） | 答案 → 系統（quality-v4） |
+|---|---|---|
+| development | unrelated → unrelated 3 張 | unrelated → unrelated 2 張、unrelated → needs_recapture 1 張（找不到螢幕） |
+| validation | needs_recapture → unrelated 2 張、needs_recapture → needs_recapture 2 張 | needs_recapture → needs_recapture 4 張 |
+
+  development 那 1 張非設備照片現在會請使用者重拍，而不是直接標成非設備：照樣不輸出任何辨識結果，
+  但使用者看到的是「找不到螢幕、請重拍」，不是「這不是設備」。這是組長選的取捨（寧可請重拍，不誤判成非設備）。
+
 ## 3. 信心門檻（validation）
 
 規則（事先定好）：信心 ≥ 門檻才輸出；在 0.00、0.05、…、1.00 中選「輸出欄位錯誤率 ≤ 5%」的最小門檻（5% 來自高信心錯誤率門檻）。
 
-- 警報碼：4 個候選全對 → 0.00。信心門檻等於沒有擋，把關靠「格式不對就不輸出」和「衝突就不輸出」。
-- 讀值：任何門檻下輸出的讀值約一半是錯的，只有 0.85 時剩 2 筆全對 → 0.85，幾乎不輸出讀值。
+- 警報碼：5 個候選全對 → 0.00。信心門檻等於沒有擋，把關靠「格式不對就不輸出」和「衝突就不輸出」。
+- 讀值：29 個候選裡 14 個是錯的（0.00 時錯誤率 14/29＝48.3%），只有 0.85 時剩 2 筆全對 → 0.85，幾乎不輸出讀值。
 - 樣本很小（20 張），門檻的估計很粗。
+- **重選紀錄（組長 10/10）**：thr-v1 是品質檢查還是 quality-v2 時選的；換成 quality-v3 後，進到門檻候選的照片不一樣了
+  （PHONE-018 不再被誤擋，PHONE-017 改成被擋），所以重跑 `calibrate.py` 選出 thr-v2。
+  候選數：警報碼 4 → 5、讀值 27 → 29；選出的數值跟 thr-v1 相同（0.00／0.85），所以兩份報告的指標都沒有變。
+- **再重選（10/10，quality-v4）**：品質檢查改版後照同一條規則重跑 `calibrate.py`，選出 thr-v3。
+  找不到螢幕的照片在讀字前就被擋下，v3、v4 都不產生候選，所以候選完全相同（警報碼 5、讀值 29），
+  每個門檻的統計表也一模一樣，數值照舊是 0.00／0.85。
 
 ## 4. 失敗案例（docs/02 第 3 節第 7 點：至少三類）
 
@@ -150,6 +182,9 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 - Tesseract 不認得面板的點陣字型（第 4 節 ①②），警報碼和讀值正確率離門檻很遠；改善方法（EasyOCR）照組長 10/9 指示另開分支試兩天。
 - 品質門檻用 development 的 15 張負例定，validation 只有 5 張負例，代表性有限。
 - 螢幕區域的模糊門檻（0.56）只靠 1 張「找得到螢幕的模糊照片」（NEG-001）定，空隙很小（0.502～0.623），validation 的 PHONE-017 就落在裡面。
+- **已知限制：validation 的 PHONE-017 是可讀照片，quality-v3 卻判成模糊**（螢幕銳利度 0.520 < 0.56），
+  回 needs_recapture，警報碼和讀值都沒輸出（第 2 節、第 4 節 ③）。近拍、斜拍、筆畫細的照片都可能被誤拒。
+  沒有為它回頭調門檻；要改善得在 development 補「找得到螢幕的模糊照片」再重定門檻。
 - 只在 Windows、Tesseract 5.5.3 量過；Mac 的版本與速度要另外確認。
 
 ## 7. 正式分數（holdout，由組長填）

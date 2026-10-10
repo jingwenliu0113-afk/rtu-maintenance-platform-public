@@ -19,8 +19,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import web
-from app.common import audit, cases
+from app.common import audit, cases, llm
 from app.common.errors import ApiError
+from app.web import ai_summary
 
 pages = APIRouter()
 
@@ -143,20 +144,8 @@ def case_list(request: Request, case_id: str | None = None):
     return templates.TemplateResponse(request, "integration/cases.html", {"cases": cases.list_recent()})
 
 
-@pages.get("/demo/cases/{case_id}", response_class=HTMLResponse, include_in_schema=False)
-def case_page(request: Request, case_id: str):
-    """一個案件的整合頁。"""
-    actor = web.page_actor(request)
-    if actor is None or actor.role not in READ_ROLES:
-        return web.role_required(request, actor, "主管或稽核")
-    try:
-        view = cases.get_case_view(case_id, actor)
-    except ApiError as error:
-        if error.status_code != 404:
-            raise
-        return templates.TemplateResponse(request, "integration/not_found.html", {"case_id": case_id},
-                                          status_code=404)
-
+def _render_case(request: Request, view: dict[str, Any], **extra: Any):
+    """整合頁的內容（GET 和「產生 AI 摘要」的 POST 都用這個）。"""
     now = datetime.now(timezone.utc)
     events = audit.list_with_module(view["case"]["case_id"])
     return templates.TemplateResponse(request, "integration/case.html", {
@@ -166,4 +155,45 @@ def case_page(request: Request, case_id: str):
         "decisions": _human_decisions(events, view["work_order"]),
         "events": events,
         "chain_ok": audit.verify_chain([event for _, event in events]),
+        **extra,
     })
+
+
+def _load_view(request: Request, case_id: str):
+    """登入與角色檢查、讀案件視圖。回傳 (view, None) 或 (None, 要回的 Response)。"""
+    actor = web.page_actor(request)
+    if actor is None or actor.role not in READ_ROLES:
+        return None, web.role_required(request, actor, "主管或稽核")
+    try:
+        return cases.get_case_view(case_id, actor), None
+    except ApiError as error:
+        if error.status_code != 404:
+            raise
+        return None, templates.TemplateResponse(request, "integration/not_found.html", {"case_id": case_id},
+                                                status_code=404)
+
+
+@pages.get("/demo/cases/{case_id}", response_class=HTMLResponse, include_in_schema=False)
+def case_page(request: Request, case_id: str):
+    """一個案件的整合頁。"""
+    view, response = _load_view(request, case_id)
+    if response is not None:
+        return response
+    return _render_case(request, view)
+
+
+@pages.post("/demo/cases/{case_id}/ai-summary", response_class=HTMLResponse, include_in_schema=False)
+def case_ai_summary(request: Request, case_id: str):
+    """
+    按「產生 AI 摘要」：用本機模型把這個案件的紀錄整理成最多 6 句（app/web/ai_summary.py）。
+    只讀、不寫入資料庫；模型沒開或輸出不合格，頁面照樣顯示，只在摘要那一段說明。
+    """
+    view, response = _load_view(request, case_id)
+    if response is not None:
+        return response
+    try:
+        return _render_case(request, view, ai_summary=ai_summary.generate(view))
+    except llm.LLMUnavailable as error:
+        return _render_case(request, view, ai_summary_error=f"AI 未啟動：{error.message}（請先開本機模型再試）")
+    except llm.LLMOutputInvalid:
+        return _render_case(request, view, ai_summary_error="AI 這次的輸出不合格，沒有顯示；請再按一次")

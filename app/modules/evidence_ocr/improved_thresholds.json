@@ -1,5 +1,6 @@
 {
-  "version": "thr-v3",
+  "version": "thr-dm-v3",
+  "note": "點陣分支 2026-10-09 選的，原名 thr-v3，跟 PR #63 的 thr-v3（0.00／0.85）撞名，2026-10-11 合併時改名。合併 quality-v4 後管線已變，要在 E／D 點固定後用 validation 重選 thr-v4。",
   "alarm_code": 0.0,
   "reading": 0.0,
   "selected_on": "validation",

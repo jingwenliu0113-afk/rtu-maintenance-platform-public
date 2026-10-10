@@ -43,8 +43,12 @@ M2 改良版第二段：照片品質檢查（docs/02 第 3 節第 2 點、第 5.
         只看「四邊形貼邊」不夠：近拍時螢幕本來就可能貼邊，但字是完整的（開發組 PHONE-013）。
     too_small 字太小
         screen.py 量到的字高（原圖像素）太小：字只有幾個像素高，放大也讀不出來，請使用者靠近。
-    unrelated 非設備畫面
-        找不到螢幕；或找到像螢幕的區域，但讀不到任何設備關鍵字，而且裡面像字的區塊也很少（不是「有很多字但讀不出來」）。
+    screen_not_found 自動找不到螢幕（組長 10/10）
+        空白、模糊、過曝都不成立，但 screen.py 找不到螢幕 → needs_recapture，原因寫 screen_not_found，請使用者重拍
+        （之後第 6 步加手動框選螢幕）。找不到螢幕不代表一定不是設備：拍太斜、太遠、螢幕被裁切都可能找不到，
+        所以不直接判 unrelated。這時還沒讀字，照片裡的文字本來就不會保留。
+    unrelated 非設備畫面（確定非設備才判）
+        找到像螢幕的區域，但讀不到任何設備關鍵字，而且裡面像字的區塊也很少（不是「有很多字但讀不出來」）。
 
 限制（誠實說明）：
     - 門檻是用開發組 70 張定的，其中負例只有 15 張；驗證組會另外檢查有沒有擋錯，鎖定測試組不拿來調。
@@ -94,7 +98,8 @@ WHOLE_LONG_SIDE = 1000          # 整張照片縮到長邊 1000 像素再量
 NORMALIZED_CHAR_HEIGHT = 32     # 螢幕區域轉正後，字高統一成 32 像素再量（遠拍、近拍才比得起來）
 
 # 版本：門檻或量法改了就改版號，會寫進 model_version
-QUALITY_VERSION = "quality-v3"
+# quality-v4（組長 10/10）：自動找不到螢幕從 unrelated 改成 needs_recapture＋screen_not_found；其他量法、門檻跟 v3 一樣
+QUALITY_VERSION = "quality-v4"
 
 # 每一種問題給使用者的重拍建議（docs/02 第 10 節：靠近、對焦、避開反光、完整框入畫面）
 ADVICE = {
@@ -106,6 +111,7 @@ ADVICE = {
     "cropped": "畫面被裁切，請把整個螢幕完整框進照片再拍。",
     "too_small": "螢幕在照片裡太小，請靠近一點，讓螢幕占照片的大部分再拍。",
     "unreadable": "看得到畫面，但讀不到警報碼或讀值，請靠近、對焦、正對螢幕後再拍。",
+    "screen_not_found": "系統找不到設備螢幕，請正對螢幕、把整個螢幕完整框進照片，讓螢幕占照片的大部分再拍。",
     "unrelated": "照片裡看不到設備螢幕，請改拍設備的控制面板或顯示畫面。",
 }
 # 照片可讀，但提醒覆核的人注意的地方
@@ -281,7 +287,8 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
             and metrics.screen_mean > OVEREXPOSED_MIN_MEAN):
         return _report("needs_recapture", ["overexposed"], metrics, ["overexposed"])
     if not metrics.screen_found:
-        return _report("unrelated", [], metrics, ["unrelated"])
+        # 組長 10/10：自動找不到螢幕改成請使用者重拍並保留原因；確定非設備（final_check）才判 unrelated
+        return _report("needs_recapture", ["screen_not_found"], metrics, ["screen_not_found"])
     return None
 
 

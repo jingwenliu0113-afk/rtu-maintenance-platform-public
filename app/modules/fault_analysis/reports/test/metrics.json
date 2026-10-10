@@ -1,0 +1,864 @@
+{
+  "split": "test",
+  "model_version": "rtu-fault-rf-v1.0.0",
+  "model_sha256": "11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943",
+  "baseline_version": "rule-baseline-v1",
+  "windows": 97,
+  "case_files": 13,
+  "windows_by_label": {
+    "incorrect_economizer_setpoint": 28,
+    "supply_air_temperature_sensor_bias": 28,
+    "oa_damper_stuck": 27,
+    "normal": 14
+  },
+  "ai": {
+    "accuracy": 0.3711340206185567,
+    "macro_f1": 0.3650243272161993,
+    "per_class": {
+      "normal": {
+        "precision": 0.18461538461538463,
+        "recall": 0.8571428571428571,
+        "f1": 0.3037974683544304,
+        "support": 14
+      },
+      "oa_damper_stuck": {
+        "precision": 0.6363636363636364,
+        "recall": 0.25925925925925924,
+        "f1": 0.3684210526315789,
+        "support": 27
+      },
+      "incorrect_economizer_setpoint": {
+        "precision": 0.2,
+        "recall": 0.03571428571428571,
+        "f1": 0.06060606060606061,
+        "support": 28
+      },
+      "supply_air_temperature_sensor_bias": {
+        "precision": 1.0,
+        "recall": 0.5714285714285714,
+        "f1": 0.7272727272727273,
+        "support": 28
+      }
+    },
+    "fault_recall": {
+      "oa_damper_stuck": 0.25925925925925924,
+      "incorrect_economizer_setpoint": 0.03571428571428571,
+      "supply_air_temperature_sensor_bias": 0.5714285714285714
+    },
+    "false_alarms": {
+      "normal_windows": 14,
+      "called_fault": 2
+    },
+    "missed_faults": {
+      "fault_windows": 83,
+      "called_normal": 53
+    },
+    "confusion_matrix": {
+      "labels": [
+        "normal",
+        "oa_damper_stuck",
+        "incorrect_economizer_setpoint",
+        "supply_air_temperature_sensor_bias"
+      ],
+      "matrix": [
+        [
+          12,
+          0,
+          2,
+          0
+        ],
+        [
+          18,
+          7,
+          2,
+          0
+        ],
+        [
+          23,
+          4,
+          1,
+          0
+        ],
+        [
+          12,
+          0,
+          0,
+          16
+        ]
+      ]
+    },
+    "macro_pr_auc": 0.4453714855482774,
+    "pr_auc": {
+      "incorrect_economizer_setpoint": 0.28763703305834587,
+      "normal": 0.16793144524746123,
+      "oa_damper_stuck": 0.583580387304092,
+      "supply_air_temperature_sensor_bias": 0.7423370765832105
+    },
+    "ece": 0.24747569443594056,
+    "reliability": [
+      {
+        "bin": "0.4-0.5",
+        "count": 12,
+        "mean_confidence": 0.47793477567876685,
+        "accuracy": 0.25
+      },
+      {
+        "bin": "0.5-0.6",
+        "count": 29,
+        "mean_confidence": 0.5492131035511434,
+        "accuracy": 0.13793103448275862
+      },
+      {
+        "bin": "0.6-0.7",
+        "count": 48,
+        "mean_confidence": 0.6600590093301596,
+        "accuracy": 0.5625
+      },
+      {
+        "bin": "0.7-0.8",
+        "count": 3,
+        "mean_confidence": 0.711962731827371,
+        "accuracy": 0.0
+      },
+      {
+        "bin": "0.8-0.9",
+        "count": 2,
+        "mean_confidence": 0.8472817461303479,
+        "accuracy": 0.5
+      },
+      {
+        "bin": "0.9-1.0",
+        "count": 3,
+        "mean_confidence": 0.9431536378558013,
+        "accuracy": 0.3333333333333333
+      }
+    ]
+  },
+  "ai_with_abstention": {
+    "confidence_threshold": 0.6,
+    "margin_threshold": 0.0,
+    "coverage": 0.30927835051546393,
+    "coverage_confidence_only": 0.5773195876288659,
+    "abstained_unobservable": 26,
+    "selective_accuracy": 0.7666666666666667,
+    "abstained_by_label": {
+      "normal": 14,
+      "incorrect_economizer_setpoint": 21,
+      "oa_damper_stuck": 20,
+      "supply_air_temperature_sensor_bias": 12
+    },
+    "kept_metrics": {
+      "accuracy": 0.7666666666666667,
+      "macro_f1": 0.4444444444444444,
+      "per_class": {
+        "normal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "oa_damper_stuck": {
+          "precision": 0.6363636363636364,
+          "recall": 1.0,
+          "f1": 0.7777777777777778,
+          "support": 7
+        },
+        "incorrect_economizer_setpoint": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 7
+        },
+        "supply_air_temperature_sensor_bias": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 16
+        }
+      },
+      "fault_recall": {
+        "oa_damper_stuck": 1.0,
+        "incorrect_economizer_setpoint": 0.0,
+        "supply_air_temperature_sensor_bias": 1.0
+      },
+      "false_alarms": {
+        "normal_windows": 0,
+        "called_fault": 0
+      },
+      "missed_faults": {
+        "fault_windows": 30,
+        "called_normal": 3
+      },
+      "confusion_matrix": {
+        "labels": [
+          "normal",
+          "oa_damper_stuck",
+          "incorrect_economizer_setpoint",
+          "supply_air_temperature_sensor_bias"
+        ],
+        "matrix": [
+          [
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            7,
+            0,
+            0
+          ],
+          [
+            3,
+            4,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            16
+          ]
+        ]
+      }
+    }
+  },
+  "baseline": {
+    "accuracy": 0.4845360824742268,
+    "macro_f1": 0.4234907713589884,
+    "per_class": {
+      "normal": {
+        "precision": 0.16666666666666666,
+        "recall": 0.14285714285714285,
+        "f1": 0.15384615384615385,
+        "support": 14
+      },
+      "oa_damper_stuck": {
+        "precision": 0.8125,
+        "recall": 0.48148148148148145,
+        "f1": 0.6046511627906976,
+        "support": 27
+      },
+      "incorrect_economizer_setpoint": {
+        "precision": 0.4375,
+        "recall": 0.25,
+        "f1": 0.3181818181818182,
+        "support": 28
+      },
+      "supply_air_temperature_sensor_bias": {
+        "precision": 0.4716981132075472,
+        "recall": 0.8928571428571429,
+        "f1": 0.6172839506172839,
+        "support": 28
+      }
+    },
+    "fault_recall": {
+      "oa_damper_stuck": 0.48148148148148145,
+      "incorrect_economizer_setpoint": 0.25,
+      "supply_air_temperature_sensor_bias": 0.8928571428571429
+    },
+    "false_alarms": {
+      "normal_windows": 14,
+      "called_fault": 12
+    },
+    "missed_faults": {
+      "fault_windows": 83,
+      "called_normal": 10
+    },
+    "confusion_matrix": {
+      "labels": [
+        "normal",
+        "oa_damper_stuck",
+        "incorrect_economizer_setpoint",
+        "supply_air_temperature_sensor_bias"
+      ],
+      "matrix": [
+        [
+          2,
+          0,
+          1,
+          11
+        ],
+        [
+          2,
+          13,
+          8,
+          4
+        ],
+        [
+          5,
+          3,
+          7,
+          13
+        ],
+        [
+          3,
+          0,
+          0,
+          25
+        ]
+      ]
+    }
+  },
+  "explanation_consistency": {
+    "windows_class_changed_by_calibration": 62,
+    "output_windows": 30,
+    "output_windows_class_changed_by_calibration": 1,
+    "changed_pairs": [
+      {
+        "uncalibrated": "incorrect_economizer_setpoint",
+        "calibrated": "normal",
+        "windows": 58
+      },
+      {
+        "uncalibrated": "oa_damper_stuck",
+        "calibrated": "normal",
+        "windows": 1
+      },
+      {
+        "uncalibrated": "supply_air_temperature_sensor_bias",
+        "calibrated": "normal",
+        "windows": 3
+      }
+    ]
+  },
+  "quality_windows": {
+    "operating_windows": 97,
+    "blocked_by_quality": 0
+  },
+  "quality_cases": {
+    "available": true,
+    "cases": 14,
+    "blocked": 14,
+    "block_rate": 1.0,
+    "blocked_by_quality_gate": 13,
+    "results": [
+      {
+        "quality_case_id": "m3-quality-missing_field_mixed_air",
+        "description": "缺欄：混合空氣溫度",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：缺少欄位：混合空氣溫度（mixed_air_temp_c）"
+      },
+      {
+        "quality_case_id": "m3-quality-missing_field_supply_air",
+        "description": "缺欄：送風溫度",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：缺少欄位：送風溫度（supply_air_temp_c）"
+      },
+      {
+        "quality_case_id": "m3-quality-unit_fahrenheit_outdoor",
+        "description": "單位錯誤：外氣溫度用華氏",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": false,
+        "reason": "信心不足或類別接近：最高為「正常」48%、其次「送風溫度感測器偏移」33%，未達門檻 60%，不硬選故障，需人工複核"
+      },
+      {
+        "quality_case_id": "m3-quality-unit_fahrenheit_all",
+        "description": "單位錯誤：所有溫度用華氏",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：外氣溫度 超出攝氏合理範圍，可能是單位錯誤；回風溫度 超出攝氏合理範圍，可能是單位錯誤；混合空氣溫度 超出攝氏合理範圍，可能是單位錯誤；送風溫度 超出攝氏合理範圍，可能是單位錯誤"
+      },
+      {
+        "quality_case_id": "m3-quality-timestamp_reversed",
+        "description": "時間戳倒序",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：時間戳沒有依序遞增（倒序或重複）"
+      },
+      {
+        "quality_case_id": "m3-quality-timestamp_duplicated",
+        "description": "時間戳重複",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：時間戳沒有依序遞增（倒序或重複）"
+      },
+      {
+        "quality_case_id": "m3-quality-outlier_supply_spike",
+        "description": "極端離群：送風溫度突波",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：送風溫度 出現不合理的突波"
+      },
+      {
+        "quality_case_id": "m3-quality-outlier_return_extreme",
+        "description": "極端離群：回風溫度 95°C",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：回風溫度 超出攝氏合理範圍，可能是單位錯誤"
+      },
+      {
+        "quality_case_id": "m3-quality-window_too_short_10",
+        "description": "過短時窗：10 筆",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：時窗過短：10 筆，至少需要 114 筆"
+      },
+      {
+        "quality_case_id": "m3-quality-window_too_short_1",
+        "description": "過短時窗：1 筆",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：時窗過短：1 筆，至少需要 114 筆；所有溫度訊號都是常數，疑似感測或傳輸異常"
+      },
+      {
+        "quality_case_id": "m3-quality-constant_temperatures",
+        "description": "全常數訊號：四個溫度都不變",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：所有溫度訊號都是常數，疑似感測或傳輸異常"
+      },
+      {
+        "quality_case_id": "m3-quality-constant_everything",
+        "description": "全常數訊號：所有欄位都不變",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：所有溫度訊號都是常數，疑似感測或傳輸異常"
+      },
+      {
+        "quality_case_id": "m3-quality-non_numeric_value",
+        "description": "欄位型別錯誤：送風溫度出現文字",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：感測值必須是數字"
+      },
+      {
+        "quality_case_id": "m3-quality-sparse_missing",
+        "description": "缺值過多：三分之一的溫度缺漏",
+        "label": "unknown",
+        "blocked": true,
+        "blocked_by_quality_gate": true,
+        "reason": "資料品質不合格：回風溫度 缺值比例過高；混合空氣溫度 缺值比例過高；送風溫度 缺值比例過高；整個時窗的缺值比例過高"
+      }
+    ]
+  },
+  "failure_cases": [
+    {
+      "window_id": "Inc_Eco_SP_-4_Winter_2022_20220308T1000",
+      "true_label": "incorrect_economizer_setpoint",
+      "predicted_label": "normal",
+      "confidence": 1.0,
+      "abstained": false,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.9020878398552554,
+      "top_features": [
+        {
+          "feature": "damper_std_pct",
+          "feature_name_zh": "外氣風門開度變化量",
+          "value": 10.532008171081543,
+          "contribution": 0.10322845876411998
+        },
+        {
+          "feature": "oa_minus_ra_c",
+          "feature_name_zh": "外氣與回風溫差",
+          "value": -11.320333480834961,
+          "contribution": 0.08091768437200081
+        },
+        {
+          "feature": "damper_is_constant",
+          "feature_name_zh": "外氣風門整段時間完全不動",
+          "value": 0.0,
+          "contribution": 0.07796065761544317
+        }
+      ]
+    },
+    {
+      "window_id": "Inc_Eco_SP_-4_Winter_2022_20220308T0800",
+      "true_label": "incorrect_economizer_setpoint",
+      "predicted_label": "normal",
+      "confidence": 0.9146341463414634,
+      "abstained": false,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.9509947892359543,
+      "top_features": [
+        {
+          "feature": "damper_std_pct",
+          "feature_name_zh": "外氣風門開度變化量",
+          "value": 3.703022003173828,
+          "contribution": 0.11198641320474886
+        },
+        {
+          "feature": "damper_is_constant",
+          "feature_name_zh": "外氣風門整段時間完全不動",
+          "value": 0.0,
+          "contribution": 0.08142046213859369
+        },
+        {
+          "feature": "damper_range_pct",
+          "feature_name_zh": "外氣風門開度範圍",
+          "value": 14.90999984741211,
+          "contribution": 0.07604181566425648
+        }
+      ]
+    },
+    {
+      "window_id": "Inc_Eco_SP_-4_Winter_2022_20220308T1200",
+      "true_label": "incorrect_economizer_setpoint",
+      "predicted_label": "oa_damper_stuck",
+      "confidence": 0.6766467065868264,
+      "abstained": false,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.5773760226080709,
+      "top_features": [
+        {
+          "feature": "damper_open_when_should_close",
+          "feature_name_zh": "外氣高於切換點時風門仍打開的比例",
+          "value": 1.0,
+          "contribution": 0.15852674342969258
+        },
+        {
+          "feature": "damper_at_min_position",
+          "feature_name_zh": "外氣風門停在最小開度（10%）",
+          "value": 0.0,
+          "contribution": 0.12101193464941103
+        },
+        {
+          "feature": "damper_std_pct",
+          "feature_name_zh": "外氣風門開度變化量",
+          "value": 0.4874250292778015,
+          "contribution": 0.06158591839489478
+        }
+      ]
+    },
+    {
+      "window_id": "Inc_Eco_SP_-4_Winter_2022_20220308T1400",
+      "true_label": "incorrect_economizer_setpoint",
+      "predicted_label": "oa_damper_stuck",
+      "confidence": 0.6766467065868264,
+      "abstained": false,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.8881120068547332,
+      "top_features": [
+        {
+          "feature": "damper_open_when_should_close",
+          "feature_name_zh": "外氣高於切換點時風門仍打開的比例",
+          "value": 1.0,
+          "contribution": 0.16908248339581233
+        },
+        {
+          "feature": "damper_at_min_position",
+          "feature_name_zh": "外氣風門停在最小開度（10%）",
+          "value": 0.0,
+          "contribution": 0.14504983085493364
+        },
+        {
+          "feature": "damper_mean_pct",
+          "feature_name_zh": "外氣風門平均開度",
+          "value": 99.27999877929688,
+          "contribution": 0.06996909479639585
+        }
+      ]
+    },
+    {
+      "window_id": "OA_damper_stuck_005_Summer_2021_20210605T0800",
+      "true_label": "oa_damper_stuck",
+      "predicted_label": "normal",
+      "confidence": 0.711962731827371,
+      "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.0011387763233733084,
+      "top_features": [
+        {
+          "feature": "damper_open_when_should_close",
+          "feature_name_zh": "外氣高於切換點時風門仍打開的比例",
+          "value": 0.0,
+          "contribution": 0.008980682635704023
+        },
+        {
+          "feature": "oa_fraction_measured",
+          "feature_name_zh": "由溫度推算的外氣比例",
+          "value": 0.3793937861919403,
+          "contribution": 0.002132315166606224
+        },
+        {
+          "feature": "oa_fraction_residual",
+          "feature_name_zh": "推算外氣比例與風門開度的落差",
+          "value": 0.32939377427101135,
+          "contribution": 0.000277559487806977
+        }
+      ]
+    },
+    {
+      "window_id": "OA_damper_stuck_005_Summer_2021_20210605T2000",
+      "true_label": "oa_damper_stuck",
+      "predicted_label": "normal",
+      "confidence": 0.711962731827371,
+      "abstained": true,
+      "contribution_basis": "uncalibrated_random_forest",
+      "uncalibrated_probability": 0.0012603164205204909,
+      "top_features": [
+        {
+          "feature": "damper_open_when_should_close",
+          "feature_name_zh": "外氣高於切換點時風門仍打開的比例",
+          "value": 0.0,
+          "contribution": 0.008511460709707321
+        },
+        {
+          "feature": "damper_min_when_should_open",
+          "feature_name_zh": "外氣低於切換點時風門仍停在最小開度的比例",
+          "value": -1.0,
+          "contribution": -1.7001017435738e-05
+        },
+        {
+          "feature": "econ_should_open_ratio",
+          "feature_name_zh": "外氣低於 Economizer 切換點的時間比例",
+          "value": 0.0,
+          "contribution": -0.00031616708645757597
+        }
+      ]
+    }
+  ],
+  "reference_metrics": {
+    "note": "參考指標（2026-10-07 跑 test 之前登記）：只供簡報說明，不用來選正式方法、不和契約門檻比、不調整任何東西；正式比較照 REPORT 6.1。分母和主要指標相同：通過品質檢查、風機運轉中的不重疊 2 小時時窗。排除類與不算錯類的指標，AI 用的是校準後、不拒答的輸出（跟正式 macro-F1 一樣）。",
+    "answered_only": {
+      "definition": "只看 AI 有回答（沒被信心門檻或「看不出來」規則拒答）的時窗；規則版在同一批時窗上比。這批時窗是 AI 自己挑的（有把握的才回答），對規則版不是公平比較",
+      "ai": {
+        "windows": 30,
+        "windows_by_label": {
+          "oa_damper_stuck": 7,
+          "incorrect_economizer_setpoint": 7,
+          "supply_air_temperature_sensor_bias": 16
+        },
+        "accuracy": 0.7666666666666667,
+        "macro_f1": 0.5925925925925926,
+        "recall": {
+          "oa_damper_stuck": 1.0,
+          "incorrect_economizer_setpoint": 0.0,
+          "supply_air_temperature_sensor_bias": 1.0
+        }
+      },
+      "baseline": {
+        "windows": 30,
+        "windows_by_label": {
+          "oa_damper_stuck": 7,
+          "incorrect_economizer_setpoint": 7,
+          "supply_air_temperature_sensor_bias": 16
+        },
+        "accuracy": 0.43333333333333335,
+        "macro_f1": 0.2888888888888889,
+        "recall": {
+          "oa_damper_stuck": 0.0,
+          "incorrect_economizer_setpoint": 0.0,
+          "supply_air_temperature_sensor_bias": 0.8125
+        }
+      }
+    },
+    "uncalibrated_random_forest": {
+      "definition": "校準前 Random Forest 機率最高的類別（系統輸出仍用校準後的；這個只當參考）",
+      "accuracy": 0.4639175257731959,
+      "macro_f1": 0.3933052762839997,
+      "per_class": {
+        "normal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 14
+        },
+        "oa_damper_stuck": {
+          "precision": 0.6666666666666666,
+          "recall": 0.2962962962962963,
+          "f1": 0.41025641025641024,
+          "support": 27
+        },
+        "incorrect_economizer_setpoint": {
+          "precision": 0.31746031746031744,
+          "recall": 0.7142857142857143,
+          "f1": 0.43956043956043955,
+          "support": 28
+        },
+        "supply_air_temperature_sensor_bias": {
+          "precision": 0.8947368421052632,
+          "recall": 0.6071428571428571,
+          "f1": 0.723404255319149,
+          "support": 28
+        }
+      },
+      "fault_recall": {
+        "oa_damper_stuck": 0.2962962962962963,
+        "incorrect_economizer_setpoint": 0.7142857142857143,
+        "supply_air_temperature_sensor_bias": 0.6071428571428571
+      },
+      "false_alarms": {
+        "normal_windows": 14,
+        "called_fault": 14
+      },
+      "missed_faults": {
+        "fault_windows": 83,
+        "called_normal": 3
+      },
+      "confusion_matrix": {
+        "labels": [
+          "normal",
+          "oa_damper_stuck",
+          "incorrect_economizer_setpoint",
+          "supply_air_temperature_sensor_bias"
+        ],
+        "matrix": [
+          [
+            0,
+            0,
+            13,
+            1
+          ],
+          [
+            0,
+            8,
+            19,
+            0
+          ],
+          [
+            3,
+            4,
+            20,
+            1
+          ],
+          [
+            0,
+            0,
+            11,
+            17
+          ]
+        ]
+      }
+    },
+    "top2": {
+      "definition": "AI 校準後機率最高的兩類裡有沒有正確答案（不管有沒有拒答）；規則版沒有機率，不列",
+      "windows": 97,
+      "hit_rate_conservative": 0.5979381443298969,
+      "hit_rate_optimistic": 0.6082474226804123,
+      "windows_affected_by_ties": 1
+    },
+    "excluding_unobservable": {
+      "definition": "排除 REPORT 第 2 節定義下「看不出來」的 Economizer 時窗（啟用條件成立且外氣落在正確與故障設定值之間的分鐘少於 15 分鐘）；其他類別的時窗都保留。這個定義要用到真實類別與故障設定值，系統執行時做不到，只能當參考；macro-F1 只對留下來的時窗裡有出現的類別取平均",
+      "excluded_windows": 22,
+      "economizer_windows_kept": 6,
+      "ai": {
+        "windows": 75,
+        "windows_by_label": {
+          "normal": 14,
+          "oa_damper_stuck": 27,
+          "incorrect_economizer_setpoint": 6,
+          "supply_air_temperature_sensor_bias": 28
+        },
+        "accuracy": 0.4666666666666667,
+        "macro_f1": 0.3773717208381455,
+        "recall": {
+          "normal": 0.8571428571428571,
+          "oa_damper_stuck": 0.25925925925925924,
+          "incorrect_economizer_setpoint": 0.0,
+          "supply_air_temperature_sensor_bias": 0.5714285714285714
+        }
+      },
+      "baseline": {
+        "windows": 75,
+        "windows_by_label": {
+          "normal": 14,
+          "oa_damper_stuck": 27,
+          "incorrect_economizer_setpoint": 6,
+          "supply_air_temperature_sensor_bias": 28
+        },
+        "accuracy": 0.5466666666666666,
+        "macro_f1": 0.409026756442075,
+        "recall": {
+          "normal": 0.14285714285714285,
+          "oa_damper_stuck": 0.48148148148148145,
+          "incorrect_economizer_setpoint": 0.16666666666666666,
+          "supply_air_temperature_sensor_bias": 0.8928571428571429
+        }
+      }
+    },
+    "warm_normal_econ_forgiven": {
+      "definition": "（組長 10/7 提議）時窗全部保留；只在暖天時窗（整段外氣都高於切換點＋1.5°C、風門也沒有異常打開，和不看真實類別的排除用同一個條件）裡，「正常」與「Economizer 設定異常」互相判錯不算錯，其他照算。暖天時窗的風門卡住、感測偏移照常計分（它們在暖天還看得出一部分）",
+      "warm_windows": 83,
+      "ai": {
+        "windows": 97,
+        "windows_by_label": {
+          "normal": 14,
+          "oa_damper_stuck": 27,
+          "incorrect_economizer_setpoint": 28,
+          "supply_air_temperature_sensor_bias": 28
+        },
+        "accuracy": 0.5979381443298969,
+        "macro_f1": 0.5945598962779088,
+        "recall": {
+          "normal": 1.0,
+          "oa_damper_stuck": 0.25925925925925924,
+          "incorrect_economizer_setpoint": 0.75,
+          "supply_air_temperature_sensor_bias": 0.5714285714285714
+        },
+        "forgiven_windows": 22
+      },
+      "baseline": {
+        "windows": 97,
+        "windows_by_label": {
+          "normal": 14,
+          "oa_damper_stuck": 27,
+          "incorrect_economizer_setpoint": 28,
+          "supply_air_temperature_sensor_bias": 28
+        },
+        "accuracy": 0.5154639175257731,
+        "macro_f1": 0.4654837783519954,
+        "recall": {
+          "normal": 0.21428571428571427,
+          "oa_damper_stuck": 0.48148148148148145,
+          "incorrect_economizer_setpoint": 0.32142857142857145,
+          "supply_air_temperature_sensor_bias": 0.8928571428571429
+        },
+        "forgiven_windows": 3
+      }
+    },
+    "excluding_unobservable_label_free": {
+      "definition": "（M3 提議的對照版本）不看真實類別：排除「整段外氣都高於切換點＋1.5°C、風門也沒有異常打開」的時窗，也就是系統「看不出來就不判斷」規則的條件；不論真實類別都排除（正常與 Economizer 設定異常在這種時窗資料上相同）。macro-F1 只對留下來的時窗裡有出現的類別取平均",
+      "excluded_windows": 83,
+      "excluded_by_label": {
+        "normal": 14,
+        "oa_damper_stuck": 20,
+        "incorrect_economizer_setpoint": 21,
+        "supply_air_temperature_sensor_bias": 28
+      },
+      "ai": {
+        "windows": 14,
+        "windows_by_label": {
+          "oa_damper_stuck": 7,
+          "incorrect_economizer_setpoint": 7
+        },
+        "accuracy": 0.5,
+        "macro_f1": 0.3888888888888889,
+        "recall": {
+          "oa_damper_stuck": 1.0,
+          "incorrect_economizer_setpoint": 0.0
+        }
+      },
+      "baseline": {
+        "windows": 14,
+        "windows_by_label": {
+          "oa_damper_stuck": 7,
+          "incorrect_economizer_setpoint": 7
+        },
+        "accuracy": 0.0,
+        "macro_f1": 0.0,
+        "recall": {
+          "oa_damper_stuck": 0.0,
+          "incorrect_economizer_setpoint": 0.0
+        }
+      }
+    }
+  }
+}

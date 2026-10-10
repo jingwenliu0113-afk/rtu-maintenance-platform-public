@@ -1,0 +1,181 @@
+# Release manifest（docs/06 第 10 節），由 python -m app.common.release_manifest 產生；算出來的雜湊不要手改。
+# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置）；「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。
+# 不放任何密鑰。
+release:
+  release_id: draft-20261007
+  status: draft
+  created_at: '2026-10-07T10:31:57+08:00'
+  created_by: 組長
+git:
+  commit: dbbc067b926a02bf3388c5db18040d8fa99917e9
+  tag: null
+  uncommitted_changes: false
+api:
+  openapi:
+    path: docs/openapi.json
+    sha256: 35aeaf943993de5c420538a49ce0594de496d83da438064d4775649361353db6
+database:
+  migration_revision: 006_m4_chunk_embeddings.sql
+  migrations:
+  - path: db/migrations/001_core_tables.sql
+    sha256: 367c65a8bae5ee8183646a99e898fd58366526ed2aa33bc6998acde30cb0ec86
+  - path: db/migrations/002_audit_order_and_idempotency.sql
+    sha256: ac2a6874b913aea3ef1b33058b7d0e7beed0f9f097a76e9f606cb94a907b6222
+  - path: db/migrations/003_m5_decision_suggestions.sql
+    sha256: a85076170f9f41c954e7814baf1a48936f5624ca5c56df0ae50889a56718d3c4
+  - path: db/migrations/004_case_code_masters_answers_notifications.sql
+    sha256: b7f921e1148f305927a47a95aad7e5a3cb3aa61ebbc2b7942d76f51b285b7da5
+  - path: db/migrations/005_m4_knowledge_index.sql
+    sha256: 4705d89057e86fa474b4d893d7dfb4e86f8dd28423939caed3972b7cdebe6472
+  - path: db/migrations/006_m4_chunk_embeddings.sql
+    sha256: 909ff27afc3ac35dd0c5334fc0c90bb38302d9deca4336de86a12e2d5153ff68
+  seed:
+    path: db/seed.sql
+    sha256: c7617e21915ba72424fb57a8c8ff9b60829213a9a79072a85035b601d8762b84
+  image: pgvector/pgvector:pg17
+  image_digest: pgvector/pgvector@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
+datasets:
+  release:
+    release_id: draft-v001
+    status: draft
+    path: data_factory/releases/draft-v001/release_manifest.json
+    sha256: af6a2c5372393148bc669cb636c645f4ee6f556ac0511dc1ea33936fb1cbc19c
+  modules:
+    m1:
+      path: data_factory/releases/draft-v001/m1
+      files: 1
+      sha256: 08bb83f0b0a727f2e9c6a684bc13dd2c30e72ecd3cc00571f49130f657513154
+    m2:
+      path: data_factory/releases/draft-v001/m2
+      files: 121
+      sha256: d07da0039eb42d2eadf836e9579dda6c8ba536c1e32f21d381fd8e35ddc6a74d
+    m3:
+      path: data_factory/releases/draft-v001/m3
+      files: 6
+      sha256: 88e76a9c4febdce379427251ddaa7d2536b4223f8be1a63889eb536b50ac899d
+    m4:
+      path: data_factory/releases/draft-v001/m4
+      files: 4
+      sha256: 93e2bfa14b26b4aa469e368b652083a139af952b7884cc3d456a193340e35ac8
+    m5:
+      path: data_factory/releases/draft-v001/m5
+      files: 1
+      sha256: c8329c59369925b29f006410574bfd2b7444f9b6e19077f9e3c0055988fe38d7
+  sources_and_licenses:
+  - path: data_factory/configs/dataset_plan.json
+    sha256: 5b5816442f287740ad27b8bee2a8f8f2da84bde303efd4f0d68585f9410b368a
+  - path: data_factory/sources/lbnl_manifest.json
+    sha256: 8defb34b6ac81759ee407e19c8a86db34636f3d975fea95f11a82967c67d2563
+  - path: data_factory/sources/trane_manifest.json
+    sha256: 21927b855f539bf71ee698ae6865c02de447b608b7df5496ac0e7836e2850d0b
+  - path: data_factory/releases/draft-v001/m3/source_request.json
+    sha256: 5e9b877f4b684cf6babbb09dd1b28dd6cb43ef1cafb02be5b96b50f9bc3c8f08
+  - path: data_factory/releases/draft-v001/m4/document_manifest.csv
+    sha256: 4300142fea54d54e8f16e44c340e1ef6d04707c144dd8430d9ed57b9d22b11fc
+  downloaded_data: M3 的 LBNL CSV、M4 的手冊 PDF 不進 git，各檔雜湊記在 m3/data_manifest.jsonl、m4/document_manifest.csv
+  golden_case:
+    path: fixtures/golden_case_001/golden_case.json
+    sha256: bc7b63f28e7238fa22cdab53c8256b9b88e3aef33d3bae10826d9c38c57a441d
+models:
+  m1:
+    method: 規則（M1 不用 LLM，docs/11 第 8 節）
+    rule_version: rule-v1
+    baseline_version: fixed-order-baseline-v1
+    line_rules_version: line-rules-v1
+  m2:
+    model_version: mock-v0
+    ocr_engine: Tesseract（版本看 environment.runtimes.tesseract）
+  m3:
+    model_version: rtu-fault-rf-v1.0.0
+    model:
+      path: app/modules/fault_analysis/artifacts/rf_model.pkl
+      sha256: 11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943
+    rules:
+      path: app/modules/fault_analysis/artifacts/baseline_rules.json
+      sha256: 489e3b72a1363228aea7fdafaa5085df628bec2a7721480376be850aa937c2b4
+    model_manifest:
+      path: app/modules/fault_analysis/artifacts/model_manifest.json
+      sha256: 983ad464dce253ca5d0e30fe27ad8ee4d1a1ffd2da5b0bd66f39b18efb161d15
+  m4:
+    baseline_version: keyword-baseline-v1
+    chunker_version: chunker-v2
+    glossary_version: glossary-v1
+    retrieval: 看 rag 這一節
+  m5:
+    rules_version: rule-baseline-v1
+    state_machine_version: state-machine-v1
+    prompt_version: m5-agent-prompt-v1
+    prompt_sha256: dc396a38aad49bb670a6c497089800ceee54c068d70347e6e69e5f6942c68f09
+  llm:
+    model: gemma4:12b-it-q4_K_M
+    digest: 4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c
+    used_by:
+    - m4
+    - m5
+    runtime: Ollama（版本看 environment.runtimes.ollama）
+rag:
+  rag_manifest:
+    path: data_factory/releases/draft-v001/m4/rag_manifest.yaml
+    sha256: 7ca35aaf4a4fea9ffadc4789209e466832ba4c5e8edcfc5002d3c3511ce456da
+  corpus:
+    path: data_factory/releases/draft-v001/m4/document_manifest.csv
+    sha256: 4300142fea54d54e8f16e44c340e1ef6d04707c144dd8430d9ed57b9d22b11fc
+  documents:
+  - LBNL-RTU-DATASET-GUIDE-2022
+  - TRANE-PRECEDENT-OWNER-RT-SVU03L-EN
+  - TRANE-RELIATEL-SERVICE-RT-SVD03N-EN
+  index_version: rtu-kb-v2-8b27bab2
+  chunk_set_sha256: 4da87f59d2fb4c5bbd54268b1316b4a18101eb5fe2ad97bb9f5a02e62816ea05
+  extractor: poppler pdftotext 26.09.0
+  embedding:
+    model: BAAI/bge-m3
+    revision: 5617a9f61b028005a4858fdac845db406aefb181
+    license: MIT
+    files:
+      1_Pooling/config.json: e54c164a07274f2eb45bb724f54a79d1efcc90c41573887cd9a29aeee0597352
+      config.json: 26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa
+      config_sentence_transformers.json: 1eef72430e7194a1e59680e635aed81ffa083f05668dbc5bb1c56c04c0999c38
+      modules.json: 84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf
+      pytorch_model.bin: b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38
+      sentence_bert_config.json: eb9b44b13c0f52a3b3685c3b1cbdea1ba8b04bea123b98f61610048940776eb1
+      sentencepiece.bpe.model: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
+      special_tokens_map.json: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
+      tokenizer.json: 21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08
+      tokenizer_config.json: a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4
+    dim: 1024
+  reranker:
+    model: BAAI/bge-reranker-v2-m3
+    revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+    license: Apache-2.0
+    files:
+      config.json: 13dcd6c31d9fec9d1d8e158702072f62d7fa7d312a64b9fe057bec9a08cfe41a
+      model.safetensors: d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286
+      sentencepiece.bpe.model: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
+      special_tokens_map.json: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
+      tokenizer.json: 69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15
+      tokenizer_config.json: 7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4
+environment:
+  python: 3.13.9
+  platform: Darwin 27.0.1 arm64
+  mac_model: Mac16,8
+  requirements:
+    path: requirements.txt
+    sha256: 4f195c1729098c9802eb54c22a89190eb44aae1f176fa607ab2f646982cbf5c9
+  constraints:
+    path: constraints.txt
+    sha256: fa53eb0406f83408670b04c23c860242ee784992bce6a2c2df138b596ca689e0
+  runtimes:
+    docker: 29.8.1
+    ollama: ollama version is 0.35.0
+    tesseract: tesseract 5.5.3
+    pdftotext: pdftotext version 26.09.0
+tests:
+  ci: GitHub Actions「契約測試」：看 commit dbbc067 的自動檢查
+  reports:
+    golden_case: 待填
+    contract: 待填
+    integration: 待填
+    e2e: 待填
+known_limitations: 待填
+p1_p2: 待填
+rollback_release: 待填

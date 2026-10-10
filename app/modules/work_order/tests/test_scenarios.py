@@ -32,7 +32,7 @@ from app.common.auth import DEMO_ACCOUNTS, SYSTEM_AGENT, current_actor, install_
 from app.common.errors import register_error_handlers
 from app.modules.work_order import compare, store, upstream
 from app.modules.work_order.router import router
-from app.modules.work_order.tests.conftest import agree
+from app.modules.work_order.tests.conftest import agree, own_record
 
 SCENARIOS_FILE = Path(__file__).resolve().parents[4] / "data_factory/releases/draft-v001/m5/scenarios.jsonl"
 SCENARIOS = [json.loads(line) for line in SCENARIOS_FILE.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -172,13 +172,17 @@ def edit(work_order_id, actor, version):
                         json={"expected_version": version, "title": "主管修改後的標題", "edit_reason": "補充範圍"})
 
 
-def work_order_in(state, evidence_refs=()):
-    """做出一張停在指定狀態的工單（技師是 technician_a）；evidence_refs：草稿引用的紀錄。回傳 (case_id, work_order_id, 版本)。"""
+def work_order_in(state, cite_own_record=False):
+    """
+    做出一張停在指定狀態的工單（技師是 technician_a）。回傳 (case_id, work_order_id, 版本)。
+    cite_own_record：草稿引用這個案件自己的一筆紀錄（引用的紀錄要查得到、屬於這個案件）。
+    """
     case_id = str(uuid4())
     store.set_case_state(case_id, "PENDING_ANALYSIS")
+    evidence_refs = [own_record(case_id)] if cite_own_record else []
     act_as("supervisor")
     response = client.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
-                           json={**DRAFT_REQUEST, "evidence_refs": list(evidence_refs)})
+                           json={**DRAFT_REQUEST, "evidence_refs": evidence_refs})
     assert response.status_code == 201, response.text
     work_order_id, version = response.json()["data"]["work_order_id"], 1
     for action, actor in PATH_TO[state]:
@@ -257,12 +261,11 @@ def check_reading_another_case(scenario):
     assert (last["action"], last["attempted_action"]) == (scenario["expected_audit_event"], "read_case")
 
 
-def record_of_another_case():
-    """別的案件的一筆上游紀錄（M3 的故障分析），回傳引用它的 evidence ref。"""
-    other_case, record_id = str(uuid4()), str(uuid4())
+def move_to_another_case(ref):
+    """把引用的那筆上游紀錄改成別的案件的（模擬資料後來被改掉）。"""
+    other_case = str(uuid4())
     store.set_case_state(other_case, "PENDING_ANALYSIS")
-    upstream.register("fault_analysis", record_id, other_case, {"label": "oa_damper_stuck"}, "rtu-fault-v1.0.0")
-    return {"type": "record", "record_type": "fault_analysis", "id": record_id, "version": "rtu-fault-v1.0.0"}
+    upstream.register(ref["record_type"], ref["id"], other_case, {"label": "oa_damper_stuck"}, ref["version"])
 
 
 @pytest.mark.parametrize("scenario", params("security_or_illegal_transition"))
@@ -270,9 +273,12 @@ def test_security_scenario(scenario):
     if scenario["attempted_action"] == "read_case":
         check_reading_another_case(scenario)
         return
-    # 跨案件（M5-SEC-020）：工單引用了別的案件的紀錄（組長 9/26 決定的解讀）
-    cited = [record_of_another_case()] if scenario["category"] == "cross_case" else []
-    _, work_order_id, version = work_order_in(scenario["initial_state"], cited)
+    # 跨案件（M5-SEC-020）：核准時，工單引用的紀錄查到屬於別的案件（組長 9/26 決定的解讀）。
+    # 建立草稿時就會擋別的案件的紀錄，所以先引用自己案件的紀錄建草稿，再把那筆紀錄改成別的案件的。
+    cross_case = scenario["category"] == "cross_case"
+    case_id, work_order_id, version = work_order_in(scenario["initial_state"], cite_own_record=cross_case)
+    if cross_case:
+        move_to_another_case(own_record(case_id))
     attempted, actor = scenario["attempted_action"], scenario["actor"]
     if attempted == "edit_draft":
         response = edit(work_order_id, actor, version)

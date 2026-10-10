@@ -4,7 +4,7 @@ M4 正式段落｜測試（2026-09-30 組長決定：正式的段落以 Mac 為�
 - 不同版本的 poppler 切出來的段落會有小差異（9/30 實測：Windows 的 25.07.0 和 Mac 的 26.09.0 差了 77 段，Mac 多 1 段）
 - 所以 repo 裡的段落清單（chunk_manifest.csv、rag_manifest.yaml）一律用 Mac 的 poppler 切；
   用別的版本切出來的不要提交，這個測試會擋下來
-- 兩個檔案要是同一次切出來的：整組雜湊、索引版本號、每份文件的段數都對得上
+- 兩個檔案要是同一次切出來的：整組雜湊、索引版本號（含 embedding 模型，M4 第 6 步）、每份文件的段數都對得上
 
 不需要資料庫，也不需要 PDF。
     pytest tests/common/test_m4_chunk_set.py -q
@@ -48,6 +48,6 @@ def test_chunk_manifest_matches_rag_manifest():
     for row in rows:
         digest.update(f"{row['chunk_id']} {row['sha256']}\n".encode("utf-8"))
     assert manifest["chunk_set_sha256"] == digest.hexdigest()
-    assert manifest["index_version"] == index_version_for(manifest["chunk_set_sha256"])
+    assert manifest["index_version"] == index_version_for(manifest["chunk_set_sha256"], manifest.get("embedding"))
     counts = Counter(row["document_id"] for row in rows)
     assert {document["document_id"]: document["chunks"] for document in manifest["documents"]} == dict(counts)

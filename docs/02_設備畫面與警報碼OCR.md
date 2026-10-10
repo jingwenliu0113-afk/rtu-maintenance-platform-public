@@ -86,7 +86,7 @@
 | `case_id` | UUIDv4 | 必須等於輸入案件 |
 | `sha256` | string | 原始檔雜湊，供去重及稽核 |
 | `quality_status` | `readable`、`needs_recapture`、`unrelated` | 不可讀或無關圖片不得輸出高信心警報碼 |
-| `quality_issues` | string array | `blur`、`glare`、`overexposed`、`skew`、`cropped`、`too_small`、`blank`（螢幕沒有顯示）等白名單值 |
+| `quality_issues` | string array | `blur`、`glare`、`overexposed`、`skew`、`cropped`、`too_small`、`blank`（螢幕沒有顯示）、`screen_not_found`（系統自動找不到螢幕，只由系統輸出、不用於人工標註）等白名單值 |
 | `screen_region` | polygon \| null | 影像座標；找不到時為 `null` |
 | `raw_text` | string | OCR 原始結果，空結果用空字串 |
 | `normalized_text` | string | 只做可追溯的空白、大小寫與字元正規化 |
