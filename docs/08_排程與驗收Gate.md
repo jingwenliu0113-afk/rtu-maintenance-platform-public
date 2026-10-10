@@ -83,7 +83,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - 測試集鎖定：M1、M3、M4、M5 已鎖定；M2 的照片還在 PR #32（開發組有照片要重拍、holdout 要自查）。
 - schema／timeout／fallback 固定：M2 的失敗處理（第 6 步）還沒做。
 - 三種 fixture 與資料來源、預期失敗案例、風險的說明：M2、M4 的 README 還沒寫失敗案例。
-- 同一個 `case_id` 走到 `CLOSED`、Golden Case 走到主管結案：`tests/e2e` 已能走到結案，但 M1 還是替身（等 M1 第 8 步）、M2 略過。
+- 同一個 `case_id` 走到 `CLOSED`、Golden Case 走到主管結案：`tests/e2e` 已能走到結案；M1 在 10/10 改成呼叫真的 API（建立案件 → 照追問回答 → 送出分析），只剩 M2 略過（等 M2 把照片寫進共用 evidence 表）。
 - 五個 baseline 從 API 執行、五個獨立頁面、baseline 評估可重跑：M2 的 baseline 和頁面在 PR #32、#34，還沒合併。
 
 ### G3｜分工後第 2 週：AI v1 與真實串接

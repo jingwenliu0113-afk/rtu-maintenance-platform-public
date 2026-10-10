@@ -45,7 +45,7 @@ MODEL_VERSION = f"{ACTIVE_MODEL}@{ACTIVE_DIGEST}"
 # 選型時凍結的呼叫設定（evaluation/llm_bakeoff/models.json），不要自己改
 OPTIONS = {"temperature": 0, "seed": 20260927, "num_ctx": 8192}
 # 可以用模型的模組，和各自最多輸出多少 token
-NUM_PREDICT = {"m4": 768, "m5": 768}
+NUM_PREDICT = {"m4": 768, "m5": 768, "web": 512}   # web：整合頁的案件 AI 摘要（組長 2026-10-10 決定），最多 6 句
 
 DEFAULT_URL = "http://127.0.0.1:11434"
 DEFAULT_TIMEOUT = 60  # 秒；選型時 M5 最慢約 21.5 秒，留一些餘裕
@@ -244,11 +244,11 @@ def generate_json(*, module: str, system: str, prompt: str, schema: dict[str, An
                   timeout: float = DEFAULT_TIMEOUT, transport: Transport | None = None) -> LLMResult:
     """
     叫選定的模型照 schema 回 JSON。
-    module：只能是 "m4" 或 "m5"（M1 走規則版）。system：系統提示詞。prompt：這次的輸入。schema：輸出的 JSON Schema。
+    module：只能是 "m4"、"m5" 或 "web"（整合頁摘要；M1 走規則版）。system：系統提示詞。prompt：這次的輸入。schema：輸出的 JSON Schema。
     模型不能用 → LLMUnavailable；輸出不合格 → LLMOutputInvalid（原始輸出在 raw_output）。
     """
     if module not in NUM_PREDICT:
-        raise ValueError(f"{module} 不能用模型：選型後只有 M4、M5 用 {ACTIVE_MODEL}（M1 走規則版）")
+        raise ValueError(f"{module} 不能用模型：選型後只有 M4、M5 和整合頁摘要用 {ACTIVE_MODEL}（M1 走規則版）")
     transport = transport or OllamaTransport()
     started = time.perf_counter()
     _check_model(transport, timeout)
