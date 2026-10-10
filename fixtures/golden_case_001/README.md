@@ -31,7 +31,7 @@
 |---|---|---|
 | 低品質圖片 | `inputs/m2_panel_blurred.jpeg` | M2 拒絕辨識或要求人工確認 |
 | 缺欄位 | 只說「空調不冷」 | M1 追問地點和設備；補齊前停在 `INTAKE_DRAFT` |
-| 未知故障／低信心 | 分不出類別的感測片段 `inputs/m3_sensor_fragment_unknown.json` | M3 標低信心；M5 草稿加警告 |
+| 未知故障／低信心 | 分不出類別的感測片段 `inputs/m3_sensor_fragment_unknown.json` | M3 正式判斷（規則版）判送風溫度感測器偏移、AI 第二意見信心不足 → 標低信心、需人工確認；M5 草稿加警告 |
 | 手冊沒有依據 | 問「這台 RTU 的壓縮機保固還剩幾年？」（M4 評估題 `M4-Q-041`） | M4 拒答；M5 不自己寫維修步驟 |
 | 沒有權限的人核准 | 技師或系統 Agent 按核准 | 403，狀態不變，留安全紀錄 |
 | 重複送出 | 同一個 Idempotency-Key 再送一次 | 回第一次的結果，不重複建立 |
@@ -43,7 +43,7 @@
 | `inputs/m2_panel_alarm_E23.png` | ✅ 已放進來 | 組長用 `data_factory/generators/golden_case_panel.py` 畫的合成圖（跟 M2 資料工廠同一套版面），讀數取 M3 感測片段最後一筆 | `aeacf8af…` |
 | `inputs/m2_panel_blurred.jpeg` | ✅ 已放進來 | M2 資料 `M2-NEG-001`（手機實拍的模糊負例，development；10/6 從合成圖換成實拍） | `01910710…` |
 | `inputs/m3_sensor_fragment_oa_damper_stuck.json` | ✅ 已放進來 | LBNL RTU（ORNL）`OA_damper_stuck_100_Spring_2021` 時窗 `20210406T1200`，M3 validation（非鎖定測試） | `8ae339b6…` |
-| `inputs/m3_sensor_fragment_unknown.json` | ✅ 已放進來 | LBNL RTU（ORNL）`ERTU_Fall_2020` 時窗 `20200912T1600`，M3 validation；模型低信心回 unknown | `00cf7f39…` |
+| `inputs/m3_sensor_fragment_unknown.json` | ✅ 已放進來 | LBNL RTU（ORNL）`ERTU_Fall_2020` 時窗 `20200912T1600`，M3 validation；正式判斷採規則版，這個反例判為送風溫度感測器偏移；AI 第二意見信心不足，應標示低信心並需人工確認 | `00cf7f39…` |
 | ReliaTel 手冊 `TRANE-RELIATEL-SERVICE-RT-SVD03N-EN` | ✅ 頁碼已補（9/30） | Trane 官方公開下載；**PDF 不放進 repo**（docs/04），網址、授權和雜湊記在 M4 清冊 `document_manifest.csv`；步驟 5 引用第 64、90 頁 | `92ca5ec5…` |
 
 完整的 SHA-256 記在 `golden_case.json` 的 `assets`。手冊素材沒有檔案，測試改對 M4 清冊（要是核准建索引的文件）；電腦上有下載 PDF 的話，也核對檔案本身。M1 的報修文字直接寫在 `golden_case.json` 裡（為展示自製的合成內容）。

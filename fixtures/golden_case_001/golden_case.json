@@ -251,7 +251,7 @@
       "input": {
         "sensor_fragment": "inputs/m3_sensor_fragment_unknown.json"
       },
-      "expected": "M3 標成低信心或 unknown；M5 的草稿加警告，不寫成已確認的故障"
+      "expected": "M3 正式判斷採規則版，這個反例判為送風溫度感測器偏移；AI 第二意見信心不足，應標示低信心並需人工確認；M5 的草稿加警告，不寫成已確認的故障"
     },
     {
       "kind": "rag_no_evidence",
@@ -313,7 +313,7 @@
       "asset_id": "m3_sensor_fragment_unknown",
       "status": "ready",
       "path": "inputs/m3_sensor_fragment_unknown.json",
-      "source": "LBNL FDD Data Sets: Roof Top Unit（https://faultdetection.lbl.gov/dataset/rtu/，DOI 10.25984/1881324） ORNL_RTU/ERTU_Fall_2020.csv 的時窗 ERTU_Fall_2020_20200912T1600（M3 validation，不是鎖定測試）；反例：模型信心未達門檻，應標低信心並回 unknown",
+      "source": "LBNL FDD Data Sets: Roof Top Unit（https://faultdetection.lbl.gov/dataset/rtu/，DOI 10.25984/1881324） ORNL_RTU/ERTU_Fall_2020.csv 的時窗 ERTU_Fall_2020_20200912T1600（M3 validation，不是鎖定測試）；反例：正式判斷採規則版，這個反例判為送風溫度感測器偏移；AI 第二意見信心不足，應標示低信心並需人工確認",
       "source_version": "archive sha256 9de1dc2e0d997d6e9f130ded3eb3c196fdf4b36005e60f9978351f44e452e5fa；case file sha256 c334af6748a3f67c89a9814b40146d67f7a47bd46908b2bc40d52b6e32978e95",
       "owner": "M3",
       "sha256": "00cf7f39d64e50b86f801f9977bc2fc29158e82facc5340b77942e50db639281"
