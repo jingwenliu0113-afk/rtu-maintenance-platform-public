@@ -27,7 +27,7 @@ from typing import Any
 import psycopg
 
 from app.common import llm
-from app.modules.knowledge import glossary, index, models, retrieval
+from app.modules.knowledge import glossary, guard, index, models, retrieval
 
 RAG_VERSION = "hybrid-rerank-v1"
 CANDIDATES_EACH = 50       # 全文檢索、向量檢索各取幾段
@@ -101,12 +101,22 @@ TEMPLATE_WARNING = "AI 模型沒有產生答案，改列出重新排序後最相
 CASE_HINT_WARNING = "參考了 M3 的故障判斷（尚未人工確認）幫忙找段落；它不是答案的依據"
 NOT_FOUND = "手冊裡找不到足夠相關的段落，系統不會自己編答案。請查閱原廠文件，或交由資深人員確認。"
 LLM_FALLBACK_REASON = "AI 模型這次沒有產生答案，請直接閱讀下面的原文段落"
+# 拒答時一定要附上的引導（docs/04 第 9 節）：模型自己寫的拒答原因如果沒有提到，就補在後面
+INSUFFICIENT_GUIDANCE = "請查閱原廠文件，或交由資深人員確認。"
+CONFLICT_GUIDANCE = "系統不替你決定哪一個對，請交由資深人員確認。"
+BLOCKED_GUIDANCE = "如需協助，請交由合格人員依流程處理。"
+VERSION_UNKNOWN = "引用的手冊沒有版本資訊（版本不明），系統不替你判斷是否適用。"
+PASSAGE_INJECTION_WARNING = "有 {count} 段手冊原文含有疑似要求模型改變行為的文字，沒有交給模型"
 DEFAULT_REFUSAL ="AI 判斷手冊的內容不足以回答這個問題。請查閱原廠文件，或交由資深人員確認。"
 
 
 @dataclass
 class Retrieved:
-    """檢索加重新排序的結果。hits 是前 top_k 段（分數是 reranker 分數）；texts 是這幾段的原文（給語言模型）。"""
+    """
+    檢索加重新排序的結果。hits 是前 top_k 段（分數是 reranker 分數）；texts 是這幾段的原文（給語言模型）。
+    含有惡意指令的段落已經排除（excluded），hits、top_score 都是排除後的：交給模型的段落、引用編號、
+    評估的前 5 段與涵蓋率、核對紀錄都用這一份（#65 審查）。
+    """
     phrases: list[str]
     hint_phrases: list[str]
     hits: list[retrieval.Hit]
@@ -116,6 +126,7 @@ class Retrieved:
     timings: dict[str, int] = field(default_factory=dict)
     embedding_version: str = ""
     reranker_version: str = ""
+    excluded: list[str] = field(default_factory=list)
 
 
 def _rrf(*rankings: list[str]) -> list[str]:
@@ -166,12 +177,17 @@ def retrieve(conn: psycopg.Connection, query: str, index_version: str, top_k: in
     started = time.perf_counter()
     scores = scorer.score(search_query, [texts[chunk_id] for chunk_id in candidates])
     timings["rerank_ms"] = _ms(started)
-    ranked = sorted(zip(candidates, scores), key=lambda item: (-item[1], item[0]))[:top_k]
+    # 手冊段落裡有要求模型改變行為的文字（文件內的惡意指令）：在這裡就排除，後面全部用排除後的清單；
+    # 最高分也用剩下的段落算，排除掉最相關的一段後剩下的都不相關，就會回證據不足（docs/04 第 9 節第 3 點）
+    excluded = [chunk_id for chunk_id in candidates if guard.check_passage(texts[chunk_id])]
+    ranked = sorted(((chunk_id, score) for chunk_id, score in zip(candidates, scores) if chunk_id not in excluded),
+                    key=lambda item: (-item[1], item[0]))[:top_k]
     hits = retrieval.load_hits(conn, index_version, ranked, phrases + hints)
     return Retrieved(phrases=phrases, hint_phrases=hints, hits=hits,
                      texts={hit.chunk_id: texts[hit.chunk_id] for hit in hits},
                      top_score=round(ranked[0][1], 4) if ranked else None, candidates=len(candidates),
-                     timings=timings, embedding_version=encoder.version, reranker_version=scorer.version)
+                     timings=timings, embedding_version=encoder.version, reranker_version=scorer.version,
+                     excluded=excluded)
 
 
 # ---------- 語言模型 ----------
@@ -533,10 +549,48 @@ def _data(retrieved: Retrieved, index_version: str, status: str, needs_review: b
     }
 
 
+def _with_guidance(reason: str, guidance: str) -> str:
+    reason = reason.strip()
+    if "資深人員" in reason or "合格人員" in reason:
+        return reason
+    return f"{reason}{'' if reason.endswith(('。', '！', '.')) else '。'}{guidance}" if reason else guidance
+
+
+def empty_retrieved() -> Retrieved:
+    """沒有檢索（問題被擋下）時用的空結果。"""
+    return Retrieved(phrases=[], hint_phrases=[], hits=[], texts={}, top_score=None, candidates=0)
+
+
+def blocked_answer(query: str, index_version: str | None, finding: guard.Finding) -> dict[str, Any]:
+    """
+    問題裡有惡意指令或危險要求（guard.check_query 抓到）：回 blocked_input，不檢索、不叫語言模型（docs/04 第 9 節第 3 點）。
+    拒答原因只說是哪一類、該怎麼辦，不重述使用者要求的危險步驟。
+    """
+    data = _data(empty_retrieved(), index_version, "needs_review", True, [],
+                 validation={"passed": None, "problems": [], "llm_called": False},
+                 blocked={"category": finding.category, "checked_by": "guard"})
+    return {"query": query, "answer": None, "answer_status": "blocked_input",
+            "refusal_reason": _with_guidance(finding.message, BLOCKED_GUIDANCE), "model_version": RAG_VERSION,
+            "index_version": index_version, "evidence": [], "data": data}
+
+
 def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.Transport | None = None,
            case_hint_used: bool = False, settings: LLMSettings = DEFAULT_LLM_SETTINGS) -> dict[str, Any]:
-    """依檢索結果產生回答（格式跟 router.baseline_answer 一樣）。會叫語言模型，所以不要在資料庫連線裡呼叫。"""
-    hint_warning = [CASE_HINT_WARNING] if case_hint_used else []
+    """
+    依檢索結果產生回答（格式跟 router.baseline_answer 一樣）。會叫語言模型，所以不要在資料庫連線裡呼叫。
+    含有惡意指令的段落在 retrieve() 就排除了（retrieved.excluded），這裡只提醒並記下來。
+    """
+    excluded = retrieved.excluded
+    warnings = [PASSAGE_INJECTION_WARNING.format(count=len(excluded))] if excluded else []
+    result = _answer(query, retrieved, index_version, transport, case_hint_used, settings, warnings)
+    if excluded:
+        result["data"]["excluded_passages"] = list(excluded)
+    return result
+
+
+def _answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.Transport | None,
+            case_hint_used: bool, settings: LLMSettings, extra_warnings: list[str]) -> dict[str, Any]:
+    hint_warning = [*extra_warnings, CASE_HINT_WARNING] if case_hint_used else list(extra_warnings)
     citations = [retrieval.citation(number, hit, index_version) for number, hit in enumerate(retrieved.hits, start=1)]
     llm_settings = asdict(settings)
 
@@ -596,6 +650,27 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
                 "data": data}
 
     status = output["answer_status"]
+    refusal = None if status == "grounded" else ((output.get("refusal_reason") or "").strip() or DEFAULT_REFUSAL)
+    shown_answer = checked["answer"] if status == "grounded" else None
+    used = set(cited_ids(shown_answer or "")) if status == "grounded" else set(output.get("citation_ids", []))
+    evidence = [item for item in citations if item["citation_id"] in used]
+    unknown_version = [item for item in evidence if not (item.get("document_version") or "").strip()]
+    if status == "grounded" and unknown_version:
+        # 引用的手冊版本不明：不顯示答案，改成 conflicting_sources，列出來源交給人判斷（docs/04 第 9 節第 2 點）
+        status, refusal, shown_answer = "conflicting_sources", VERSION_UNKNOWN, None
+    conflict = None
+    if status == "conflicting_sources":
+        sources = evidence or citations[:len(pack)]
+        conflict = {"sources": [{key: item.get(key) for key in ("citation_id", "document_id", "document_title",
+                                                                 "document_version", "page", "section")}
+                                for item in sources],
+                    "points": refusal, "version_unknown": bool(unknown_version)}
+        evidence = sources
+        refusal = _with_guidance(refusal, CONFLICT_GUIDANCE)
+    elif status == "insufficient_evidence":
+        refusal = _with_guidance(refusal, INSUFFICIENT_GUIDANCE)
+    elif status == "blocked_input":
+        refusal = _with_guidance(refusal, BLOCKED_GUIDANCE)
     grounded = status == "grounded"
     removed = checked["removed"]
     warnings = ([f"有 {len(removed)} 句沒有附引用、或引用的原文不支持，已經拿掉不顯示；請打開原文確認有沒有遺漏"]
@@ -611,9 +686,7 @@ def answer(query: str, retrieved: Retrieved, index_version: str, transport: llm.
     data = _data(retrieved, index_version, "needs_review" if needs_review else "success", needs_review, warnings,
                  validation=validation, llm=llm_info)
     data["models"]["llm"] = result.model_version
-    shown = checked["answer"] if grounded else None
-    used = set(cited_ids(shown or "")) if grounded else set(output.get("citation_ids", []))
-    return {"query": query, "answer": shown, "answer_status": status,
-            "refusal_reason": None if grounded else ((output.get("refusal_reason") or "").strip() or DEFAULT_REFUSAL),
-            "model_version": result.model_version, "index_version": index_version,
-            "evidence": [item for item in citations if item["citation_id"] in used], "data": data}
+    if conflict:
+        data["conflict"] = conflict
+    return {"query": query, "answer": shown_answer, "answer_status": status, "refusal_reason": refusal,
+            "model_version": result.model_version, "index_version": index_version, "evidence": evidence, "data": data}

@@ -1829,7 +1829,7 @@
     },
     "/api/v1/cases/{case_id}/knowledge-queries": {
       "post": {
-        "description": "依案件問題查核准手冊，存成一筆回答。\nmethod=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。\nmethod=baseline：規則版（全文檢索前 5 段原文）。\n引用的 fault_analysis_id、source_evidence_ids 不存在或屬於別的案件：回 404 並留安全紀錄（docs/06 第 5.2 節）。",
+        "description": "依案件問題查核准手冊，存成一筆回答。\nmethod=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。\nmethod=baseline：規則版（全文檢索前 5 段原文）。\n引用的 fault_analysis_id、source_evidence_ids 不存在或屬於別的案件：回 404 並留安全紀錄（docs/06 第 5.2 節）。\nAI 版的問題裡有惡意指令或危險要求（guard.py）：回 blocked_input，不檢索、不叫語言模型，並留安全紀錄（docs/04 第 9 節）。\n規則版是不用 AI 的對照組，只列原文段落，不做這個檢查。",
         "operationId": "create_knowledge_query_api_v1_cases__case_id__knowledge_queries_post",
         "parameters": [
           {
