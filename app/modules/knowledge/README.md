@@ -106,7 +106,7 @@ python -m app.modules.knowledge.report --baseline <規則版.json> --rag <AI 版
 
 ## 限制
 
-- **速度**：正式 Mac 上，Gemma 寫答案占大部分時間。`docs/04` 的門檻是單題 p95 ≤ 20 秒，達標狀況見 `REPORT.md`。如果最後沒達標，正式展示改用「檢索＋模板摘要」，AI 版留在頁面當實驗。
+- **速度**：正式 Mac 上，Gemma 寫答案占大部分時間。`docs/04` 的門檻是單題 p95 ≤ 20 秒，10/10 重測是 18.3 秒（見 `REPORT.md`），餘裕不到 2 秒。現場展示用 AI 版；之後換設定或環境，速度沒達標就照實寫在報告裡，不改用模板（組長 10/10 決定）。
 - **Windows 開發機**：沒有獨立顯卡，跑不動 Gemma（只能用 Mac 量）；重新排序一題約 10～20 秒。
 - **模型和設定是用 development 題目挑的**，development 的分數會比較樂觀；正式分數看鎖定測試。
 - **50 題由 AI 草擬、AI 核對，組長再逐題對照 PDF 核對**，沒有人工標註者。development 和 holdout 都是 AI 出的，風格相近。

@@ -222,16 +222,13 @@ class LLMSettings:
     length_in_pattern: bool = False
 
 
-# 正式的設定（第 3 週凍結，docs/04 第 12 節）。組長在 Mac 上用 development 30 題比較（p95 照 ceil 算，取第 29 名）：
-#   A 5 段整段 32.7 秒｜B 3 段、每段 600 字 18.3｜C B＋答案 300 字 15.0｜D 5 段、每段 400 字 17.2
-#   I 3 段整段＋答案 300 字 22.9（引用正確 0.97、完整 1.0、重點涵蓋 0.67）
-#   F 3 段整段＋答案 400 字 21.7（引用正確 0.95、完整 1.0、重點涵蓋 0.68）
-#   F＋重寫附原因＋補引用＋v3（10/07）：引用正確 0.94、完整 1.0、重點涵蓋 0.80（三項都達標），p95 29.3 秒
-#     慢的只有兩題：Q-019 第一次輸出一直換行寫到上限（46 秒）、Q-021 寫了 584 字（29 秒）
-# 10/07 只修速度：answer 加 maxLength 520（約 400 字加引用標記）、規定寫成一段不能換行、提示詞 v4（題目沒問的不要加）。
-# 正式 Mac 的 check_ollama_schema（876174c）：maxLength 和 pattern 一起用時，Ollama 照 pattern、不管長度，
-# 一直寫到輸出上限被截斷；長度也寫進 pattern（{0,520}）就兩個都照做 → length_in_pattern 放進正式設定，
-# 頁面用的設定才跟測過的一樣（組長 10/07）。
+# 正式的設定（凍結，docs/04 第 12 節）。組長 10/10 在正式 Mac 用 development 30 題重測（#52 合併後，p95 照 ceil 算）：
+#   引用正確率 0.953、引證完整率 1.0、重點涵蓋率 0.808、整條流程 p95 18.3 秒，四項都達標，AI 版定案正式展示。
+# 怎麼調到這裡的（各組的設定、日期、機器）見 REPORT.md 第 6 節。要點：
+#   - 縮短段落（每段只給部分）會挑錯行、答案變差，所以給 3 段完整原文；
+#   - answer 用 JSON Schema 限長 520 字（約 400 字加引用標記）、寫成一段不能換行；正式 Mac 上 maxLength 和 pattern
+#     一起用時 Ollama 不管長度，所以長度也寫進 pattern（length_in_pattern）；
+#   - 提示詞 v4（每句都要引用、專有名詞保留英文、題目沒問的不要加），沒標的引用由 reranker 補上。
 DEFAULT_LLM_SETTINGS = LLMSettings(passages=3, prompt="v4", max_answer_chars=400, auto_cite=True,
                                    answer_max_length=520, single_paragraph=True, length_in_pattern=True)
 
@@ -538,7 +535,7 @@ def _data(retrieved: Retrieved, index_version: str, status: str, needs_review: b
         "warnings": warnings,
         "fallback_used": False,
         "fallback_reason": None,
-        "supported_actions": [],  # 處置步驟的格式還沒跟 M5 約定
+        "supported_actions": [],  # M5 自己從答案挑「有引用、而且是處置」的句子（組長 10/07 決定），M4 回空陣列
         "retrieval": {"index_version": index_version, "returned_k": len(retrieved.hits), "query_terms": retrieved.phrases,
                       "case_hint_terms": retrieved.hint_phrases, "glossary_version": glossary.GLOSSARY_VERSION,
                       "candidates": retrieved.candidates, "rerank_top_score": retrieved.top_score,
