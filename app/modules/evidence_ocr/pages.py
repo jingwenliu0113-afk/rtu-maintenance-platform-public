@@ -215,6 +215,8 @@ def upload_page(request: Request, case_id: str | None = None) -> Response:
         "case_id": case_id,
         "completion_mode": actor.role in access.COMPLETION_UPLOADER_ROLES,
         "limits": {"max_mb": router.MAX_IMAGE_BYTES // (1024 * 1024), "min_side": 200},
+        # 拍攝要點、要重拍時的四個動作（docs/02 第 10 節）；同一份，拍照前和重拍時看到的說法一樣
+        "recapture_steps": views.RECAPTURE_STEPS,
     }
     if not case_id:
         rows, _ = _visible_rows(actor, include_completion=True)
@@ -244,6 +246,8 @@ def upload_page(request: Request, case_id: str | None = None) -> Response:
             # 這個案件已經有的照片：選好照片時先比對，一樣的話讓使用者選擇沿用或重新上傳（docs/02 第 10 節）
             "existing": [{"sha256": p["record"]["sha256"], "evidenceId": p["evidence_id"]} for p in photos],
             "actorName": actor.display_name,
+            # 要重拍、但照片的問題對不到任何一個動作時，標出這幾個（views.RECAPTURE_STEPS_WHEN_UNCLEAR）
+            "recaptureWhenUnclear": list(views.RECAPTURE_STEPS_WHEN_UNCLEAR),
         },
     })
     return _page(request, "evidence_ocr/upload.html", actor, "upload", context)
@@ -417,6 +421,8 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
             "actorName": actor.display_name,
             "reviewUrl": f"/api/v1/evidence/{record['evidence_id']}/review",
             "ocrUrl": f"/api/v1/evidence/{record['evidence_id']}/ocr",
+            # 手動框選螢幕（第 6 步）：同一支辨識 API，body 多帶 screen_region；能辨識的人才有這個功能
+            "manualScreenUrl": f"/api/v1/evidence/{record['evidence_id']}/ocr" if can_ocr else None,
             "pageUrl": detail_url,
             "nextUrl": next_after_submit,
             "imageUrl": f"{detail_url}/image",
@@ -429,7 +435,9 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
             "fields": [{"key": f["key"], "label": f["label"], "kind": f["kind"], "value": f["model_value"],
                         "unit": f["unit"], "currentValue": f["final_value"],
                         "currentUnit": f.get("final_unit") or f["unit"], "box": f["box"],
-                        "boxIsHint": f.get("box_is_hint", False), "needsCheck": f["needs_check"]}
+                        "boxIsHint": f.get("box_is_hint", False), "needsCheck": f["needs_check"],
+                        # 斜框（跟著螢幕斜度；畫面優先畫這個，沒有才畫直立長方形 box）
+                        "outline": f.get("outline")}
                        for f in view["fields"]],
             "defaultReason": views.REASON_OPTIONS["confirm"][0],
             "screenRegion": view["overlays"]["screen_region"],

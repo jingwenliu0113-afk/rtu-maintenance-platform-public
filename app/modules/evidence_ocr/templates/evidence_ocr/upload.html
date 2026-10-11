@@ -95,10 +95,9 @@
       {% if not completion_mode %}
       <details class="small mt-2">
         <summary>拍攝要點</summary>
+        {# 跟「要重拍」時的四個動作同一份（views.RECAPTURE_STEPS），拍照前、重拍時看到的說法一樣 #}
         <ul class="mt-1 mb-0">
-          <li>整個螢幕都要拍進去，不要切到邊。</li>
-          <li>正對螢幕拍，避開燈光或陽光的反光。</li>
-          <li>等對焦完成再按快門，警報碼和數字要清楚。</li>
+          {% for step in recapture_steps %}<li>{{ step.title }}：{{ step.how }}</li>{% endfor %}
         </ul>
       </details>
       {% endif %}
@@ -139,6 +138,10 @@
 
     {# 第 4 步：結果 #}
     <div class="d-none mt-3" id="m2-result" aria-live="polite"></div>
+    {% if not completion_mode %}
+    {# 辨識結果是「要重拍」時，JavaScript 複製這一份四個動作，再依 quality_issues 標出這次要做的（失敗情境 1） #}
+    <template id="m2-recapture-template">{{ parts.recapture_list(recapture_steps) }}</template>
+    {% endif %}
   </section>
 </div>
 
@@ -326,32 +329,62 @@
     return node;
   }
 
+  // 要重拍時的四個動作：從範本複製，依這張照片的 quality_issues 標出「這次要做」的
+  // （規則跟伺服器的 views.recapture_steps 一樣：哪個動作對應到照片的問題就標；一個都對不到就標「靠近、對焦」）
+  function recaptureSteps(issues) {
+    const list = $('m2-recapture-template').content.cloneNode(true);
+    const steps = [...list.querySelectorAll('[data-m2-recapture-step]')];
+    const matches = (step) => step.dataset.issues.split(' ').some((issue) => issues.includes(issue));
+    const anyMatch = steps.some(matches);
+    steps.forEach((step) => {
+      const needed = anyMatch ? matches(step) : config.recaptureWhenUnclear.includes(step.dataset.m2RecaptureStep);
+      step.dataset.needed = needed ? 'true' : 'false';
+    });
+    return list;
+  }
+
   function showResult(json, warnings) {
     busy = false;
     progressBox.classList.add('d-none');
     const data = json.data;
+    // 三種結果：要重拍（失敗情境 1）、不是設備畫面、讀到了（可能有欄位沒填，失敗情境 3）
+    const recapture = data.quality_status === 'needs_recapture';
+    const unrelated = data.quality_status === 'unrelated';
     const box = element('div', 'border rounded p-3');
-    box.appendChild(element('div', 'fw-semibold text-success mb-2', '✔ 上傳並辨識完成'));
-    const values = element('dl', 'row mb-2');
-    values.append(element('dt', 'col-4', '警報碼'),
-                  element('dd', 'col-8 m2-mono fs-5', data.alarm_code || '讀不到警報碼'));
-    (data.readings || []).forEach((reading) => {
-      values.append(element('dt', 'col-4', reading.name),
-                    element('dd', 'col-8 m2-mono', `${reading.value} ${reading.unit === 'C' ? '°C' : reading.unit}`));
-    });
-    box.appendChild(values);
-    if (data.quality_status === 'needs_recapture') {
-      box.appendChild(element('div', 'alert alert-warning', '這張照片看不清楚，建議照右邊的拍攝要點重拍一張。'));
+    if (recapture) {
+      box.appendChild(element('div', 'fw-semibold text-danger mb-1', '✖ 照片已存好，但這張要重拍'));
+      box.appendChild(element('div', 'small mb-2', '系統看不清楚，沒有輸出警報碼和讀值。請照標著「這次要做」的地方重拍一張：'));
+      box.appendChild(recaptureSteps(data.quality_issues || []));
+    } else if (unrelated) {
+      box.appendChild(element('div', 'fw-semibold text-danger mb-1', '✖ 照片已存好，但看起來不是設備畫面'));
+      box.appendChild(element('div', 'small mb-2', '請改拍設備的控制面板或顯示畫面。'));
+    } else {
+      box.appendChild(element('div', 'fw-semibold text-success mb-2', '✔ 上傳並辨識完成'));
+      const values = element('dl', 'row mb-2');
+      // 警報碼是 null 有兩種：辨識有把握「畫面上沒有警報」（status=success），或系統沒把握所以不填（needs_review）
+      const noAlarm = json.status === 'needs_review' ? '系統沒有把握，沒有填（主管會對照原圖輸入）' : '畫面上沒有警報碼';
+      values.append(element('dt', 'col-4', '警報碼'),
+                    element('dd', 'col-8 m2-mono fs-5', data.alarm_code || noAlarm));
+      (data.readings || []).forEach((reading) => {
+        values.append(element('dt', 'col-4', reading.name),
+                      element('dd', 'col-8 m2-mono', `${reading.value} ${reading.unit === 'C' ? '°C' : reading.unit}`));
+      });
+      box.appendChild(values);
     }
     [...warnings, ...(json.warnings || [])].forEach((text) => box.appendChild(element('div', 'small text-body-secondary', `・${text}`)));
-    box.appendChild(element('div', 'small mt-2', '這些值還要經過主管對照原圖確認，才會給後續的故障分析使用。'));
+    if (!recapture && !unrelated) {
+      box.appendChild(element('div', 'small mt-2', '這些值還要經過主管對照原圖確認，才會給後續的故障分析使用。'));
+    }
     const actions = element('div', 'd-flex flex-wrap gap-2 mt-3');
-    const open = element('a', 'btn btn-primary m2-touch', '看辨識結果和原圖');
+    const open = element('a', 'btn m2-touch', recapture || unrelated ? '看原圖和原因' : '看辨識結果和原圖');
     open.href = config.detailUrl.replace('{id}', uploadedId);
-    const another = element('button', 'btn btn-outline-secondary m2-touch', '再上傳一張');
+    const another = element('button', 'btn m2-touch', recapture || unrelated ? '重拍一張' : '再上傳一張');
     another.type = 'button';
     another.addEventListener('click', () => window.location.reload());
-    actions.append(open, another);
+    // 要重拍時，主要按鈕是「重拍一張」；讀到了的時候，主要按鈕是「看辨識結果」
+    open.classList.add(recapture || unrelated ? 'btn-outline-secondary' : 'btn-primary');
+    another.classList.add(recapture || unrelated ? 'btn-primary' : 'btn-outline-secondary');
+    actions.append(...(recapture || unrelated ? [another, open] : [open, another]));
     box.appendChild(actions);
     result.replaceChildren(box);
     result.classList.remove('d-none');

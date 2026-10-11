@@ -77,19 +77,40 @@
   });
   // 警報碼（紅框）和每個讀值（黃框），框上寫名稱，一打開就看得到在哪裡。
   // 模型沒讀出值、位置是從讀到的文字推測的，用虛線，名稱後面加「？」
-  const fontSize = Math.max(14, Math.round(config.height * 0.035));
+  // 框的形狀照標註頁的畫法：有斜框（outline，跟著螢幕斜度的四邊形）就畫斜框；舊紀錄沒有才畫直立長方形（box）
+  function fieldShape(field, className, title) {
+    if (field.outline) {
+      return svgElement('polygon', { points: field.outline.map((point) => point.join(',')).join(' '),
+                                     class: `m2-box ${className}` }, title);
+    }
+    return rect(field.box, className, title);
+  }
+  // 名稱的字大小跟標註頁一樣（照片寬的 1/100），放在框的左上角上方，不會蓋住螢幕上的字
+  const fontSize = Math.max(12, Math.round(config.width / 100));
+  // 已經放好的名稱的範圍；新的名稱跟它們重疊就往上移一行，名稱不會疊在一起看不清楚（第 6 步實測發現）
+  const placedLabels = [];
+  function freeLabelY(x, y, text) {
+    const width = text.length * fontSize;                  // 中文字大約一個字高寬，估寬一點比較保險
+    let top = y;
+    const overlaps = (box) => x < box.x + box.width && box.x < x + width && Math.abs(top - box.y) < fontSize + 2;
+    while (placedLabels.some(overlaps) && top > fontSize * 2) top -= fontSize + 2;
+    placedLabels.push({ x, y: top, width });
+    return top;
+  }
   config.fields.forEach((field) => {
     if (!field.box) return;
     const isAlarm = field.kind === 'alarm';
     const name = isAlarm ? '警報碼' : field.key;
     const classes = ['m2-field-box', isAlarm ? 'm2-alarm-box' : '', field.boxIsHint ? 'm2-hint-box' : ''].join(' ');
-    const box = rect(field.box, classes, `${labelOf(field.key)}：${field.value ?? '讀不到'}${field.boxIsHint ? '（位置是推測的）' : ''}`);
-    box.addEventListener('click', () => activateField(field.key, true));
-    layers.field.appendChild(box);
-    const [x0, y0, , y1] = field.box;
-    const labelY = y0 - 6 >= fontSize ? y0 - 6 : y1 + fontSize + 2;          // 框上方放不下就放下方
-    const label = svgElement('text', { x: x0, y: labelY, class: 'm2-label', 'font-size': fontSize });
-    label.textContent = field.boxIsHint ? `${name}？` : name;
+    const shape = fieldShape(field, classes, `${labelOf(field.key)}：${field.value ?? '讀不到'}${field.boxIsHint ? '（位置是推測的）' : ''}`);
+    shape.addEventListener('click', () => activateField(field.key, true));
+    layers.field.appendChild(shape);
+    // 名稱放在框左上角的上方（斜框用它的左上角）；上方放不下才放到框裡面的第一行
+    const [left, top] = field.outline ? field.outline[0] : field.box;
+    const labelText = field.boxIsHint ? `${name}？` : name;
+    const labelY = freeLabelY(left, top - 4 >= fontSize ? top - 4 : top + fontSize, labelText);
+    const label = svgElement('text', { x: left, y: labelY, class: 'm2-label', 'font-size': fontSize });
+    label.textContent = labelText;
     layers.field.appendChild(label);
   });
   // 圖層開關的預設：照勾勾（文字區塊沒勾＝一開始不顯示）
@@ -106,7 +127,7 @@
     layers.active.replaceChildren();
     const field = config.fields.find((item) => item.key === key);
     if (field && field.box) {
-      layers.active.appendChild(rect(field.box, 'm2-active', labelOf(key)));   // 不管圖層有沒有開，都畫出來
+      layers.active.appendChild(fieldShape(field, 'm2-active', labelOf(key)));   // 不管圖層有沒有開，都畫出來
       const scale = stage.clientWidth / config.width;                          // 捲到那個位置（放大時特別有用）
       const [x0, y0, x1, y1] = field.box;
       viewer.scrollTo({ left: ((x0 + x1) / 2) * scale - viewer.clientWidth / 2,
@@ -170,6 +191,93 @@
     button.disabled = false;
     button.textContent = '再試一次';
   }));
+
+  // ---------- 手動框選螢幕（第 6 步情況 2；組長 10/10） ----------
+  // 自動找不到或找錯螢幕時：在原圖上點出螢幕四個角 → 用這個範圍重新辨識（同一支辨識 API，body 帶 screen_region）。
+  // 座標換算：點的位置 ÷ 畫面上圖片的寬高 × 原圖寬高 = 原圖座標（放大縮小、捲動都不影響）。
+  // 點的順序不用管：後端會排成左上、右上、右下、左下，也會再檢查一次（超出照片、連不成四邊形、太小都會擋下）。
+  const frameBar = document.getElementById('m2-frame-bar');
+  if (config.manualScreenUrl && frameBar) {
+    const frameCount = document.getElementById('m2-frame-count');
+    const frameSubmit = document.getElementById('m2-frame-submit');
+    const frameLayer = svgElement('g', { 'data-layer': 'manual' });
+    overlay.appendChild(frameLayer);                      // 放最上層：框選時點到的是這一層，不會點到欄位的框
+    let points = [];
+
+    function drawFrame() {
+      frameLayer.replaceChildren();
+      // 整張圖蓋一層透明的區塊接收點擊（十字游標，看得出現在是框選模式）
+      const catcher = svgElement('rect', { x: 0, y: 0, width: config.width, height: config.height, class: 'm2-frame-catcher' });
+      catcher.addEventListener('click', addPoint);
+      frameLayer.appendChild(catcher);
+      if (points.length >= 2) {
+        frameLayer.appendChild(svgElement(points.length === 4 ? 'polygon' : 'polyline', {
+          points: points.map((point) => point.join(',')).join(' '), class: 'm2-frame-line' }));
+      }
+      const radius = Math.max(6, Math.round(config.width * 0.008));
+      points.forEach((point, index) => {
+        frameLayer.appendChild(svgElement('circle', { cx: point[0], cy: point[1], r: radius, class: 'm2-frame-dot' }));
+        const label = svgElement('text', { x: point[0] + radius + 2, y: point[1] - radius, class: 'm2-label',
+                                           'font-size': fontSize });
+        label.textContent = String(index + 1);
+        frameLayer.appendChild(label);
+      });
+      frameCount.textContent = String(points.length);
+      frameSubmit.disabled = points.length !== 4;
+    }
+    function addPoint(event) {
+      if (points.length >= 4) return;                     // 點滿了：要改就按「重新點」
+      const box = image.getBoundingClientRect();
+      const x = Math.round(((event.clientX - box.left) / box.width) * config.width);
+      const y = Math.round(((event.clientY - box.top) / box.height) * config.height);
+      points.push([Math.min(Math.max(x, 0), config.width), Math.min(Math.max(y, 0), config.height)]);
+      drawFrame();
+    }
+    function startFraming() {
+      if (imageFailed) return;                            // 原圖沒載入，沒辦法對照著框
+      points = [];
+      frameBar.classList.remove('d-none');
+      layers.screen.style.display = 'none';               // 先藏起自動找的框，免得跟新框混在一起
+      drawFrame();
+      frameBar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    function stopFraming() {
+      points = [];
+      frameLayer.replaceChildren();
+      frameBar.classList.add('d-none');
+      const toggle = root.querySelector('[data-m2-layer="screen"]');
+      layers.screen.style.display = toggle && toggle.checked ? '' : 'none';
+    }
+    root.querySelectorAll('[data-m2-manual-screen]').forEach((button) => button.addEventListener('click', startFraming));
+    document.getElementById('m2-frame-reset').addEventListener('click', () => { points = []; drawFrame(); });
+    document.getElementById('m2-frame-cancel').addEventListener('click', stopFraming);
+    frameSubmit.addEventListener('click', async () => {
+      if (points.length !== 4) return;
+      frameSubmit.disabled = true;
+      frameSubmit.textContent = '辨識中…';
+      const errorBox = document.getElementById('m2-ocr-error');
+      errorBox.classList.add('d-none');
+      try {
+        const response = await fetch(config.manualScreenUrl, {
+          method: 'POST', credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ screen_region: points }),
+        });
+        const json = await response.json().catch(() => null);
+        if (response.ok) {
+          flashAfterReload(true, `✔ ${config.actorName}：已用手動框選的螢幕範圍重新辨識`);
+          window.location.reload();
+          return;
+        }
+        errorBox.textContent = `重新辨識沒有成功：${json && json.error ? json.error.message : `伺服器回應 ${response.status}`}`;
+      } catch {
+        errorBox.textContent = '重新辨識沒有成功：連不上伺服器，請稍後再試';
+      }
+      errorBox.classList.remove('d-none');               // 失敗時點好的四個角保留，可以改一改再送
+      frameSubmit.disabled = false;
+      frameSubmit.textContent = '用這個範圍重新辨識';
+    });
+  }
 
   // ---------- 4. 覆核 ----------
   const form = document.getElementById('m2-review-form');

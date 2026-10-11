@@ -66,6 +66,14 @@ from app.modules.evidence_ocr import screen
 
 # 整張照片的灰階標準差小於這個值，而且找不到螢幕 → 空白（空白負例 10.9～12.2；其他找不到螢幕的照片 39～49）
 BLANK_MAX_STD = 20.0
+# 框（或找）到螢幕，但裡面一個像字的區塊都沒有、而且螢幕區域亮度範圍小於這個值 → 空白（第 6 步人工框選）
+# （development 人工框選：空白負例 NEG-004、009、014 都是 35；框裡沒有字但不是空白的 NEG-006 117、NEG-011 122、PHONE-008 125；
+#   取中間 76）。自動找螢幕至少要 MIN_TEXT_MARKS 個像字的區塊才算找到，所以這條只有人工框選會走到。
+BLANK_SCREEN_MAX_CONTRAST = 76.0
+# 上面的條件還要加上「不是模糊」：框裡的螢幕銳利度 ≥ SCREEN_BLUR_MIN_SHARPNESS（空白螢幕只有雜訊，變化相對亮度範圍很陡，
+# 開發組 NEG-004、009、014 都是 1.0；嚴重模糊的螢幕內容被抹平，測試用的高斯模糊 61 只有 0.16），
+# 或螢幕幾乎完全同一個顏色（亮度範圍小於這個值，量不出銳利度）。組長 10/11 第 4 點：不能把模糊或辨識失敗當成空白
+BLANK_FLAT_MAX_CONTRAST = 10.0
 # 找不到螢幕時，整張照片的邊緣銳利度小於這個值 → 模糊（失焦負例 0.08、0.30；可讀的手機照片最低 0.38）
 BLUR_MIN_SHARPNESS = 0.33
 # 找得到螢幕時，螢幕區域的邊緣銳利度小於這個值 → 模糊（quality-v3；development：可讀手機照片最低 0.623、晃動負例 0.502）
@@ -277,6 +285,15 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
     判斷順序：空白 → 模糊 → 過曝 → 找不到螢幕（前面的成立就不再往下看，給使用者一個最主要的原因）。
     """
     if not metrics.screen_found and metrics.whole_std < BLANK_MAX_STD:
+        return _report("needs_recapture", ["blank"], metrics, ["blank"])
+    # 第 6 步人工框選：框了螢幕就不會走到上面那一行，所以另外依「螢幕影像本身」判斷空白（不是看 OCR 有沒有讀到字）：
+    #   影像裡沒有像字的形狀（text_marks，OpenCV 找的連通區塊）、亮度範圍很小，而且不是模糊（或幾乎完全同一個顏色）。
+    # 要放在模糊前面：整片同一個顏色的螢幕量不到邊緣，銳利度是 0，會被誤判成模糊。
+    # 自動找到的螢幕一定有字（至少 MIN_TEXT_MARKS 個像字的區塊），不受影響，所以 quality 版號不變（仍是 v4）
+    if (metrics.screen_found and metrics.text_marks == 0
+            and metrics.screen_contrast is not None and metrics.screen_contrast < BLANK_SCREEN_MAX_CONTRAST
+            and (metrics.screen_contrast < BLANK_FLAT_MAX_CONTRAST
+                 or (metrics.screen_sharpness or 0.0) >= SCREEN_BLUR_MIN_SHARPNESS)):
         return _report("needs_recapture", ["blank"], metrics, ["blank"])
     # quality-v3：找得到螢幕就只看螢幕區域，找不到才看整張照片（見檔案開頭 blur）
     blurred = (metrics.screen_sharpness < SCREEN_BLUR_MIN_SHARPNESS if metrics.screen_found

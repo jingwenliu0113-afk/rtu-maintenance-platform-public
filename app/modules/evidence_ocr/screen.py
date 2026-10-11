@@ -37,11 +37,13 @@ M2 改良版第一段：在照片裡找出設備螢幕、轉正（透視校正�
 
 限制（誠實說明）：
     - 螢幕在照片裡很小（開發組 003、012、015 只占整張的 0.6%～1%）時，挑到的四邊形可能只框到螢幕的一部分或多框一圈。
-    - 這是「找四邊形」的方法，曲面螢幕或螢幕被手指擋住一角時會不準。找不到時，人工框選螢幕是第 6 步的人工降級。
+    - 這是「找四邊形」的方法，曲面螢幕或螢幕被手指擋住一角時會不準。找不到或找錯時，用人工框選螢幕
+      （check_manual_region、screen_from_region；第 6 步的人工降級）。
     - 參數（門檻間隔、3%～15%、95%）是看開發組（development）調的；驗證組和鎖定測試組沒有拿來調。
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import cv2
 import numpy as np
@@ -511,6 +513,111 @@ def scoring_views(pixels: np.ndarray, quads: list[np.ndarray]) -> list[np.ndarra
     return views
 
 
+# ---------------------------------------------------------------------------
+# 人工框選螢幕（docs/02 第 7.2 節第 1 點「螢幕區域定位／人工框選備援」、第 10 節；組長 10/10）
+# 自動找不到螢幕（或找錯）時，使用者在覆核頁點出螢幕四個角，辨識改用這個範圍。
+# ---------------------------------------------------------------------------
+
+# 框太小就不可能是讀得出字的螢幕：面積至少占照片 0.1%，而且每一邊至少 20 像素。
+# 原本是 1%（沒有依據），開發組手機照片的螢幕最小只占 0.6% 左右（PHONE-003、012 等），合法的框會被擋下（組長 10/11 後修正）
+MANUAL_MIN_AREA_RATIO = 0.001
+MANUAL_MIN_SIDE = 20
+
+MANUAL_REGION_MESSAGES = {
+    "bad_shape": "螢幕範圍要剛好 4 個點，每個點是 [x, y] 兩個數字",
+    "outside_image": "螢幕範圍的點超出照片範圍，請在照片裡面點",
+    "not_convex": "四個點連不成正常的四邊形（有點重疊、三點在一直線上或凹進去），請重新點螢幕的四個角",
+    "too_small": "框的範圍太小，請框出整個螢幕",
+}
+
+
+class ManualRegionError(ValueError):
+    """人工框的四個角不合格。reason 是代號（MANUAL_REGION_MESSAGES 的 key），message 是給使用者看的說明。"""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        self.message = MANUAL_REGION_MESSAGES[reason]
+        super().__init__(self.message)
+
+
+def order_quad(points: Any) -> np.ndarray:
+    """
+    人工框的四個角排序（組長 10/11）：先沿外框排好四個頂點，再決定起點和方向。回傳 float32 的 4×2 陣列。
+
+      1. 沿外框排：以四點的重心為中心，照角度由小到大排（圖片座標 y 往下，角度變大＝畫面上順時針）。
+         凸四邊形不管使用者從哪個角開始、照什麼順序點（連成交叉也一樣），排出來都是沿著外框的順序。
+      2. 起點：四條邊裡「中點最高」的那條邊（中點 y 最小；一樣高時取中點比較左的）當成上邊，從它的左端開始，順時針：
+         排出來是「左上、右上、右下、左下」（screen_region、透視轉換都用這個順序）。
+
+    為什麼不用 order_corners（x+y 最小當左上角）：螢幕轉 45 度左右時，兩個角的 x+y 一樣，
+    會挑到同一個點兩次，合法的凸四邊形被誤擋（組長測到 [[640,180],[940,480],[640,780],[340,480]]）。
+    自動找螢幕仍用 order_corners（它的候選本來就不會轉這麼多），這裡只用在人工框選；檢查和轉正用同一個排序。
+    限制：螢幕轉超過 45 度時，「哪一邊是上邊」只能照畫面上最高的那條邊決定，轉正後的字可能是側的。
+    """
+    pts = np.asarray(points, dtype=np.float64).reshape(4, 2)
+    center = pts.mean(axis=0)
+    ordered = pts[np.argsort(np.arctan2(pts[:, 1] - center[1], pts[:, 0] - center[0]), kind="stable")]
+    mids = [((ordered[i] + ordered[(i + 1) % 4]) / 2) for i in range(4)]
+    top = min(range(4), key=lambda i: (mids[i][1], mids[i][0]))
+    return np.roll(ordered, -top, axis=0).astype(np.float32)
+
+
+def _is_strictly_convex(quad: np.ndarray) -> bool:
+    """
+    排好的四邊形是不是「嚴格凸」：每個轉角都往同一個方向轉（外積都大於 0），而且四點都不一樣。
+    有點重疊、三點在一直線上（外積 0）、凹進去（有一個外積是負的）都不算。
+    """
+    q = quad.astype(np.float64)
+    crosses = [np.cross(q[(i + 1) % 4] - q[i], q[(i + 2) % 4] - q[(i + 1) % 4]) for i in range(4)]
+    return all(cross > 0 for cross in crosses)
+
+
+def check_manual_region(points: Any, width: int, height: int) -> np.ndarray:
+    """
+    檢查使用者框的四個角，回傳排好順序（左上、右上、右下、左下）的四邊形。不合格丟 ManualRegionError。
+
+    檢查順序：
+      1. 剛好 4 個 [x, y]，都是正常的數字
+      2. 每個點都在照片裡（0 ≤ x ≤ 寬、0 ≤ y ≤ 高；剛好在邊上可以，近拍時螢幕會貼到照片邊緣）
+      3. 沿外框排序（order_quad）：使用者從哪個角開始、照什麼順序點都可以。
+         排好後要是嚴格凸四邊形（_is_strictly_convex）；有點重疊、三點在一直線上、凹四邊形 → 擋下
+      4. 面積至少占照片 MANUAL_MIN_AREA_RATIO、每一邊至少 MANUAL_MIN_SIDE 像素
+    """
+    try:
+        pts = np.asarray(points, dtype=np.float64)
+    except (TypeError, ValueError):                 # 不是數字（例如 "x"）、每個點的數字個數不一樣、根本不是清單
+        raise ManualRegionError("bad_shape") from None
+    if pts.shape != (4, 2) or not np.all(np.isfinite(pts)):
+        raise ManualRegionError("bad_shape")
+    if (pts[:, 0] < 0).any() or (pts[:, 0] > width).any() or (pts[:, 1] < 0).any() or (pts[:, 1] > height).any():
+        raise ManualRegionError("outside_image")
+    quad = order_quad(pts)
+    if not _is_strictly_convex(quad):
+        raise ManualRegionError("not_convex")
+    sides = [np.linalg.norm(quad[(i + 1) % 4] - quad[i]) for i in range(4)]
+    if cv2.contourArea(quad) < MANUAL_MIN_AREA_RATIO * width * height or min(sides) < MANUAL_MIN_SIDE:
+        raise ManualRegionError("too_small")
+    return quad
+
+
+def screen_from_region(pixels: np.ndarray, quad: np.ndarray) -> ScreenResult:
+    """
+    用人工框的四個角（原圖座標，已經過 check_manual_region）組成跟 find_screen 一樣的結果，後面的流程才能共用。
+
+    字高的量法跟 find_screen 挑候選時完全一樣：把框轉正成計分用的小圖，數裡面像一排排字的區塊、取高度中位數，
+    再換算回原圖像素。框裡面找不到字（例如框到牆壁）時字高是 0，之後品質檢查會判不能用。
+    candidates 是 0：沒有自動產生任何候選。
+    排序用 order_quad（跟 check_manual_region 同一套；已經排好的四邊形再排一次結果不變），轉正跟檢查的順序一致。
+    """
+    quad = order_quad(quad)
+    score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
+    score_gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
+    warped = warp_quad(score_gray, quad * score_scale, SCORE_WARP_WIDTH)
+    marks = count_text_marks(warped) if warped is not None else TextMarks()
+    char_height = marks.median_height * quad_size(quad)[0] / SCORE_WARP_WIDTH
+    return ScreenResult(quad=quad, text_marks=marks.count, char_height=char_height, candidates=0)
+
+
 def clip_quad(quad: np.ndarray, width: int, height: int) -> list[list[int]]:
     """
     四邊形轉成契約的 screen_region 格式 [[x, y], …]（整數），每個點限制在圖片裡（TODO.md：screen_region 不能超出圖片）。
@@ -540,3 +647,16 @@ def map_box_to_original(box: list[int], inverse: np.ndarray, width: int, height:
         clipped[3] = min(clipped[1] + 1, height)
         clipped[1] = clipped[3] - 1
     return clipped
+
+
+def map_quad_to_original(box: list[int], inverse: np.ndarray, width: int, height: int) -> list[list[int]]:
+    """
+    把「轉正後的圖」上的框，四個角各自映回原圖，回傳斜四邊形 [[x, y] × 4]（左上、右上、右下、左下），點限制在圖片裡。
+
+    跟 map_box_to_original 的差別：那個取外框變成直立長方形（契約的 bbox 格式），斜拍時會被斜度撐大；
+    這個保留斜度，覆核頁畫框用（跟標註頁「自動換算的斜四邊形」同一套透視換算），框才貼得住斜拍的字。
+    """
+    x0, y0, x1, y1 = box
+    corners = np.array([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], dtype=np.float32)
+    mapped = cv2.perspectiveTransform(corners, inverse)[0]
+    return [[int(round(min(max(x, 0), width))), int(round(min(max(y, 0), height)))] for x, y in mapped]

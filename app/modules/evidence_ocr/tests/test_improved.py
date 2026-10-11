@@ -256,7 +256,7 @@ def test_two_different_alarm_codes_are_a_conflict():
 
 def test_alarm_none_together_with_an_alarm_code_is_a_conflict():
     """
-    組長 10/11（ALARM NONE 與 E 碼衝突，回補 #63）：畫面同時讀到「ALARM NONE」和「ALARM E07」是互相矛盾，
+    組長 10/11 第 5 點（ALARM NONE 與 E 碼衝突）：畫面同時讀到「ALARM NONE」和「ALARM E07」是互相矛盾，
     不能輸出 E07、也不能當成沒有警報；警報碼不輸出、標 needs_review、交人工對照原圖（gate-v2）。
     """
     result = run(ocr=fake_ocr([["ALARM", "NONE"], ["ALARM", "E07"], ["SAT", "12.4", "C"]]), thresholds=LOW)
@@ -268,7 +268,7 @@ def test_alarm_none_together_with_an_alarm_code_is_a_conflict():
 
 
 def test_alarm_none_together_with_an_unreadable_alarm_line_is_a_conflict():
-    """「ALARM NONE」加上讀不懂的「ALARM E0?」：不能因為有 NONE 就當成沒有警報（之前會 status=success）。"""
+    """「ALARM NONE」加上讀不懂的「ALARM E0?」：不能因為有 NONE 就當成沒有警報。"""
     result = run(ocr=fake_ocr([["ALARM", "NONE"], ["ALARM", "E0?"], ["SAT", "12.4", "C"]]), thresholds=LOW)
     assert result.data["alarm_code"] is None
     assert result.status == "needs_review"

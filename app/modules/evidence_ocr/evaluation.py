@@ -65,7 +65,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from app.modules.evidence_ocr import baseline, improved, ocr_engine
+from app.modules.evidence_ocr import baseline, improved, ocr_engine, screen
 from app.modules.evidence_ocr.image_files import check_image
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -244,10 +244,67 @@ def run_improved_without_thresholds(pixels: np.ndarray) -> MethodOutput:
     return MethodOutput(result.data, result.status, result.processing_ms, result.model_version, result.warnings)
 
 
-# 比較的設定（docs/02 第 7.2 節第 5 點：至少 raw baseline 和完整流程兩組；第三組是拿掉信心門檻的對照）
+def run_improved_manual_screen(pixels: np.ndarray, row: dict[str, Any]) -> MethodOutput:
+    """
+    改良版，但螢幕用「標註的螢幕四個角」當人工框（第 6 步人工框選螢幕；組長 10/10：人工框選的成績另外列）。
+
+    模擬「使用者在覆核頁手動框出螢幕、再重新辨識」：看螢幕框對了之後，品質檢查、轉正、OCR、門檻能讀到多少。
+    標註沒有螢幕（非設備畫面，screen_region 是 null）的照片，使用者也框不出螢幕，所以照常自動找。
+    這一欄用到了答案（標註的螢幕位置）當輸入，**不是模型自己的成績**，只能另外列、不能拿來宣稱達標。
+    """
+    region = (row.get("ground_truth") or {}).get("screen_region")
+    quad = None
+    if region:
+        # 跟 API 同一套座標檢查：API 會擋下的框（例如螢幕轉超過 45 度，排序後連不成四邊形），使用者在畫面上也送不出，
+        # 就照常自動找螢幕（validation NEG-018 曾因此除以零當掉）
+        height, width = pixels.shape[:2]
+        try:
+            quad = screen.check_manual_region(region, width, height)
+        except screen.ManualRegionError:
+            quad = None
+    result = improved.run_improved(pixels, evidence_id="(evaluation)", sha256="(evaluation)", screen_region=quad)
+    return MethodOutput(result.data, result.status, result.processing_ms, result.model_version, result.warnings)
+
+
+# 這個方法除了照片，還要那一張的標註（用標註的螢幕位置）；call_runner 看到這個標記就多傳一個 row
+run_improved_manual_screen.uses_label = True
+
+
+def call_runner(runner: MethodRunner, pixels: np.ndarray, row: dict[str, Any]) -> MethodOutput:
+    """跑一個方法：大部分只要照片；標了 uses_label 的（人工框選螢幕）另外給那一張的標註。"""
+    if getattr(runner, "uses_label", False):
+        return runner(pixels, row)
+    return runner(pixels)
+
+
+def manual_screen_fallbacks(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]) -> list[str]:
+    """
+    人工框選那一欄裡，「標註有螢幕、但沒有用人工框」的照片（標註的框被座標檢查擋下，改用自動找螢幕）。
+    組長 10/11：這些要明確標示，不能當成人工框選成功；標註本來就沒有螢幕的（非設備畫面）不算，那種本來就不框。
+    """
+    return [row["image_id"] for row in rows
+            if (row.get("ground_truth") or {}).get("screen_region")
+            and outputs[row["image_id"]].data.get("screen_source") != "manual"]
+
+
+def manual_fallback_note(report: dict[str, Any]) -> str:
+    """報告上「人工框選失敗、改用自動找螢幕」的說明（沒有人工框選那一欄就回空字串）。"""
+    result = report["methods"].get("improved_manual_screen")
+    if result is None:
+        return ""
+    fallbacks = result.get("manual_screen_fallbacks") or []
+    listed = "、".join(fallbacks) if fallbacks else "（沒有）"
+    return (f"- 人工框選那一欄裡，標註的框被座標檢查擋下、改用自動找螢幕的照片：{listed}。"
+            "這些照片的結果是自動找螢幕的，不算人工框選成功。")
+
+
+# 比較的設定（docs/02 第 7.2 節第 5 點：至少 raw baseline 和完整流程兩組；第三組是拿掉信心門檻的對照；
+# 第四組是人工框選螢幕（第 6 步，成績另外列，不是模型原始成績）
 METHODS: dict[str, MethodRunner] = {"baseline": run_baseline_method, "improved": run_improved_method,
-                                    "improved_no_threshold": run_improved_without_thresholds}
-METHOD_LABELS = {"baseline": "baseline", "improved": "改良版", "improved_no_threshold": "改良版（未套門檻）"}
+                                    "improved_no_threshold": run_improved_without_thresholds,
+                                    "improved_manual_screen": run_improved_manual_screen}
+METHOD_LABELS = {"baseline": "baseline", "improved": "改良版", "improved_no_threshold": "改良版（未套門檻）",
+                 "improved_manual_screen": "改良版（人工框選螢幕）"}
 
 
 def run_method(rows: list[dict[str, Any]], runner: MethodRunner,
@@ -260,11 +317,11 @@ def run_method(rows: list[dict[str, Any]], runner: MethodRunner,
     warmup: dict[str, Any] = {"image_id": None, "processing_ms": None}
     if rows:
         started = time.perf_counter()
-        first = runner(load(rows[0]))
+        first = call_runner(runner, load(rows[0]), rows[0])
         warmup = {"image_id": rows[0]["image_id"], "processing_ms": first.processing_ms,
                   "wall_ms": round((time.perf_counter() - started) * 1000)}
     for row in rows:
-        outputs[row["image_id"]] = runner(load(row))
+        outputs[row["image_id"]] = call_runner(runner, load(row), row)
     return outputs, warmup
 
 
@@ -442,7 +499,10 @@ def markdown_report(report: dict[str, Any]) -> str:
              f"- 信心門檻：警報碼 {report['run']['thresholds']['alarm_code']}、讀值 {report['run']['thresholds']['reading']}"
              f"（{report['run']['thresholds']['version']}，由驗證組選出）",
              "- 這是「本 PoC 測試結果」，不代表真實工廠的準確率（docs/02 第 9 節）。",
-             "- 契約門檻只看 holdout 的正式結果；development、validation 的數字只供開發參考。", "",
+             "- 契約門檻只看 holdout 的正式結果；development、validation 的數字只供開發參考。",
+             "- 人工框選螢幕的成績另外列：「改良版（人工框選螢幕）」用標註的螢幕四個角代替自動找螢幕，模擬使用者手動框選"
+             "（第 6 步）；用到了答案當輸入，不是模型原始成績，「改良版達標」只看自動找螢幕的改良版。",
+             *([note] if (note := manual_fallback_note(report)) else []), "",
              "## 契約第 9 節指標", "",
              "| 指標 | 契約門檻 | " + " | ".join(labels) + " | 改良版達標 |",
              "|---|---|" + "---|" * len(names) + "---|"]
@@ -513,6 +573,9 @@ def evaluate(split: str, *, final_holdout: bool = False, labels_file: Path = LAB
             "warmup": warmup,
             "metrics": compute_metrics(rows, outputs),
             "failures": failure_cases(rows, outputs),
+            # 人工框選那一欄：框被擋下、改用自動找螢幕的照片（明確標示，不算人工框選成功）
+            **({"manual_screen_fallbacks": manual_screen_fallbacks(rows, outputs)}
+               if runner is run_improved_manual_screen else {}),
             "per_image": {image_id: {"status": o.status, "processing_ms": o.processing_ms, "warnings": o.warnings,
                                      "data": o.data} for image_id, o in outputs.items()},
         }

@@ -88,6 +88,7 @@
 | `quality_status` | `readable`、`needs_recapture`、`unrelated` | 不可讀或無關圖片不得輸出高信心警報碼 |
 | `quality_issues` | string array | `blur`、`glare`、`overexposed`、`skew`、`cropped`、`too_small`、`blank`（螢幕沒有顯示）、`screen_not_found`（系統自動找不到螢幕，只由系統輸出、不用於人工標註）等白名單值 |
 | `screen_region` | polygon \| null | 影像座標；找不到時為 `null` |
+| `screen_source` | `auto`、`manual` \| null | `screen_region` 的來源：`auto` 系統自動找螢幕（**自動找不到螢幕時也是 `auto`**，此時 `screen_region` 為 `null`、`quality_issues` 含 `screen_not_found`）；`manual` 使用者手動框選螢幕後重新辨識（第 10 節）；`null` 表示沒有找螢幕（baseline）或還沒辨識。只表示框選來源，**不代表辨識成功** |
 | `raw_text` | string | 全文辨識引擎（主引擎）的原文，不改字、不刪字；同一行用空白、不同行用換行接起；沒讀字或結果為空時為空字串 |
 | `recognized_text` | string | 完整全文：`raw_text` 經影像重辨識（第 7.2 節第 7 點）**逐字替換同一個字的位置**後的結果；沒有替換時等於 `raw_text`；沒讀字時為空字串。不得由 `alarm_code`、`readings` 拼回，也不得為了配合它們改寫或刪除其他文字 |
 | `normalized_text` | string | 只對 `recognized_text` 做轉大寫、空白合併，不做其他修改 |
@@ -114,7 +115,7 @@ OpenAPI 文件是唯一介面真相。所有端點使用 `/api/v1`；任何欄�
 | Method | Path | 用途 |
 |---|---|---|
 | `POST` | `/api/v1/cases/{case_id}/evidence/images` | 上傳圖片、驗證檔案、計算雜湊並建立 `evidence_id` |
-| `POST` | `/api/v1/evidence/{evidence_id}/ocr` | 執行品質檢查、畫面校正、OCR 與結構化解析 |
+| `POST` | `/api/v1/evidence/{evidence_id}/ocr` | 執行品質檢查、畫面校正、OCR 與結構化解析；選填 body `{"screen_region": [[x, y] × 4]}` 用人工框選的螢幕範圍重新辨識（第 10 節） |
 | `GET` | `/api/v1/evidence/{evidence_id}` | 取得原圖中繼資料、OCR 結果、信心與覆核狀態 |
 | `PATCH` | `/api/v1/evidence/{evidence_id}/review` | 人工確認、修正、駁回或要求重拍，寫入稽核紀錄 |
 | `GET` | `/api/v1/cases/{case_id}/evidence` | 列出案件證據，供後續模組依 `evidence_id` 引用 |
@@ -346,7 +347,7 @@ CER 報兩種，用**同一個正規化函式**（轉大寫、空白合併）、
 | 失敗情境 | 系統行為 | 人工降級 |
 |---|---|---|
 | 嚴重模糊、反光、過曝或裁切 | `needs_recapture`，不輸出警報碼與讀值 | 顯示具體重拍指示：靠近、對焦、避開反光、完整框入畫面 |
-| 找不到螢幕或透視校正失敗 | 保留原圖及錯誤原因，不套用錯誤 ROI | 讓使用者手動畫出螢幕區域後重新辨識 |
+| 找不到螢幕或透視校正失敗 | 保留原圖及錯誤原因（`screen_not_found`），不套用錯誤 ROI | 讓使用者手動畫出螢幕區域後重新辨識：OCR 端點選填 `screen_region`（原圖座標四個角、順序不限）；先檢查權限再檢查座標（超出照片、連不成四邊形、框太小回 400 `INVALID_SCREEN_REGION`）；框選後照常做品質檢查；每次重跑另留一筆 OCR 紀錄；回應 `screen_source="manual"`、`model_version` 寫 `screen-manual`；評估的人工框選成績另外列（用標註框模擬人工輸入、不算模型原始成績、不用來判定達標） |
 | OCR 低信心或警報碼格式衝突 | `alarm_code=null` 或標示需人工覆核，不用 regex 強行修正 | 人工對照原圖輸入，保留修正前後值 |
 | OCR 引擎未載入、逾時或記憶體不足 | 回傳可重試錯誤，不丟失原圖與 `evidence_id` | 使用 CPU／穩定 OCR fallback；仍失敗則人工輸入 |
 | 非設備畫面或可能含敏感內容 | 標示 `unrelated`，不送後續模型 | 人工刪除或改傳正確照片；日誌不保存可辨識影像內容 |
@@ -429,5 +430,6 @@ Gate 是「可執行成果」，不是口頭進度。未附程式、測試、資
 |---|---|---|
 | 2026-10-05 | 新增 `alarm_box`、`text_blocks`；解析規則 `regex-v2` | 組長 10/5 |
 | 2026-10-11 | 新增 `recognized_text`、`tesseract_text`、`text_source`、`text_rereads`；`raw_text` 定義為主引擎原文；`normalized_text` 改為只對 `recognized_text` 正規化；`text_blocks` 改為跟 `recognized_text` 一致；`model_version` 照實際設定（加 `text-v1`，沒有重辨識寫 `reread-none`）；第 7.2 節第 7 點點陣模板是新增辨識方法與限制；第 9 節兩種 CER | 組長 10/10 第 D、E 點、10/11 定案 |
+| 2026-10-11 | 新增 `screen_source`（`auto`／`manual`／`null`）；OCR 端點新增選填 body `screen_region`（人工框選螢幕） | 組長 10/10 第 6 步做法、10/11 同意（第 3 點） |
 | 2026-10-11 | 把關規則 `gate-v1`：點陣模板認不出來的警報碼／讀值獨立攔下、不輸出，標 `needs_review`（不靠信心門檻）；`model_version` 加 `gate-v1` 一段 | 組長 10/11 第 2 點（在 c44dbac 重現門檻 0.00 時仍輸出） |
-| 2026-10-11 | 把關規則 `gate-v2`：同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）判成衝突，警報碼不輸出、標 `needs_review`（#63 先回補，同步 main 時跟 gate-v1 合併） | 組長 10/11（ALARM NONE 與 E 碼衝突） |
+| 2026-10-11 | 把關規則 `gate-v2`：同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）判成衝突，警報碼不輸出、標 `needs_review`；`model_version` 的把關段改寫 `gate-v2` | 組長 10/11 第 5 點（ALARM NONE 與 E 碼衝突） |
