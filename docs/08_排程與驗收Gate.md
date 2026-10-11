@@ -67,12 +67,12 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [x] 各模組測試集（holdout／locked test／test manifest）已鎖定，之後不得更動，也不得用來調整。（10/10 核對：M1 holdout 25、M2 holdout 30（#32 已合併）、M3 test 13 檔、M4 holdout 20 題、M5 holdout 20 情境，都在 `data_factory/releases/draft-v001`）
 - [x] 每位 owner 固定 request／response schema、欄位型別、錯誤、timeout 與 fallback。（`docs/openapi.json`＋`tests/contract` 自動檢查；M2 的逾時／失敗處理是第 6 步，還沒做，見 G4）
 - [x] 每位 owner 建立至少一個成功、一個失敗、一個邊界 test fixture，並寫明資料來源、baseline、AI 方法、指標、三種預期失敗案例與風險。（10/10：測試都有（M1 15、M2 17、M3 12、M4 7、M5 10 個測試檔）；失敗案例與風險 M1、M3、M5 的 REPORT 有。10/11：M2 REPORT（#63：資料、方法、指標、4 類失敗案例、限制）、M4 REPORT（#66、#76：12 個失敗案例、限制）都合併了 → 打勾）
-- [x] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。（`tests/e2e/test_golden_case_flow.py`：M1 真 API（#68）、M3／M4／M5 真 API，同一 case_id 走到 CLOSED；M2 仍略過）
+- [x] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。（`tests/e2e/test_golden_case_flow.py`：M1 真 API（#68）、M3／M4／M5 真 API，同一 case_id 走到 CLOSED；M2 仍略過）（→ 10/11：M2 也改真 API——上傳 Golden 照片、辨識、人工確認，五個模組同一個 case_id 走到 CLOSED）
 - [x] 五個非 AI baseline 均能從 API 執行，不只存在 notebook。（M1 規則版＝正式 API；M2 Tesseract baseline `POST /evidence/{id}/ocr`（#32、#34）；M3 規則版 `POST /fault-analyses`；M4 規則版 `POST /knowledge-queries`；M5 規則版草稿）
 - [x] 五個獨立頁面可輸入 fixture、顯示輸出、信心／證據及錯誤。（`/demo/intake`、`/demo/evidence`（#34、#61）、`/demo/fault-analysis`、`/demo/knowledge`、`/demo/supervisor/work-orders`；`tests/common/test_web.py` 檢查導覽與版型）
 - [x] baseline 測試集、評估腳本與第一版量化結果可重跑。（M1 `evaluate.py`、M3 `pipeline/evaluate.py`、M4 `evaluate.py`、M5 `compare.py` 可重跑；M2 `evaluation.py`（#63）10/11 已合併 → 打勾）
 - [x] 成功與錯誤 envelope 全數通過契約測試。
-- [x] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。（`tests/e2e`，10/10 Mac 整套 1666 passed；M2 步驟略過）
+- [x] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。（`tests/e2e`，10/10 Mac 整套 1666 passed；M2 步驟略過）（→ 10/11：M2 不再略過）
 - [x] Mac 進行輕量啟動、API、DB、資產路徑檢查。
 - [x] 三模型 bake-off 已於 2026-09-23 在同一正式 Mac、同一凍結測試集完成並記錄於 `11` 第 8 節：active `gemma4:12b-it-q4_K_M`（M4、M5）、備用 `qwen3.5:9b-q4_K_M`、`qwen3:8b` 淘汰、M1 走 deterministic fallback；exact tag 與 digest 已鎖定，不使用 `latest`。同一時間只能有一個 current active model。
 - [x] 組長（可用 AI）完成共用 LLM 介面 `app/common/llm.py`（timeout、schema 驗證、fallback 切換），供 M4、M5 在 G3 使用。
@@ -98,7 +98,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [x] 每題至少記錄三個失敗案例；不能只挑成功案例。（10/11：M1 `FAILURE_CASES.md`、M2 REPORT §4（4 類）、M3 REPORT §4、M4 REPORT §7（12 個）、M5 REPORT §6）
 - [x] 每題輸出版本、處理時間、證據與 `needs_human_review`。（共同 envelope，`tests/contract/test_envelope.py`）
 - [ ] 真實 LINE webhook 能建立非敏感案件；本機模擬器走相同 normalization layer。
-- [ ] 第一輪五個真實模組串接完成，禁止再用 mock 假裝 AI v1。
+- [x] 第一輪五個真實模組串接完成，禁止再用 mock 假裝 AI v1。（10/11：`tests/e2e/test_golden_case_flow.py` 五個模組都呼叫真的 API，同一個 case_id：M1 報修 → M2 上傳照片、辨識、人工確認（#85 寫進共用資料庫）→ M3 分析 → M4 查手冊 → M5 用這四筆產生建議、照建議建立草稿（草稿引用四筆紀錄）→ 結案。M4 在自動檢查上用合成迷你手冊（手冊 PDF 不放 repo）；用真手冊的完整一次在正式 Mac 跑，見 G4）
 
 證據連結／備註（10/10 核對）：沒勾的原因——Golden Case 仍是草稿（等 M2 #63 確認 E23、M4 用 Golden 流程確認 Q-001）；M2 改良版在 #63 待修；失敗案例 M2（#63）、M4（REPORT 還沒有）未齊；真實 LINE 官方帳號還沒實測（模擬器與同一 normalization 有，`app/modules/intake/line.py`）；M2 照片還存檔案、沒寫共用 evidence 表，所以「五個真實模組串接」還差 M2。
 
