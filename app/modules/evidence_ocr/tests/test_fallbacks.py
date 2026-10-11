@@ -29,6 +29,15 @@ BLUR_KERNEL = 31
 
 
 @pytest.fixture(autouse=True)
+def tesseract_fields_only(monkeypatch):
+    """
+    跟 test_improved.py 一樣：這裡測的是失敗處理的流程和畫面，假 OCR 的字沒有真的畫在圖上，
+    所以關掉點陣重新認字（點陣在 test_dot_matrix.py 另外測）；不關的話，假字的位置認不出來，會被把關規則擋下。
+    """
+    monkeypatch.setattr(improved, "reread_fields", lambda image, words: (list(words), []))
+
+
+@pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     """每個測試用自己的暫存資料夾；OCR 端點用改良版（第 5 步，預設就是改良版，這裡寫明）。"""
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")

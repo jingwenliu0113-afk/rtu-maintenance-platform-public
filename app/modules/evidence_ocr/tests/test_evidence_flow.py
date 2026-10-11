@@ -56,7 +56,7 @@ def test_upload_then_ocr_returns_contract_fields(reporter):
     envelope = SuccessEnvelope.model_validate(response.json())
     assert (envelope.case_id, envelope.module, envelope.status) == (CASE_ID, "evidence_ocr", "success")
     assert envelope.needs_human_review is True
-    assert envelope.model_version == "baseline-raw+tesseract-5.5.0+regex-v2"
+    assert envelope.model_version == "baseline-raw+tesseract-5.5.0+text-v1+regex-v2"
     data = envelope.data
     assert data["evidence_id"] == evidence_id
     assert data["alarm_code"] == "E07"

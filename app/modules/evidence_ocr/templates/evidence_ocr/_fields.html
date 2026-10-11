@@ -45,6 +45,18 @@
         <span class="small ms-1">模型讀成 <del class="diff-before px-1 m2-mono">{{ field.model_value }}</del></span>
         {% endif %}
       </div>
+      {# 沒當成正式值的候選，只給覆核的人參考：信心低於門檻（第 D 點），或點陣模板認不出來（gate-v1，組長 10/11） #}
+      {% if field.candidate %}
+      <div class="small mt-1" data-m2-candidate="{{ field.key }}">
+        <span class="badge text-bg-warning">需要人工確認</span>
+        模型的候選：<span class="m2-mono fw-semibold">{{ field.candidate.value }}</span>{% if field.kind == "reading" %} {{ field.candidate.unit|unit_label }}{% endif %}
+        {% if field.candidate.reason == "reread_failed" %}
+        <span class="text-body-secondary">（點陣模板認不出來，這是主引擎讀到的「{{ field.candidate.engine_text }}」，不可信，沒有當成辨識結果；請對照原圖確認或修正）</span>
+        {% else %}
+        <span class="text-body-secondary">（信心 {{ "%.2f"|format(field.candidate.confidence) }}，低於門檻，沒有當成辨識結果；請對照原圖確認或修正）</span>
+        {% endif %}
+      </div>
+      {% endif %}
       {# 修正（按了「修正」才出現） #}
       {% if can_review %}
       <div class="m2-edit d-none mt-1">

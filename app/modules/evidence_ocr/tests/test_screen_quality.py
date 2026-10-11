@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from app.modules.evidence_ocr import preprocess, quality, screen
-from app.modules.evidence_ocr.tests.m2_images import panel_photo
+from app.modules.evidence_ocr.tests.m2_images import panel_photo, with_glare_band
 
 SKEWED = [[300, 200], [1000, 280], [980, 620], [320, 760]]
 
@@ -214,3 +214,42 @@ def test_screen_sharpness_ignores_flat_background():
     metrics = quality.measure(photo, screen.find_screen(photo))
     assert 0 < metrics.screen_sharpness <= 2
 
+
+# ---------- 讀字前的平場校正：反光、亮度不均的螢幕才做（開發組 PHONE-008） ----------
+# PHONE-008 的框是對的，但螢幕上有一大片窗戶反光，Tesseract 一個關鍵字都讀不到。
+# 平場校正每張都做會讓亮度本來就平的照片變差（開發組 PHONE-007、010），所以只在「背景起伏」大的時候做。
+
+def _dark_screen_with_text(height: int = 400, width: int = 800) -> np.ndarray:
+    """深色底、亮色字的灰階螢幕（亮度均勻），字大約 30 像素高。"""
+    image = np.full((height, width), 60, np.uint8)
+    for row in range(4):
+        cv2.putText(image, "SAT 12.8 C  OAD 35 %", (30, 80 + row * 90), cv2.FONT_HERSHEY_SIMPLEX, 1.2, 200, 3)
+    return image
+
+
+def test_background_unevenness_is_small_for_an_even_screen():
+    assert preprocess.background_unevenness(_dark_screen_with_text()) < preprocess.FLAT_FIELD_UNEVEN_LIMIT
+
+
+def test_background_unevenness_is_large_under_a_glare_band():
+    """左邊暗、右邊被反光蓋亮：背景的明暗差跟字和底色的差差不多，要判成不均。"""
+    image = _dark_screen_with_text().astype(np.float32)
+    glare = np.linspace(0, 130, image.shape[1], dtype=np.float32)[None, :]
+    uneven = np.clip(image + glare, 0, 255).astype(np.uint8)
+    assert preprocess.background_unevenness(uneven) > preprocess.FLAT_FIELD_UNEVEN_LIMIT
+
+
+def test_rectify_flattens_only_screens_with_glare():
+    photo, _ = panel_photo()
+    found = screen.find_screen(photo)
+    assert preprocess.rectify(photo, found.quad, found.char_height).params["flat_field"] is False
+
+    # 大片反光（寬 200 像素、橫過螢幕中間），像 PHONE-008 的窗戶反光。
+    # 預設 60 像素寬的細反光帶比 σ（120 像素）窄，會被模糊抹平、量不出起伏，那種情況本來就不是平場校正要處理的。
+    glared = with_glare_band(photo, offset=640, width=200)
+    found = screen.find_screen(glared)
+    rectified = preprocess.rectify(glared, found.quad, found.char_height)
+    assert rectified.params["flat_field"] is True
+    assert rectified.params["unevenness"] > preprocess.FLAT_FIELD_UNEVEN_LIMIT
+    # 做完之後背景要變平：再量一次背景起伏，要低於門檻
+    assert preprocess.background_unevenness(rectified.image) < preprocess.FLAT_FIELD_UNEVEN_LIMIT

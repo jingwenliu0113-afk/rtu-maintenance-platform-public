@@ -169,7 +169,8 @@ def _image_evidence(evidence_id: str, sha256: str) -> list[dict[str, Any]]:
 # 還沒跑過 OCR 時，契約第 4.2 節的辨識欄位先給空值，讓回應格式固定
 EMPTY_OCR_FIELDS: dict[str, Any] = {
     "quality_status": None, "quality_issues": [], "screen_region": None, "screen_source": None, "raw_text": "",
-    "normalized_text": "", "alarm_code": None, "alarm_box": None, "readings": [], "text_blocks": [],
+    "recognized_text": "", "normalized_text": "", "tesseract_text": None, "text_source": None, "text_rereads": [],
+    "alarm_code": None, "alarm_box": None, "readings": [], "text_blocks": [],
     "field_confidence": {},
     "review_status": "unreviewed",
 }
@@ -267,6 +268,11 @@ def _list_item(metadata: dict[str, Any], ocr_data: dict[str, Any], fields: dict[
 # 假資料（Golden Case 用的那一筆）
 # ---------------------------------------------------------------------------
 
+# 假資料的完整全文：跟 _mock_ocr_data 的 text_blocks 同樣的 7 行
+MOCK_RECOGNIZED_TEXT = "\n".join(["RTU CONTROL", "UNIT RTU-02", "ALARM E23", "SAT 13.9 C", "OAD 100 %", "RAT 20.2 C",
+                                   "STATUS FAULT"])
+
+
 def _mock_ocr_data(review_status: ReviewStatus = "unreviewed") -> dict[str, Any]:
     """一筆固定的 OCR 結果，欄位照 docs/02 第 4.2、5.2 節。"""
     return {
@@ -276,8 +282,15 @@ def _mock_ocr_data(review_status: ReviewStatus = "unreviewed") -> dict[str, Any]
         "quality_issues": [],
         "screen_region": [[22, 20], [618, 20], [618, 340], [22, 340]],
         "screen_source": "auto",        # 螢幕範圍從哪來：auto（自動找）、manual（人工框選，第 6 步）；baseline 是 null
-        "raw_text": "RTU CONTROL  UNIT RTU-02  ALARM E23  SAT 13.9 C  OAD 100 %  RAT 20.2 C  STATUS FAULT",
+        # 文字欄位（docs/02 第 4.2 節）：假資料不是真的辨識，沒跑 Tesseract、沒有重辨識，
+        # 來源寫 mock-v0；完整全文就是下面 text_blocks 每一行用換行接起來
+        "raw_text": MOCK_RECOGNIZED_TEXT,
+        "recognized_text": MOCK_RECOGNIZED_TEXT,
         "normalized_text": "RTU CONTROL UNIT RTU-02 ALARM E23 SAT 13.9 C OAD 100 % RAT 20.2 C STATUS FAULT",
+        "tesseract_text": None,
+        "text_source": {"engine": MOCK_MODEL_VERSION, "engine_mode": None, "preprocess": None, "reread": None,
+                        "composer": None},
+        "text_rereads": [],
         "alarm_code": "E23",
         # 只框警報碼那個字「E23」；這裡和 text_blocks 的每個框，都是從 Golden Case 圖片的像素實際量出來的
         "alarm_box": [163, 150, 214, 171],
@@ -363,7 +376,11 @@ OCR_RESPONSE_EXAMPLE = {
     "created_at": "2026-10-05T09:12:00+08:00",
 }
 OCR_RESPONSES: dict[int | str, dict[str, Any]] = {
-    200: {"description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）",
+    # FastAPI 產生規格檔時會把範例裡值是 null 的欄位省略，所以在說明裡列出範例裡是 null 的欄位
+    200: {"description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）。"
+                         "範例是固定假資料（mock-v0）：tesseract_text 為 null（沒跑 Tesseract），"
+                         "text_source 的 engine_mode、preprocess、reread、composer 為 null；"
+                         "規格檔產生時 null 欄位會被省略，完整欄位見 docs/02 第 4.2 節。",
           "content": {"application/json": {"example": OCR_RESPONSE_EXAMPLE}}},
 }
 

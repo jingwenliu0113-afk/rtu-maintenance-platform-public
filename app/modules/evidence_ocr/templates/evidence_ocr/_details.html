@@ -8,8 +8,15 @@
   <dt class="col-sm-3">SHA-256</dt><dd class="col-sm-9"><code class="text-break">{{ view.record.sha256 }}</code><br><span class="text-body-secondary">原檔保存不動，這個雜湊就是對原檔算的</span></dd>
   {% if view.has_ocr %}
   <dt class="col-sm-3">模型版本</dt><dd class="col-sm-9"><code>{{ view.latest.model_version }}</code>（處理 {{ view.latest.processing_ms }} ms）</dd>
-  <dt class="col-sm-3">原始文字</dt><dd class="col-sm-9"><pre class="m2-mono pre-wrap border rounded p-2 mb-0 small">{{ view.data.raw_text or "（沒有讀到字）" }}</pre></dd>
+  <dt class="col-sm-3">原始文字</dt><dd class="col-sm-9"><pre class="m2-mono pre-wrap border rounded p-2 mb-0 small">{{ view.data.raw_text or "（沒有讀到字）" }}</pre><span class="small text-body-secondary">主引擎讀到的原文，不改字</span></dd>
+  <dt class="col-sm-3">完整全文</dt><dd class="col-sm-9"><pre class="m2-mono pre-wrap border rounded p-2 mb-0 small">{{ view.data.recognized_text or "（沒有讀到字）" }}</pre><span class="small text-body-secondary">原文裡被點陣模板重新認過、而且採用的字，在同一個位置換掉</span></dd>
   <dt class="col-sm-3">正規化文字</dt><dd class="col-sm-9"><span class="m2-mono">{{ view.data.normalized_text or "—" }}</span></dd>
+  <dt class="col-sm-3">重辨識的字</dt>
+  <dd class="col-sm-9">
+    {% if view.data.text_rereads %}
+    <ul class="mb-0 ps-3">{% for item in view.data.text_rereads %}<li><span class="text-body-secondary">{{ item.field }}</span>　<span class="m2-mono">{{ item.engine_text }}</span> → <span class="m2-mono">{{ item.candidate_text if item.candidate_text is not none else "（認不出）" }}</span>　<span class="text-body-secondary">信心 {{ "%.2f"|format(item.confidence) }}・{{ "採用" if item.adopted else "沒採用，保留原字" }}・{{ item.method }}</span></li>{% endfor %}</ul>
+    {% else %}（沒有）{% endif %}
+  </dd>
   <dt class="col-sm-3">文字區塊</dt>
   <dd class="col-sm-9">
     {% if view.data.text_blocks %}

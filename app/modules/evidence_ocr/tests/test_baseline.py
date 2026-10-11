@@ -57,8 +57,24 @@ def test_nothing_found_means_no_confidence():
 
 def test_model_version_names_method_engine_and_rules():
     result = baseline.run_baseline(text_image("x"), evidence_id="e", sha256="s", ocr=fake_ocr())
-    assert result.model_version == "baseline-raw+tesseract-5.5.0+regex-v2", "引擎版本照 OCR 實際回報的，不是寫死"
+    assert result.model_version == "baseline-raw+tesseract-5.5.0+text-v1+regex-v2", "引擎版本照 OCR 實際回報的，不是寫死"
     assert result.processing_ms >= 0
+
+
+def test_text_fields_are_the_engine_text_without_rereads():
+    """
+    baseline 沒有點陣重辨識（組長 10/10 第 E 點）：recognized_text 就是引擎讀到的字照行接起來，
+    tesseract_text 等於 raw_text，text_rereads 是空的，text_source 寫明沒有前處理、沒有重辨識。
+    """
+    ocr = fake_ocr(("ALARM", 0.95), ("E07", 0.8), ("SAT", 0.9), ("12.4", 0.6), ("C", 0.9),
+                   line_of=lambda index: 1 if index < 2 else 2)
+    data = baseline.run_baseline(text_image("x"), evidence_id="e", sha256="s", ocr=ocr).data
+    assert_ocr_data(data, 1100, 160)
+    assert data["recognized_text"] == "ALARM E07\nSAT 12.4 C"
+    assert data["normalized_text"] == "ALARM E07 SAT 12.4 C"
+    assert data["tesseract_text"] == data["raw_text"] and data["text_rereads"] == []
+    assert data["text_source"] == {"engine": "tesseract-5.5.0", "engine_mode": f"psm{ocr_engine.OCR_PAGE_SEGMENTATION_MODE}",
+                                   "preprocess": None, "reread": None, "composer": "text-v1"}
 
 
 def test_default_ocr_is_the_local_engine(monkeypatch):

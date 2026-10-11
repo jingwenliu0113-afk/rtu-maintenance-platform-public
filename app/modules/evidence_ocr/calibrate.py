@@ -26,10 +26,24 @@ M2 改良版的信心門檻：只用驗證組（validation）選出來，存成 
 
 限制（要寫進報告）：
     驗證組只有 20 張（可讀 15 張），門檻的估計很粗。
-    thr-v1（2026-10-09，quality-v2）：4 個候選警報碼（全部讀對）、27 個候選讀值。
-    thr-v2（2026-10-10，quality-v3 後重選，組長要求：換了品質規則，進到候選的照片就不一樣）：
-    5 個候選警報碼（全部讀對）、29 個候選讀值（錯 14 個）；選出的數值跟 thr-v1 相同（警報碼 0.00、讀值 0.85）。
-    警報碼全對，規則選出 0.00，等於信心門檻沒有擋任何警報碼，把關靠的是「格式不對就不輸出」；
+    PR #63（只有 Tesseract）這一條：
+      thr-v1（2026-10-09，quality-v2）：4 個候選警報碼（全部讀對）、27 個候選讀值。
+      thr-v2（2026-10-10，quality-v3 後重選，組長要求：換了品質規則，進到候選的照片就不一樣）：
+      5 個候選警報碼（全部讀對）、29 個候選讀值（錯 14 個）；選出的數值跟 thr-v1 相同（警報碼 0.00、讀值 0.85）。
+      thr-v3（2026-10-10，quality-v4 後重選）：數值不變。
+    點陣分支（m2-step5-accuracy）這一條，原本也叫 thr-v2、thr-v3，跟上面撞名，2026-10-11 合併時改稱 thr-dm-*：
+      thr-dm-v2（點陣＋screen-v1）：0.00／0.00。
+      thr-dm-v3（2026-10-09，點陣模板＋三個修正＋找螢幕 screen-v2＋quality-v3）：警報碼 11 個候選全對 → 0.00；
+      讀值 41 個候選錯 1 個（錯誤率 2.4% ≤ 5%）→ 0.00。門檻 0.00 等於信心門檻沒有擋任何欄位，
+      把關靠的是「格式不對就不輸出」；development 的讀錯會照樣輸出。
+    合併 PR #63（quality-v4）之後管線又變了，而且第 5 步 E／D 點（組長 10/11）還要改，
+    方法固定後再照同一條規則用 validation 選 thr-v4。
+      thr-v4（2026-10-11，E／D 點固定後：點陣＋screen-v2＋quality-v4＋pre-v4＋text-v1）：警報碼 11 個候選全對 → 0.00；
+      讀值 41 個候選錯 1 個（2.4%）→ 0.00。候選與每個門檻的統計表跟 thr-dm-v3 相同。
+      同日加上把關規則 gate-v1（模板認不出來的欄位不輸出，組長 10/11）後照規則重跑一次：候選、統計表、數值都相同，
+      只更新記錄的 pipeline（多 gate-v1），版本名稱仍是 thr-v4。
+    警報碼全對時規則選出 0.00，等於信心門檻沒有擋任何警報碼，把關靠的是「格式不對就不輸出」；
+    不能改用 development 選門檻（契約第 6.1 節）。
     正式成績以組長在鎖定測試組跑的結果為準。
 """
 
@@ -47,9 +61,10 @@ from app.modules.evidence_ocr import evaluation, improved
 SPLIT = "validation"                 # 寫死：信心門檻只能用驗證組選
 GRID = [round(step * 0.05, 2) for step in range(21)]       # 0.00、0.05、…、1.00
 MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限（契約第 9 節高信心錯誤率 ≤ 5%）
-# thr-v1：quality-v2 時選的；thr-v2：品質檢查換成 quality-v3 後重選（組長 10/10：母體不一樣了）；
-# thr-v3：品質檢查換成 quality-v4（找不到螢幕改 needs_recapture）後照同一條規則重選
-THRESHOLDS_VERSION = "thr-v3"
+# 版本：PR #63 那一條 thr-v1（quality-v2）、thr-v2（quality-v3）、thr-v3（quality-v4）；
+# 點陣分支原本的 thr-v2、thr-v3 跟它撞名，2026-10-11 合併時改稱 thr-dm-v2、thr-dm-v3（見檔案開頭）。
+# 下一次選（點陣＋screen-v2＋quality-v4＋E／D 點的新欄位固定後）是 thr-v4
+THRESHOLDS_VERSION = "thr-v4"
 
 
 def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],

@@ -18,7 +18,8 @@ import pytest
 from app.modules.evidence_ocr import evaluation, evidence_store, improved, screen
 from app.modules.evidence_ocr.tests.conftest import CASE_OF_REPORTER_A
 from app.modules.evidence_ocr.tests.m2_images import panel_photo
-from app.modules.evidence_ocr.tests.test_fallbacks import isolated, png, upload_and_ocr, use_ocr  # noqa: F401
+from app.modules.evidence_ocr.tests.test_fallbacks import (  # noqa: F401（isolated、tesseract_fields_only 是自動套用的 fixture）
+    isolated, png, tesseract_fields_only, upload_and_ocr, use_ocr)
 from app.modules.evidence_ocr.tests.test_improved import LOW, fake_ocr
 from app.modules.evidence_ocr.tests.test_pages import login
 
@@ -120,6 +121,27 @@ def test_framed_blank_screen_is_blank_not_unrelated():
                                    screen_region=np.array(PANEL, dtype=np.float32))
     assert (result.data["quality_status"], result.data["quality_issues"]) == ("needs_recapture", ["blank"])
     assert ocr.calls == [], "空白的螢幕不讀字"
+
+
+def test_blank_is_decided_by_the_image_not_by_ocr_reading_nothing():
+    """
+    組長 10/11 第 4 點：空白要依影像內容判斷，不能因為 OCR 沒讀到字就判 blank。
+    螢幕上有字（影像裡有像字的形狀、亮度範圍大），即使 OCR 一個字都沒讀到，也不能判成 blank。
+    """
+    result = improved.run_improved(panel_photo()[0], evidence_id="e", sha256="s", ocr=fake_ocr([]), thresholds=LOW,
+                                   screen_region=np.array(PANEL, dtype=np.float32))
+    assert "blank" not in result.data["quality_issues"]
+    assert result.data["alarm_code"] is None and result.data["readings"] == []
+
+
+def test_blurred_screen_with_no_text_shapes_is_blur_not_blank():
+    """模糊到看不出字形的螢幕：亮度範圍還在（有內容），要判 blur，不能判 blank（避免把模糊當空白）。"""
+    blurred = cv2.GaussianBlur(panel_photo()[0], (61, 61), 0)
+    found = screen.screen_from_region(blurred, np.array(PANEL, dtype=np.float32))
+    result = improved.run_improved(blurred, evidence_id="e", sha256="s", ocr=fake_ocr(), thresholds=LOW,
+                                   screen_region=np.array(PANEL, dtype=np.float32))
+    assert found.text_marks == 0, "這張要測的是「看不出字形」的情況"
+    assert result.data["quality_issues"] == ["blur"]
 
 
 def test_framing_an_empty_wall_does_not_produce_values():

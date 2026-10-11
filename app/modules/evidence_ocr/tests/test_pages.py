@@ -376,6 +376,65 @@ def test_unread_values_get_a_guessed_position(monkeypatch):
     assert page.count("位置是推測的</span>") == 2, "警報碼和 OAD 兩格都標出推測的位置"
 
 
+# ---------- 組長 10/10 第 D、E 點：低信心候選、重辨識的字 ----------
+
+def fake_improved_with_reread_and_low_confidence(pixels, *, evidence_id, sha256, screen_region=None):
+    """
+    假的改良版結果：警報碼 E07 是點陣從主引擎的「E@?」認回來的（採用）；SAT 信心太低沒進正式 readings，
+    候選值只在追溯細節（details.withheld）裡。
+    """
+    from app.modules.evidence_ocr import baseline, improved
+    data = dict(baseline.run_baseline(pixels, evidence_id=evidence_id, sha256=sha256).data)
+    sat = data["readings"][0]
+    data["readings"], data["field_confidence"] = [], {"alarm_code": 0.93}
+    data["raw_text"] = data["tesseract_text"] = "ALARM E@?\nSAT 12.4 C"
+    data["text_source"] = {**data["text_source"], "reread": "dotmatrix-v4"}
+    data["text_rereads"] = [{"field": "alarm_code", "engine_text": "E@?", "engine_confidence": 0.7,
+                             "candidate_text": "E07", "confidence": 0.93, "bbox": data["alarm_box"],
+                             "method": "dotmatrix-v4", "position": {"line": 0, "word": 1}, "adopted": True}]
+    withheld = [{"field": "SAT", "reason": "low_confidence", "confidence": 0.5, "threshold": 0.8,
+                 "candidate": {**sat, "confidence": 0.5}}]
+    return improved.ImprovedResult(data=data, status="needs_review", confidence=0.93, model_version="improved+test",
+                                   processing_ms=1, warnings=[], details={"withheld": withheld})
+
+
+def test_low_confidence_candidate_and_rereads_are_shown_for_review(monkeypatch):
+    """覆核頁：低信心的 SAT 顯示候選值並標「需要人工確認」（不是正式值）；詳細資料列出完整全文和重辨識了哪些字。"""
+    from app.modules.evidence_ocr import improved
+    monkeypatch.setattr(router, "OCR_METHOD", "improved")
+    monkeypatch.setattr(improved, "run_improved", fake_improved_with_reread_and_low_confidence)
+    browser = login("supervisor_a")
+    evidence_id = ocr_done(browser)
+    assert all(r["name"] != "SAT" for r in browser.get(f"/api/v1/evidence/{evidence_id}").json()["data"]["readings"])
+    page = browser.get(f"/demo/evidence/{evidence_id}").text
+    candidate = re.search(r'data-m2-candidate="SAT">(.*?)</div>', page, re.S)
+    assert candidate and "12.4" in candidate.group(1) and "需要人工確認" in candidate.group(1)
+    assert 'data-m2-candidate="RAT"' not in page, "沒有候選的格子不顯示"
+    assert "完整全文" in page and "重辨識的字" in page
+    assert re.search(r"E@\?</span>\s*→\s*<span[^>]*>E07</span>", page), "列出主引擎原字 → 模板認的字"
+
+
+def test_failed_template_reread_is_shown_as_needing_review(monkeypatch):
+    """模板認不出警報碼（組長 10/11）：正式值是空的，覆核頁顯示主引擎讀到的原字，說明是模板認不出來、要人工確認。"""
+    from app.modules.evidence_ocr import improved
+
+    def fake(pixels, *, evidence_id, sha256, screen_region=None):     # screen_region：第 6 步人工框選，這裡不用
+        result = fake_improved_with_reread_and_low_confidence(pixels, evidence_id=evidence_id, sha256=sha256)
+        box = result.data["alarm_box"]
+        result.data.update(alarm_code=None, alarm_box=None, field_confidence={})
+        result.details["withheld"] = [{"field": "alarm_code", "reason": "reread_failed", "engine_text": "E07",
+                                       "candidate": {"value": "E07", "confidence": 0.0, "bbox": box}}]
+        return result
+
+    monkeypatch.setattr(router, "OCR_METHOD", "improved")
+    monkeypatch.setattr(improved, "run_improved", fake)
+    browser = login("supervisor_a")
+    page = browser.get(f"/demo/evidence/{ocr_done(browser)}").text
+    candidate = re.search(r'data-m2-candidate="alarm_code">(.*?)</div>', page, re.S)
+    assert candidate and "E07" in candidate.group(1) and "需要人工確認" in candidate.group(1)
+    assert "模板認不出來" in candidate.group(1) and "低於門檻" not in candidate.group(1)
+
+
 def test_screen_option_never_disappears():
     """圖層選項一直都在：baseline 沒有螢幕範圍時變灰、寫原因；有螢幕範圍（Golden Case）時可以勾。"""
     browser = login("supervisor_a")

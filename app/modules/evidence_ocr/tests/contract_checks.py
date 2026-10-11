@@ -7,14 +7,28 @@ baseline、改良版、Golden Case 假資料都要通過同一套檢查（組長
   3. 信心都在 0～1；field_confidence 有警報碼與每個讀值的信心
   4. text_blocks 每一筆都有 text、confidence、bbox；沒有文字時是 []
   5. screen_region 是 None，或 4 個 [x, y] 整數點，每個點都在圖片裡（TODO.md 第 5 步）
+  6. 文字欄位（組長 10/10 第 E 點、10/11 定案）：
+     - normalized_text 只是 recognized_text 轉大寫、空白合併
+     - text_blocks 跟 recognized_text 一致：每一行的 text 用換行接起來就是 recognized_text
+     - tesseract_text 是字串或 None；text_source 是 None 或固定 5 個 key 的物件；沒有文字時 text_source 是 None
+     - text_rereads 每筆欄位齊全、框在圖片裡；adopted 的字在 recognized_text 同一個位置就是候選字，
+       沒採用的字就是主引擎原字（不能被偷改）
 """
 
 from typing import Any
 
-# 契約第 4.2 節加上 10/5 新增的 alarm_box、text_blocks，以及第 6 步（組長 10/10）新增的 screen_source
+from app.modules.evidence_ocr.parsing import normalize_text
+
+# 契約第 4.2 節加上 10/5 新增的 alarm_box、text_blocks，10/11 新增的 recognized_text、tesseract_text、
+# text_source、text_rereads，以及第 6 步（組長 10/10）新增的 screen_source
 OCR_FIELDS = {"evidence_id", "sha256", "quality_status", "quality_issues", "screen_region", "screen_source", "raw_text",
-              "normalized_text", "alarm_code", "alarm_box", "readings", "text_blocks", "field_confidence",
-              "review_status"}
+              "recognized_text", "normalized_text", "tesseract_text", "text_source", "text_rereads",
+              "alarm_code", "alarm_box", "readings", "text_blocks", "field_confidence", "review_status"}
+# text_source 的 key（docs/02 第 4.2 節）
+TEXT_SOURCE_KEYS = {"engine", "engine_mode", "preprocess", "reread", "composer"}
+# text_rereads 每一筆的 key（組長 10/11：原字、候選字、信心、原圖 bbox、方法與版本、對應文字位置、是否採用）
+TEXT_REREAD_KEYS = {"field", "engine_text", "engine_confidence", "candidate_text", "confidence", "bbox", "method",
+                    "position", "adopted"}
 
 
 def assert_box(box: Any, width: int, height: int, label: str) -> None:
@@ -66,3 +80,41 @@ def assert_ocr_data(data: dict[str, Any], width: int, height: int) -> None:
         assert block["text"].strip(), "文字區塊不能是空白"
         assert_box(block["bbox"], width, height, f"文字區塊「{block['text']}」")
         assert_confidence(block["confidence"], block["text"])
+
+    # 規則 6：文字欄位
+    assert_text_fields(data, width, height)
+
+
+def assert_text_fields(data: dict[str, Any], width: int, height: int) -> None:
+    """規則 6：raw_text、recognized_text、normalized_text、text_blocks、tesseract_text、text_source、text_rereads 互相一致。"""
+    for key in ("raw_text", "recognized_text", "normalized_text"):
+        assert isinstance(data[key], str), f"{key} 要是字串：{data[key]!r}"
+    assert data["normalized_text"] == normalize_text(data["recognized_text"]), "normalized_text 只能是 recognized_text 正規化"
+    lines = [block["text"] for block in data["text_blocks"]]
+    assert "\n".join(lines) == data["recognized_text"], "text_blocks 要跟 recognized_text 一致（同樣的行、同樣的字）"
+    assert data["tesseract_text"] is None or isinstance(data["tesseract_text"], str)
+
+    source = data["text_source"]
+    if source is None:
+        assert data["recognized_text"] == "" and data["text_rereads"] == [], "沒有 text_source 就不能有文字"
+    else:
+        assert isinstance(source, dict) and set(source) == TEXT_SOURCE_KEYS, f"text_source 的 key 不對：{source}"
+        assert isinstance(source["engine"], str) and source["engine"], "text_source.engine 要寫引擎版本"
+        assert (source["reread"] is None) == (data["text_rereads"] == []), "有重辨識紀錄才寫重辨識方法"
+
+    assert isinstance(data["text_rereads"], list)
+    words = [line.split(" ") for line in lines]
+    for item in data["text_rereads"]:
+        assert set(item) == TEXT_REREAD_KEYS, f"text_rereads 的 key 不對：{item}"
+        assert_box(item["bbox"], width, height, f"重辨識的字「{item['engine_text']}」")
+        assert_confidence(item["confidence"], f"重辨識 {item['field']}")
+        assert_confidence(item["engine_confidence"], f"主引擎 {item['field']}")
+        assert item["method"] == source["reread"], "每筆的方法要跟 text_source.reread 一樣"
+        assert isinstance(item["adopted"], bool)
+        line, word = item["position"]["line"], item["position"]["word"]
+        shown = words[line][word]
+        if item["adopted"]:
+            assert item["candidate_text"] is not None and shown == item["candidate_text"], (
+                f"採用的候選字要出現在 recognized_text 同一個位置：{item}")
+        else:
+            assert shown == item["engine_text"], f"沒採用的字要保留主引擎原字：{item}"
