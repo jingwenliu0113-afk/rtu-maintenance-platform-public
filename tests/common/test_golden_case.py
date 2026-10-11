@@ -9,6 +9,7 @@ fixtures/golden_case_001/golden_case.json 要符合：
 - 從資料工廠複製來的素材，跟來源檔案一模一樣，而且不是任何模組的鎖定測試（holdout）
 - 圖片素材的副檔名跟真正的格式一樣（JPEG 照片不能取名 .png）
 - 預期結果只用全組共用的案件狀態、M3 的四種故障類別
+- 步驟 2 的預期欄位只用 M1 的輸出欄位（docs/01 第 4.2 節）：畫面才看得到的地點名稱寫在 must_see；影響程度的預期是 M1 負責人確認的 medium
 - 草稿（draft）要寫明還缺什麼（待補的素材，或 pending 裡待負責人確認的事）；定稿（final）時素材都要到齊、都有雜湊，pending 也要清空
 - 步驟 5 的問題和「手冊沒有依據」的反例，就是 M4 評估題裡開發用的題目；步驟 5 要引用的頁碼跟評估題一樣
 - 步驟 3 的面板圖跟步驟 4 的感測片段說的是同一件事：讀數一樣（外氣風門卡在全開）
@@ -206,7 +207,13 @@ def test_m4_step_is_a_development_evaluation_question():
     assert (question["question"], question["expected_status"]) == (m4["input"]["question"],
                                                                      m4["expected"]["answer_status"])
     assert m4["expected"]["cite_documents"] == question["expected_document_ids"]
-    assert m4["expected"]["pages_or_sections"] == question["expected_pages_or_sections"]
+    # 組長 2026-10-07 選 A：Golden Case 只要求「至少引用第 64 頁」（第 90 頁 Service Test Mode 檢索前 5 段找不到）；
+    # M4 評估題的預期頁碼不改（第 90 頁照樣算漏掉，Recall@5 照實），所以這裡是「子集合」不是「相等」
+    golden_pages = m4["expected"]["pages_or_sections"]
+    assert golden_pages == [{"document_id": "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN", "page": 64,
+                             "section": "Economizer Fault Detection and Diagnostics"}]
+    assert all(page in question["expected_pages_or_sections"] for page in golden_pages)
+    assert any("90" in item for item in m4["expected"]["must_see"]), "第 90 頁改成『有更好、沒有也算過』要寫在 must_see"
 
 
 def test_rag_counterexample_is_a_development_evaluation_question():
@@ -217,3 +224,15 @@ def test_rag_counterexample_is_a_development_evaluation_question():
     assert question["split"] == "development"
     assert (question["question"], question["expected_status"]) == (example["input"]["question"],
                                                                      "insufficient_evidence")
+
+
+def test_m1_expected_fields_are_intake_output_fields():
+    """步驟 2 的預期欄位只用 M1 輸出的欄位名稱（docs/01 第 4.2 節；site_name 不是輸出欄位，地點名稱是畫面用共用名冊對出來顯示的，
+    寫在 must_see）。影響程度「整層三十幾個人都受影響」的預期是 medium（M1 負責人 2026-10-08 用規則版重現後確認）。"""
+    from app.modules.intake.draft import IntakeDraft
+
+    expected = next(step for step in load()["steps"] if step["step"] == 2)["expected"]
+    output_names = set(IntakeDraft(reporter_id="reporter_a").output_fields())
+    assert set(expected["fields"]) <= output_names, f"不是 M1 輸出欄位：{sorted(set(expected['fields']) - output_names)}"
+    assert expected["fields"]["impact_level"] == "medium"
+    assert any("桃園辦公室" in item for item in expected["must_see"]), "地點名稱要寫在 must_see（畫面顯示）"

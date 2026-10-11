@@ -348,3 +348,57 @@ def test_inferred_impact_gives_way_to_explicit_impact():
     """「現在又正常了」推出 low，後面明講「等級很高」就照明講的（development M1-048）。"""
     draft = draft_after("台中倉庫 RTU-08 剛剛有異音，現在好像又正常了", "剛剛有異音所以等級很高")
     assert draft.fields["impact_level"].value == "high"
+
+
+# --------------------------------------------------------------------------
+# 契約第 10 節：規則版抽不出任何必要欄位 → 記下原因、改用固定必填表單（tasks/M1 第 7 步）
+# --------------------------------------------------------------------------
+
+EMOTION_ONLY = "真的很煩欸，每天都這樣，受不了了"
+
+
+def test_nothing_extracted_is_recorded_with_a_reason():
+    """整段只有情緒：不補值、不能送出，記下可追蹤的原因（哪一則、為什麼）。"""
+    draft = draft_after(EMOTION_ONLY)
+    fields = draft.output_fields()
+    assert all(fields[name] is None for name in ASK_ORDER)
+    assert draft.extraction_failures == [{"message_id": "m1", "type": "extraction_failure",
+                                          "reason": "no_required_field", "quote": EMOTION_ONLY}]
+    assert draft.submit_blockers()
+    assert draft.needs_manual_form()
+
+
+def test_manual_form_is_no_longer_needed_once_something_is_found():
+    draft = draft_after(EMOTION_ONLY, "桃園一廠 RTU-03 不冷")
+    assert not draft.needs_manual_form()
+    assert len(draft.extraction_failures) == 1, "原因留著，之後還追得到"
+
+
+def test_manual_form_is_no_longer_needed_after_filling_the_form():
+    draft = draft_after(EMOTION_ONLY)
+    draft.apply_manual({"site_code": "TY-PLANT-01"}, "reporter_a", "reporter")
+    assert not draft.needs_manual_form()
+
+
+def test_no_failure_is_recorded_when_the_draft_already_has_something():
+    """已經抓到東西之後，某一句沒有新資訊（「嗯」）不算抽不出欄位。"""
+    assert draft_after("桃園一廠 RTU-03 不冷").extraction_failures == []
+    assert draft_after("桃園一廠 RTU-03 不冷", "嗯").extraction_failures == []
+
+
+def test_draft_survives_a_round_trip_through_json():
+    """第 8 步草稿存進資料庫（JSONB）：轉成 JSON 再讀回來，跟原本一模一樣，接著收訊息的結果也一樣。"""
+    import json
+
+    sent = datetime(2026, 9, 21, 9, 10, tzinfo=timezone(timedelta(hours=8)))
+    draft = IntakeDraft(reporter_id="reporter_a")
+    draft.apply_message("m1", "桃園一廠 RTU-03 從今天早上開始送風不冷，有點燒焦味", sent)
+    draft.apply_manual({"impact_level": "high"}, "reporter_a", "reporter")
+
+    restored = IntakeDraft.from_json(json.loads(json.dumps(draft.to_json(), ensure_ascii=False)))
+    assert restored == draft
+
+    later = sent + timedelta(minutes=2)
+    draft.apply_message("m2", "沒有冒煙", later)
+    restored.apply_message("m2", "沒有冒煙", later)
+    assert restored.to_data("i", "C", "INTAKE_DRAFT") == draft.to_data("i", "C", "INTAKE_DRAFT")

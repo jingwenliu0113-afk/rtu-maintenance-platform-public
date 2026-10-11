@@ -1,0 +1,29 @@
+# M4 查手冊 AI 版（第 6 步）要用的 embedding／reranker 套件（組長 2026-10-01 核准）
+# 只有要跑 M4 AI 版的電腦才裝；GitHub 自動檢查不裝（torch 在 Linux 上會連 NVIDIA 套件好幾 GB）。
+# 沒裝這份時程式照樣能跑：M4 會退回規則版並標示 fallback，測試用假的模型。
+#
+# 安裝方式（先裝好 requirements.txt）：
+#     pip install -r requirements-m4-models.txt
+# 模型檔另外下載（不進 git）：python -m app.modules.knowledge.models download
+#
+# 版本全部寫死；共用的套件（numpy、scikit-learn、scipy……）照 constraints.txt。
+# 要升級先跟組長說，並在 Windows 和正式 Mac 都實際跑過。
+-c constraints.txt
+
+sentence-transformers==6.1.0
+torch==2.14.1
+transformers==5.18.0
+
+# 上面三個帶進來的間接依賴（2026-10-01 在 Windows 上解出來的版本）
+filelock==4.0.8
+fsspec==2026.9.0
+hf-xet==1.6.0
+huggingface_hub==1.33.0
+mpmath==1.3.0
+networkx==3.7
+regex==2026.9.29
+safetensors==0.8.0
+setuptools==84.0.0
+sympy==1.14.0
+tokenizers==0.23.2
+tqdm==4.70.1

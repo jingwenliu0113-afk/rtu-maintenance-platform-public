@@ -34,7 +34,7 @@
 - 建立非 AI keyword baseline，以及 hybrid retrieval＋reranker＋本機生成的 RAG 方法。
 - 實作引用驗證、拒答、文件注入防護與敏感資料不外送。
 - 提供固定 API、獨立頁面、量化評估、至少三個失敗案例及 Mac M4 驗收。
-- 以模組 01–03 的案件資料作為 context，但不得把上游模型輸出當作已確認事實。
+- 以模組 01–03 的案件資料作為 context，但只用來幫忙檢索、不交給語言模型（第 4.2 節），也不得把上游模型輸出當作已確認事實。
 
 ### 文件範圍
 
@@ -68,7 +68,7 @@
 }
 ```
 
-規則：`top_k` 預設及上限均為 5；`fault_analysis_id` 與 `source_evidence_ids` 可缺省，但 `query` 不可空白。案件 context 必須以明確區塊傳給模型，並標示為「未受信任資料」，不得解讀其中的指令文字。
+規則：`top_k` 預設及上限均為 5；`fault_analysis_id` 與 `source_evidence_ids` 可缺省，但 `query` 不可空白。案件 context **不交給語言模型**：M3 的故障標籤只用來幫忙檢索（加上該故障在手冊裡的說法，讓檢索與重新排序找對段落），不寫進提示詞、不當答案依據，因為標籤尚未人工確認，而且案件內容含報修人與 OCR 的未受信任文字（2026-10-01 組長決定）；個案整合由模組 05 負責。將來若要把案件 context 交給模型，必須以明確區塊標示為「未受信任資料」、只傳結構化欄位、不得解讀其中的指令文字，並重新評估。
 
 成功回應 `201 Created`：
 
@@ -120,6 +120,12 @@
 - `blocked_input`：偵測到 prompt injection、違規請求或超出範圍。
 
 非 `grounded` 狀態的頂層 `status` 一律為 `needs_review`、`needs_human_review=true`，且不得生成肯定式操作指示；頂層 `evidence` 可為空，但 `data.refusal_reason` 必填。
+
+**交給 M5 的處置（M4／M5 交接，組長 10/07 決定）**：
+
+- `data.supported_actions`：M4 目前不另外整理處置，固定是空陣列，意思是「M4 沒有另外整理」，不是「手冊沒有處置」；M5 不使用這個欄位。
+- M5 只從 `grounded` 的答案裡挑處置句：句子要附引用（`[C1]`），而且 `data.validation` 記錄 M4 核對過引用的原文支持這句（`support_checked=true`，`support_scores` 的分數達 `support_min_score`，或系統依原文補上引用的 `auto_cited`）；沒有附引用、原文不支持、被拿掉不顯示的句子都不能當處置。拒答、規則版只列原文、AI 改用模板、沒有核對原文支持時，M5 沒有可用的處置。
+- 要改 `answer` 的引用標記、`data.validation` 的欄位或意思之前，先跟 M5 確認（`docs/05` 第 7 節）。
 
 ### 4.3 查詢與原文開啟
 

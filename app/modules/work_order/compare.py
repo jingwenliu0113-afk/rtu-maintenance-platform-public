@@ -14,6 +14,7 @@ M5 工單流程 — 規則版和 AI 版的比較（docs/05 第 7、9 節；tasks
 import json
 import math
 import platform
+import re
 import statistics
 import subprocess
 import time
@@ -45,7 +46,7 @@ DEFINITIONS = {
 LIMITATIONS = [
     "案件只有情境檔 development 的端到端情境；同一種 condition 的上游內容一樣（只有紀錄 ID 不同），不是獨立樣本。",
     "上游結果是依 condition 產生的合成資料，不是 M1～M4 真的輸出；第 8 步接上真的資料後要重跑。",
-    "合成的查手冊答案只有一句「依核准文件檢查。」：AI 版只能照抄這句當處置，所以還不能用這次的結果評斷 AI 版寫的內容好不好。",
+    "合成的查手冊答案只有一句有引用的處置（SAMPLE_M4_ANSWER）：AI 版只能照抄這句當處置，所以還不能用這次的結果評斷 AI 版寫的內容好不好。",
     "「需要人工修改」是依規則判斷的替代指標，不代表主管實際會改多少。",
     "只代表這台 Mac、目前的模型和提示詞版本；不能換算成企業的省時或成本（docs/05 第 9 節）。",
 ]
@@ -60,12 +61,40 @@ def comparison_cases() -> list[dict[str, Any]]:
             and row.get("condition") != "model_unavailable"]
 
 
+# 合成的查手冊答案：一句有引用的處置（M5 只從 M4 答案裡挑處置句，見 agent.knowledge_actions）
+SAMPLE_M4_ANSWER = "確認設備目前的運轉狀態與警報紀錄 [C1]。"
+
+
+def m4_ai_answer(answer: str, scores: dict[str, float] | None = None, auto_cited: dict[str, str] | None = None,
+                 support_checked: bool = True) -> dict[str, Any]:
+    """
+    合成的 M4 AI 版（rag）查手冊回答，欄位跟 app/modules/knowledge/rag.answer 存的一樣（answer_status 是 grounded）：
+    - validation.support_scores：模型自己標了引用的句子，引用的原文支持這句的分數；scores 沒給的句子是 0.9
+    - validation.auto_cited：模型沒標、系統依原文補上引用的句子（auto_cited：句子 → 補上的引用編號）
+    - support_checked=False：reranker 不能用，沒有核對原文支不支持
+    support_min_score 0.02 跟 M4 的 SUPPORT_MIN_SCORE 一樣。
+    """
+    auto_cited = auto_cited or {}
+    sentences = [piece.strip() for piece in re.split(r"(?<=[。；])", answer) if piece.strip()]
+    return {
+        "method": "rag", "answer": answer, "answer_status": "grounded", "refusal_reason": None,
+        "supported_actions": [],
+        "validation": {
+            "passed": True, "support_checked": support_checked, "support_min_score": 0.02,
+            "support_scores": [{"sentence": sentence, "score": (scores or {}).get(sentence, 0.9)}
+                               for sentence in sentences if sentence not in auto_cited] if support_checked else [],
+            "auto_cited": [{"sentence": sentence, "citation_id": citation_id, "score": 0.8}
+                           for sentence, citation_id in auto_cited.items()] if support_checked else [],
+        },
+    }
+
+
 def upstream_for(condition: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """情境的 condition → M1 報修、M3 故障分析、M4 查手冊的結果（跟 test_scenarios.py 的解讀一樣）。"""
     intake = {"site_code": "TPE-01", "asset_id": "RTU-03", "asset_description": None,
               "symptom_summary": "出風口的風不冷", "impact_level": "medium", "safety_concern": False}
     fault = {"label": "normal", "confidence": 0.9, "low_confidence": False}
-    knowledge = {"answer": "依核准文件檢查。", "answer_status": "grounded", "refusal_reason": None}
+    knowledge = m4_ai_answer(SAMPLE_M4_ANSWER)
     if condition in FAULT_LABELS:
         fault["label"] = condition
     if condition == "low_confidence":

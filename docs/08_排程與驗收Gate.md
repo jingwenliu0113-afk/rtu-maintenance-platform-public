@@ -58,56 +58,63 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 每位 owner（對應步驟清單第 1 步）：
 
-- [ ] 契約列出的端點都有 API mock（回傳假資料），並通過自動檢查。
+- [x] 契約列出的端點都有 API mock（回傳假資料），並通過自動檢查。
 
-證據連結／備註：正式 Mac 啟動、Mac 檢查全部通過（`python -m app.common.smoke`，`3fdad54`）；API 規格檔 `docs/openapi.json`（`1267d51`）；migration 001～004 與 seed（`0ac0f3e`、`c93284e`）；Demo 帳號（`102474c`）、狀態機測試（PR #2）；GitHub Actions 每次都跑契約測試。免費的私人 repo 不能設 branch protection，改在 `tasks/README.md` 寫明一律開 PR、不直接推 main。Docker Compose 只啟動資料庫（`docker-compose.yml`），網站和模型在 Mac 上直接跑（組長 9/29 決定）。
+證據連結／備註：正式 Mac 啟動、Mac 檢查全部通過（`python -m app.common.smoke`，`3fdad54`）；API 規格檔 `docs/openapi.json`（`1267d51`）；migration 001～004 與 seed（`0ac0f3e`、`c93284e`）；Demo 帳號（`102474c`）、狀態機測試（PR #2）；GitHub Actions 每次都跑契約測試。免費的私人 repo 不能設 branch protection，改在 `tasks/README.md` 寫明一律開 PR、不直接推 main。Docker Compose 只啟動資料庫（`docker-compose.yml`），網站和模型在 Mac 上直接跑（組長 9/29 決定）。各模組第 1 步的 mock：M1 PR #23、M2 PR #19、M3 PR #12、M4 PR #10、M5 PR #1，都已合併、自動檢查通過（10/6 核對後打勾）。
 
 ### G2｜分工後第 1 週：可執行 baseline 與測試集鎖定
 
-- [ ] 各模組測試集（holdout／locked test／test manifest）已鎖定，之後不得更動，也不得用來調整。
-- [ ] 每位 owner 固定 request／response schema、欄位型別、錯誤、timeout 與 fallback。
-- [ ] 每位 owner 建立至少一個成功、一個失敗、一個邊界 test fixture，並寫明資料來源、baseline、AI 方法、指標、三種預期失敗案例與風險。
-- [ ] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。
-- [ ] 五個非 AI baseline 均能從 API 執行，不只存在 notebook。
-- [ ] 五個獨立頁面可輸入 fixture、顯示輸出、信心／證據及錯誤。
-- [ ] baseline 測試集、評估腳本與第一版量化結果可重跑。
-- [ ] 成功與錯誤 envelope 全數通過契約測試。
-- [ ] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。
+- [x] 各模組測試集（holdout／locked test／test manifest）已鎖定，之後不得更動，也不得用來調整。（10/10 核對：M1 holdout 25、M2 holdout 30（#32 已合併）、M3 test 13 檔、M4 holdout 20 題、M5 holdout 20 情境，都在 `data_factory/releases/draft-v001`）
+- [x] 每位 owner 固定 request／response schema、欄位型別、錯誤、timeout 與 fallback。（`docs/openapi.json`＋`tests/contract` 自動檢查；M2 的逾時／失敗處理是第 6 步，還沒做，見 G4）
+- [ ] 每位 owner 建立至少一個成功、一個失敗、一個邊界 test fixture，並寫明資料來源、baseline、AI 方法、指標、三種預期失敗案例與風險。（10/10：測試都有（M1 15、M2 17、M3 12、M4 7、M5 10 個測試檔）；失敗案例與風險 M1、M3、M5 的 REPORT 有，M2 在 #63、M4 的 REPORT 還沒有 → 不勾）
+- [x] 五個 mock module 可共享同一 `case_id` 走到 `CLOSED`。（`tests/e2e/test_golden_case_flow.py`：M1 真 API（#68）、M3／M4／M5 真 API，同一 case_id 走到 CLOSED；M2 仍略過）
+- [x] 五個非 AI baseline 均能從 API 執行，不只存在 notebook。（M1 規則版＝正式 API；M2 Tesseract baseline `POST /evidence/{id}/ocr`（#32、#34）；M3 規則版 `POST /fault-analyses`；M4 規則版 `POST /knowledge-queries`；M5 規則版草稿）
+- [x] 五個獨立頁面可輸入 fixture、顯示輸出、信心／證據及錯誤。（`/demo/intake`、`/demo/evidence`（#34、#61）、`/demo/fault-analysis`、`/demo/knowledge`、`/demo/supervisor/work-orders`；`tests/common/test_web.py` 檢查導覽與版型）
+- [ ] baseline 測試集、評估腳本與第一版量化結果可重跑。（M1 `evaluate.py`、M3 `pipeline/evaluate.py`、M4 `evaluate.py`、M5 `compare.py` 可重跑；M2 的評估腳本在 #63 還沒合併 → 不勾）
+- [x] 成功與錯誤 envelope 全數通過契約測試。
+- [x] 使用 baseline 的 Golden Case（可先用草稿版 fixture）可從建立案件走到主管結案。（`tests/e2e`，10/10 Mac 整套 1666 passed；M2 步驟略過）
 - [x] Mac 進行輕量啟動、API、DB、資產路徑檢查。
 - [x] 三模型 bake-off 已於 2026-09-23 在同一正式 Mac、同一凍結測試集完成並記錄於 `11` 第 8 節：active `gemma4:12b-it-q4_K_M`（M4、M5）、備用 `qwen3.5:9b-q4_K_M`、`qwen3:8b` 淘汰、M1 走 deterministic fallback；exact tag 與 digest 已鎖定，不使用 `latest`。同一時間只能有一個 current active model。
 - [x] 組長（可用 AI）完成共用 LLM 介面 `app/common/llm.py`（timeout、schema 驗證、fallback 切換），供 M4、M5 在 G3 使用。
 
 證據連結／備註：Mac 檢查全部通過（9/29，`3fdad54`）；`app/common/llm.py`（`a296fa3`）；Golden Case 流程測試骨架 `tests/e2e/test_golden_case_flow.py`（`26254fd`，M1 先用替身、M2 先略過，等各模組的 baseline 接上）。
 
+10/6 核對：成功／錯誤 envelope 由 `tests/contract` 自動檢查所有掛上主程式的 API，main `2dd134c` 自動檢查 1203 passed → 打勾。其餘沒勾的原因：
+- 測試集鎖定：M1、M3、M4、M5 已鎖定；M2 的照片在 PR #32（10/9 已合併，兩張負例重拍完成）→ 10/10 打勾。
+- schema／timeout／fallback 固定：M2 的失敗處理（第 6 步）還沒做。
+- 三種 fixture 與資料來源、預期失敗案例、風險的說明：M2、M4 的 README 還沒寫失敗案例。
+- 同一個 `case_id` 走到 `CLOSED`、Golden Case 走到主管結案：`tests/e2e` 已能走到結案；M1 在 10/10 改成呼叫真的 API（建立案件 → 照追問回答 → 送出分析），只剩 M2 略過（等 M2 把照片寫進共用 evidence 表）。
+- 五個 baseline 從 API 執行、五個獨立頁面、baseline 評估可重跑：M2 的 baseline 和頁面在 PR #32、#34（10/9 已合併，頁面 #61 接進主程式）→ 前兩項 10/10 打勾；評估腳本在 #63 還沒合併。
+
 ### G3｜分工後第 2 週：AI v1 與真實串接
 
-- [ ] M4、M5 透過同一 internal adapter 使用 `11` 第 8 節選定的 active model（`gemma4:12b-it-q4_K_M`），共用 timeout、schema 驗證與 deterministic fallback；M1 依 `11` 第 8 節走 deterministic fallback，不載入 LLM。同一時間最多載入一個生成式 LLM。
+- [x] M4、M5 透過同一 internal adapter 使用 `11` 第 8 節選定的 active model（`gemma4:12b-it-q4_K_M`），共用 timeout、schema 驗證與 deterministic fallback；M1 依 `11` 第 8 節走 deterministic fallback，不載入 LLM（`app/common/llm.py` 只准 m4、m5、web；10/10 核對）。同一時間最多載入一個生成式 LLM。
 - [ ] 組長將 `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果定稿並記錄雜湊；之後不得為配合新模型臨時替換。
-- [ ] M1 完成欄位抽取、完整性判斷與追問，和 baseline 比較。
+- [x] M1 完成欄位抽取、完整性判斷與追問，和 baseline 比較。（#57、#62 已合併；REPORT 表 1、表 2；鎖定測試 10/10 跑過：三項未達門檻、照實報告，見 M1 REPORT 最後一節）
 - [ ] M2 完成影像前處理、OCR、品質拒辨與人工確認，和 baseline 比較。
-- [ ] M3 完成三類故障＋正常／無法判定、資料分組切分、信心與解釋，和 baseline 比較。
-- [ ] M4 完成 embedding、檢索／重排、引用與拒答，和 baseline 比較。
-- [ ] M5 完成受限 Agent／規則 baseline 比較、工具白名單、schema 驗證與 state machine。
+- [x] M3 完成三類故障＋正常／無法判定、資料分組切分、信心與解釋，和 baseline 比較。（#53 已合併；正式 test 10/7：規則版 0.423／AI 0.365 都未達 0.70，組長核定照實報告、規則版正式、AI 第二意見）
+- [x] M4 完成 embedding、檢索／重排、引用與拒答，和 baseline 比較。（#52 已合併；10/10 Mac 正式設定四項達標：引用正確率 0.953、引證完整率 1.0、重點涵蓋率 0.808、p95 18.3 秒；holdout 20 題還沒跑）
+- [x] M5 完成受限 Agent／規則 baseline 比較、工具白名單、schema 驗證與 state machine。（#7、#56 已合併；REPORT §5 的比較是 9/26 舊上游，M2 接上後要重跑）
 - [ ] 每題至少記錄三個失敗案例；不能只挑成功案例。
-- [ ] 每題輸出版本、處理時間、證據與 `needs_human_review`。
+- [x] 每題輸出版本、處理時間、證據與 `needs_human_review`。（共同 envelope，`tests/contract/test_envelope.py`）
 - [ ] 真實 LINE webhook 能建立非敏感案件；本機模擬器走相同 normalization layer。
 - [ ] 第一輪五個真實模組串接完成，禁止再用 mock 假裝 AI v1。
 
-證據連結／備註：____________________________________________________________
+證據連結／備註（10/10 核對）：沒勾的原因——Golden Case 仍是草稿（等 M2 #63 確認 E23、M4 用 Golden 流程確認 Q-001）；M2 改良版在 #63 待修；失敗案例 M2（#63）、M4（REPORT 還沒有）未齊；真實 LINE 官方帳號還沒實測（模擬器與同一 normalization 有，`app/modules/intake/line.py`）；M2 照片還存檔案、沒寫共用 evidence 表，所以「五個真實模組串接」還差 M2。
 
 ### G4｜分工後第 3 週：第一次完整 E2E 與 Mac 驗證
 
 - [ ] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。
 - [ ] 真實 LINE 入口跑通一次並交棒內部 Web；斷網後由本機 LINE 模擬器完成相同入口交棒，再由內部 Web 跑完整案件。
-- [ ] `reporter`、`supervisor`、`technician` 的權限與畫面正確。
+- [x] `reporter`、`supervisor`、`technician` 的權限與畫面正確。（各模組 tests 的角色測試、`tests/e2e` 的 403／401 檢查、整合頁只給主管與稽核；10/10 Mac 瀏覽器走 Golden 第 2 步）
 - [ ] 低品質圖片、缺欄位、低信心／未知故障、RAG 無證據皆安全 fallback。
-- [ ] 未授權核准、非法狀態轉移、重複 request 被拒絕並留下 audit log。
+- [x] 未授權核准、非法狀態轉移、重複 request 被拒絕並留下 audit log。（M5 `tests/test_state_machine.py`、`test_router.py`；`app/common/audit.py`＋資料庫 trigger 禁改刪）
 - [ ] 模型、索引、文件、seed 與 migration 可由 release manifest 定位。
-- [ ] 整合頁顯示單一 `case_id`、時間線、各模組證據、人工核准與結案結果。
+- [x] 整合頁顯示單一 `case_id`、時間線、各模組證據、人工核准與結案結果。（`/demo/cases/{case_id}`，`tests/common/test_integration_page.py`；10/10 加案件 AI 摘要 #67、#70）
 - [ ] 第一次完整 E2E 測試報告列出耗時、失敗點、trace ID 與 owner。
 - [ ] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。
 
-證據連結／備註：____________________________________________________________
+證據連結／備註（10/10 核對）：沒勾的原因——正式 Mac 完整 Golden Case 只差 M2（10/10 整套測試在 Mac 1666 passed，但 M2 略過）；真實 LINE 與斷網備援沒實測；安全 fallback 四項裡 M1 缺欄位、M3 低信心、M4 無證據都有，M2 低品質圖片在 #63；release manifest 草稿 `releases/draft-20261007` 把 M2 記成 mock-v0（產生器讀舊常數），要等 M2 真版本；完整 E2E 測試報告還沒寫；M4、M5 的 locked test 與正式 Mac 連跑 10 次 Golden 還沒做（M3 的 mac_smoke 10/8 連跑 10 次通過）。
 
 ### G5｜10/25：核心全部完成與功能凍結
 

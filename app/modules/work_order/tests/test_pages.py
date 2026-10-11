@@ -31,7 +31,7 @@ from app.modules.work_order import agent, demo, store, upstream
 from app.modules.work_order.pages import pages
 from app.modules.work_order.router import router
 from app.modules.work_order.state_machine import RULES
-from app.modules.work_order.tests.conftest import agree
+from app.modules.work_order.tests.conftest import agree, m1_intake, m3_analysis, m4_answer, own_record
 
 # 只掛 M5（API＋頁面）和 Demo 登入的小 app
 m5_app = FastAPI()
@@ -118,8 +118,8 @@ def act(work_order_id, action, account_id, version, **fields):
 def work_order_in(state, title=DRAFT["title"], technician="technician_a"):
     """照正常流程，做出一張停在指定狀態的工單。回傳 (case_id, work_order_id, 目前版本)。"""
     case_id = new_case()
-    response = as_user("supervisor_a").post(f"/api/v1/cases/{case_id}/work-order-drafts",
-                                            json={**DRAFT, "title": title}, headers=key())
+    response = as_user("supervisor_a").post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
+                                            json={**DRAFT, "title": title, "evidence_refs": [own_record(case_id)]})
     assert response.status_code == 201, response.text
     data = response.json()["data"]
     work_order_id, version, current = data["work_order_id"], data["version"], data["case_state"]
@@ -613,6 +613,22 @@ def test_demo_data_creates_drafts_waiting_for_approval():
     assert [bool(work_order["warnings"]) for work_order in samples] == [False, True]
 
 
+def test_demo_drafts_cite_records_saved_in_the_shared_tables():
+    """
+    展示資料引用的 M1、M3、M4 紀錄真的存在共用資料表、屬於同一個案件（不是只登記在記憶體）：
+    伺服器重開也查得到，主管才核准得了（核准前會檢查引用的紀錄）。
+    """
+    for work_order in demo.create_samples():
+        upstream.reset()  # 只看共用資料表，不靠記憶體裡登記的紀錄
+        cited = {ref["record_type"]: ref for ref in work_order["evidence_refs"]}
+        assert set(cited) == {"intake", "fault_analysis", "knowledge_answer"}
+        for record_type, ref in cited.items():
+            record = upstream.get(record_type, ref["id"], work_order["case_id"])
+            assert record["version"] == ref["version"]
+        response = act(work_order["work_order_id"], "approve", "supervisor_a", work_order["version"])
+        assert response.status_code == 200, response.text
+
+
 def test_demo_ai_drafts_match_drafts_made_through_the_api(fake_model):
     """AI 版的展示資料跟透過 API 建立的一樣：模型自己寫的提醒帶進草稿、草稿來源寫明沒有改過建議。"""
     fake_model(lambda agent_input: {**agree(agent_input), "warnings": ["模型自己的提醒"]})
@@ -621,3 +637,75 @@ def test_demo_ai_drafts_match_drafts_made_through_the_api(fake_model):
                                     "changed_fields": []}
     assert work_order["model_warnings"] == ["模型自己的提醒"]
     assert "模型自己的提醒" in section(detail(work_order["work_order_id"]).text, "model-warnings")
+
+
+# ---------- 第 8 步：從 M3 頁面一鍵交接過來（docs/03 第 7 節：一鍵把 fault_analysis_id 交給 M5） ----------
+
+def handoff(case_id, fault_analysis_id, account_id="supervisor_a"):
+    """M3 頁面的「前往 M5 主管工單」：帶著案件和故障分析的編號打開主管頁。"""
+    return as_user(account_id).get(SUPERVISOR_PAGE, params={"case_id": case_id, "fault_analysis_id": fault_analysis_id})
+
+
+def handoff_forms(html, path):
+    """交接區裡呼叫某個 API 的表單。"""
+    return [form for form in forms(section(html, "m3-handoff")) if form["attrs"]["data-url"].endswith(path)]
+
+
+def test_m3_handoff_shows_the_analysis_and_what_is_still_missing():
+    """交接過來看得到這筆分析（類別、信心、低信心警告）；M1 報修、M4 回答還沒有時，寫明缺什麼、去哪裡補，也還不能產生建議。"""
+    case_id = new_case()
+    analysis_id = m3_analysis(case_id, confidence=0.45, low_confidence=True)
+    page = handoff(case_id, analysis_id)
+    assert page.status_code == 200
+    panel = section(page.text, "m3-handoff")
+    assert analysis_id in panel and case_id in panel and "外氣風門卡住" in panel and "0.45" in panel
+    assert "不能當成已確認的故障" in panel
+    assert "還沒有 M1 報修紀錄" in panel and 'href="/demo/intake"' in panel
+    assert "還沒有 M4 查手冊的回答" in panel and f'href="/demo/knowledge?case_id={case_id}"' in panel
+    assert not handoff_forms(page.text, "/decision-suggestions")
+
+
+def test_m3_handoff_of_an_analysis_that_could_not_decide_says_so_in_chinese():
+    """M3 判斷不出來（拒答時存 label="unknown"、低信心）：交接區寫「無法判定」並帶低信心警告，不是只顯示英文 unknown。"""
+    case_id = new_case()
+    analysis_id = m3_analysis(case_id, label="unknown", confidence=0.31, low_confidence=True)
+    panel = section(handoff(case_id, analysis_id).text, "m3-handoff")
+    assert "無法判定，信心 0.31" in panel or "無法判定（unknown），信心 0.31" in panel
+    assert "不能當成已確認的故障" in panel
+
+
+def test_m3_handoff_with_an_analysis_of_another_case_shows_nothing_about_it():
+    """分析不屬於網址上的案件：跟找不到一樣（404），不顯示那筆分析的內容，也不透露它在哪個案件。"""
+    case_id, other_case = new_case(), new_case()
+    page = handoff(case_id, m3_analysis(other_case))
+    assert page.status_code == 404
+    panel = section(page.text, "m3-handoff")
+    assert "找不到這筆故障分析" in panel and "外氣風門卡住" not in panel
+    assert other_case not in page.text
+
+
+def test_m3_handoff_becomes_a_draft_waiting_for_approval():
+    """M1、M4 都有資料：主管在交接區產生建議（選用哪一筆 M4 回答），再照建議建立草稿；草稿引用這筆分析、等主管核准。"""
+    case_id = new_case()
+    analysis_id, intake_id, answer_id = m3_analysis(case_id), m1_intake(case_id), m4_answer(case_id)
+    supervisor = as_user("supervisor_a")
+    [suggest] = handoff_forms(handoff(case_id, analysis_id).text, f"/api/v1/cases/{case_id}/decision-suggestions")
+    assert (suggest["hidden"]["intake_id"], suggest["hidden"]["fault_analysis_id"]) == (intake_id, analysis_id)
+    assert suggest["options"]["knowledge_answer_id"] == [answer_id]
+    assert submit(supervisor, suggest, knowledge_answer_id=answer_id).status_code == 200
+
+    page = handoff(case_id, analysis_id)
+    assert "固定模板" in section(page.text, "m3-handoff")  # 測試不連真的模型：用了備援要標出來
+    [draft] = handoff_forms(page.text, f"/api/v1/cases/{case_id}/work-order-drafts")
+    assert {"title", "priority", "description", "recommended_actions", "safety_notes"} <= set(draft["fields"])
+    created = submit(supervisor, draft, title="檢查 RTU 外氣風門作動", priority="high")
+    assert created.status_code == 201, created.text
+    work_order = created.json()["data"]
+    assert work_order["case_state"] == "PENDING_SUPERVISOR_APPROVAL"
+    assert ("fault_analysis", analysis_id) in {(ref["record_type"], ref["id"]) for ref in created.json()["evidence"]}
+
+    page = handoff(case_id, analysis_id)
+    assert f'href="?work_order_id={work_order["work_order_id"]}"' in section(page.text, "m3-handoff")
+    assert not handoff_forms(page.text, "/work-order-drafts")  # 一個案件只有一張工單：不再給建立草稿的表單
+    assert work_order["work_order_id"] in queue(page.text, "pending_approval")
+

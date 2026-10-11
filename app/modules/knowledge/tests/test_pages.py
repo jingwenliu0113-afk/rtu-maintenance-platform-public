@@ -99,7 +99,7 @@ def test_selected_case_shows_upstream_marked_unconfirmed_and_previous_answers():
     assert 'id="query-form"' in html
     assert "外氣風門卡住時，依手冊要檢查哪些項目？" in html  # 範例問題
     assert "js-load-answer" in html  # 之前的查詢可以再打開
-    assert "AI 版（第 6 步完成後開放）" in html
+    assert "AI 版（混合檢索＋重新排序＋Gemma 4）" in html
 
 
 def test_hidden_or_unknown_case_shows_message_not_data():

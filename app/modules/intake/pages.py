@@ -16,6 +16,7 @@ M1 報修受理 — 展示頁面（docs/01 第 8 節）
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -23,10 +24,10 @@ from fastapi.responses import HTMLResponse
 from data_factory.common import read_jsonl
 
 from app import web
-from app.modules.intake import baseline, evaluate, line
+from app.modules.intake import baseline, evaluate, line, roster
 from app.modules.intake.draft import ASK_ORDER, FIELD_LABELS, IMPACT_DEFINITIONS
-from app.modules.intake.roster import ASSETS, SITES
-from app.modules.intake.router import EDIT_ROLES, VIEW_ROLES
+from app.modules.intake.roster import SITES
+from app.modules.intake.router import DISPATCH_ROLES, EDIT_ROLES, VIEW_ROLES
 from app.modules.intake.store import CaseRecord, store
 
 pages = APIRouter(tags=["M1 報修受理（頁面）"])
@@ -113,7 +114,7 @@ def intake_page(request: Request, case_code: str | None = None):
     record = store.get_by_code(case_code) if case_code else None
     # 從 LINE 開始的案件還沒有報修者：第一個登入打開連結的報修者就是他（docs/01 第 3 節第 6 點）
     claimed_now = bool(record and record.reporter_id is None and actor.role == "reporter"
-                       and store.claim(record, actor.actor_id))
+                       and store.claim(record, actor, str(uuid4())))
     record = _visible(record, actor)
     recent = store.recent(reporter_id=actor.actor_id if actor.role == "reporter" else None)
     context: dict[str, Any] = {
@@ -131,19 +132,26 @@ def intake_page(request: Request, case_code: str | None = None):
                                           status_code=404 if case_code else 200)
 
     data = record.draft.to_data(record.intake_id, record.case_code, record.case_state)
+    known = roster.from_database()   # 地點、設備選單讀共用的 sites、assets（第 8 步）
+    site_assets = known.assets.get(data["fields"]["site_code"]) or (known.assets[min(known.assets)]
+                                                                     if known.assets else frozenset())
     editable = record.case_state == "INTAKE_DRAFT"
     is_owner = actor.role == "reporter" and record.reporter_id == actor.actor_id
+    # 需要補充資料：報修者本人送訊息或改欄位就是補交（router 的 _supply，第 8 步）；
+    # 補交是報修者的事，主管這時不能改；補交後回到填寫中，才能再送出分析
+    supplying = record.case_state == "NEEDS_INFORMATION" and is_owner
     context.update({
         "claimed_now": claimed_now,
+        "manual_form": record.draft.needs_manual_form(),
         "from_line": record.channel == "line",
         "data": data,
         "cards": _cards(data),
-        "can_message": editable and is_owner,
-        "can_edit": editable and actor.role in EDIT_ROLES,
+        "can_message": (editable or supplying) and is_owner,
+        "can_edit": (editable and actor.role in EDIT_ROLES) or supplying,
         "can_submit": editable and is_owner,
-        "sites": SITES,
-        "assets": sorted(ASSETS[data["fields"]["site_code"]] if data["fields"]["site_code"] in ASSETS
-                         else next(iter(ASSETS.values()))),
+        "supplying": supplying,
+        "sites": dict(sorted(known.sites.items())),
+        "assets": sorted(site_assets),
         "impact_definitions": IMPACT_DEFINITIONS,
         "impact_labels": IMPACT_LABELS,
         "page_config": {"case_id": record.case_id, "case_code": record.case_code, "reporter_id": record.reporter_id,
@@ -215,11 +223,20 @@ def line_simulator_page(request: Request):
     本機 LINE 模擬器頁（docs/01 第 8 節第 2 點）：送跟真實 LINE 一樣格式的事件到
     /api/v1/integrations/line-simulator/events，走跟真實 webhook 同一套處理（line.py）。
     可以模擬開始報修、查詢狀態、傳照片、重送同一個事件、格式錯誤的事件、LINE 斷線。
+    第 8 步：列出這個模擬器收到的狀態通知（notify.py 放進 store.simulator_outbox，新的在上面），
+    旁邊的「送出待送通知」按鈕呼叫通知發送 API（要主管或 Demo 管理登入）。
     """
     actor = web.page_actor(request)
     if actor is None:
         return web.role_required(request, actor, "任何 Demo 帳號")
+    names = {line.user_tag(user_id): name for user_id, name in SIMULATED_LINE_USERS.items()}
+    with store.memory_lock:
+        outbox = list(store.simulator_outbox)
+    notifications = [{**item, "to": names.get(item["user"], f"其他 LINE 使用者（代號 {item['user']}）"),
+                      "at": web.taipei_time(item["at"])[:19]} for item in reversed(outbox)]
     return templates.TemplateResponse(request, "intake/line_simulator.html", {
         "page_config": {"users": SIMULATED_LINE_USERS, "start": line.START_COMMAND, "status": line.STATUS_COMMAND},
         "users": SIMULATED_LINE_USERS,
+        "notifications": notifications,
+        "can_dispatch": actor.role in DISPATCH_ROLES,
     })

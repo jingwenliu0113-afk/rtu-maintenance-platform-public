@@ -715,6 +715,15 @@
             ],
             "title": "Fault Analysis Id"
           },
+          "method": {
+            "default": "rag",
+            "enum": [
+              "rag",
+              "baseline"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
           "query": {
             "minLength": 1,
             "title": "Query",
@@ -1635,7 +1644,7 @@
         ]
       },
       "patch": {
-        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n稽核紀錄在第 8 步接資料庫時一起寫。",
+        "description": "儲存報修者或主管的人工修正。改過的欄位記在 manual_overrides（新值、舊值、誰改的），\n原本抽到的出處 field_sources 保留不動。地點、設備要在名冊裡（不在回 400）。\n改了哪些欄位、改前改後，寫進稽核紀錄（docs/01 第 5.1 節），跟草稿在同一個交易。",
         "operationId": "patch_intake_api_v1_cases__case_id__intake_patch",
         "parameters": [
           {
@@ -1698,7 +1707,7 @@
     },
     "/api/v1/cases/{case_id}/intake/messages": {
       "post": {
-        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次。",
+        "description": "收一則報修訊息：用規則版抽取欄位、跟之前的訊息合併，回傳缺漏、矛盾與下一個追問（每次最多一題）。\n只有報修者本人可以送；reporter_id 要跟登入的人一樣（不一樣 403）。\n同一個 message_id 重送只算一次：先認出是重複的，回傳目前的草稿，不存、不寫稽核紀錄，\n在 NEEDS_INFORMATION 也不算補交。存了新訊息就寫稽核紀錄（哪則訊息、改了哪些欄位），跟草稿在同一個交易。",
         "operationId": "post_intake_message_api_v1_cases__case_id__intake_messages_post",
         "parameters": [
           {
@@ -1761,7 +1770,7 @@
     },
     "/api/v1/cases/{case_id}/intake/submit": {
       "post": {
-        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。\n這一步狀態先改在記憶體裡；第 8 步改用 app/common/case_state.py。",
+        "description": "驗證必要欄位（docs/01 第 4.3 節），通過才送出分析：INTAKE_DRAFT → PENDING_ANALYSIS\n（app/common/case_state.py 的 submit_intake）。同一個交易裡把欄位存進共用的 case_inputs\n（case_input_id 就是 intake_id；再送出 version 加一），M5 用 intake_id 讀。地點、設備對照共用名冊。\n只有報修者本人可以送出。還缺資料或有矛盾回 409，並列出原因。\n已經送出的再送一次，回傳目前的結果，不會再改一次。",
         "operationId": "submit_intake_api_v1_cases__case_id__intake_submit_post",
         "parameters": [
           {
@@ -1840,7 +1849,7 @@
     },
     "/api/v1/cases/{case_id}/knowledge-queries": {
       "post": {
-        "description": "依案件問題查核准手冊（規則版：全文檢索前 5 段原文），存成一筆回答。",
+        "description": "依案件問題查核准手冊，存成一筆回答。\nmethod=rag（預設）：AI 版；embedding／reranker 不能用時退回規則版，語言模型不能用時回 insufficient_evidence（answer 是 null，前 5 段原文照樣放在 evidence），都標示 fallback。\nmethod=baseline：規則版（全文檢索前 5 段原文）。\n引用的 fault_analysis_id、source_evidence_ids 不存在或屬於別的案件：回 404 並留安全紀錄（docs/06 第 5.2 節）。\nAI 版的問題裡有惡意指令或危險要求（guard.py）：回 blocked_input，不檢索、不叫語言模型，並留安全紀錄（docs/04 第 9 節）。\n規則版是不用 AI 的對照組，只列原文段落，不做這個檢查。",
         "operationId": "create_knowledge_query_api_v1_cases__case_id__knowledge_queries_post",
         "parameters": [
           {
@@ -1921,7 +1930,7 @@
     },
     "/api/v1/cases/{case_id}/work-order-drafts": {
       "post": {
-        "description": "建立等待主管核准的工單草稿。這不是核准。\n有引用決策建議時，建議的警告和證據引用一起帶進草稿，主管看得到（docs/05 第 10 節）。",
+        "description": "建立等待主管核准的工單草稿。這不是核准。\n有引用決策建議時，建議的警告和證據引用一起帶進草稿，主管看得到（docs/05 第 10 節）。\n引用的上游紀錄查不到或屬於別的案件，回 404、留安全紀錄（docs/06 第 5.2 節）。",
         "operationId": "create_work_order_draft_api_v1_cases__case_id__work_order_drafts_post",
         "parameters": [
           {
@@ -2391,14 +2400,14 @@
                       "type": "image"
                     }
                   ],
-                  "model_version": "baseline-raw+tesseract-5.5.3+regex-v2",
+                  "model_version": "mock-v0",
                   "module": "evidence_ocr",
                   "needs_human_review": true,
-                  "processing_ms": 210,
+                  "processing_ms": 0,
                   "request_id": "00000000-0000-4000-8000-000000000001",
                   "status": "success",
                   "warnings": [
-                    "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+                    "目前為假資料（mock），尚未接上 OCR"
                   ]
                 },
                 "schema": {
@@ -2730,6 +2739,66 @@
           }
         },
         "summary": "Line Simulator Events",
+        "tags": [
+          "M1 報修受理"
+        ]
+      }
+    },
+    "/api/v1/integrations/line/notifications/dispatch": {
+      "post": {
+        "description": "把 M5 放進 notifications 表、還沒送到的狀態通知送出去（notify.py）：只送案件代碼、簡化狀態、內部連結三格。\n送到了 sent；送不出去 failed、attempts 加一、last_error 寫原因，之後再按會重試（試滿 5 次就不再試）。\n主管或 Demo 管理可以按（也可以用指令 python -m app.modules.intake.notify）。\n接受 Idempotency-Key（docs/06 第 5.1 節）：同一個人用同一個 key 重送，回傳第一次的結果，不會再送一次。\n回應只有每一筆通知的 ID 和結果，不放 LINE 使用者識別值、案件代碼。",
+        "operationId": "dispatch_notifications_api_v1_integrations_line_notifications_dispatch_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Dispatch Notifications",
         "tags": [
           "M1 報修受理"
         ]

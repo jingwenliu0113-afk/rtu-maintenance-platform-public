@@ -41,6 +41,8 @@ CONTRACT: list[tuple[str, str, str, int, str, str]] = [
      "docs/01 第 5.1 節"),
     ("post", "/api/v1/integrations/line-simulator/events", "M1", 200, "本機 LINE 模擬事件：跟真實 webhook 走同一套處理",
      "docs/01 第 5.1 節"),
+    ("post", "/api/v1/integrations/line/notifications/dispatch", "M1", 200,
+     "把 notifications 裡待送的狀態通知經 M1 的 LINE 送出，記錄送達結果", "docs/01 第 5.1 節"),
     ("post", "/api/v1/cases/{case_id}/evidence/images", "M2", 201, "上傳圖片、驗證檔案、計算雜湊並建立 evidence_id",
      "docs/02 第 5.1 節"),
     ("post", "/api/v1/evidence/{evidence_id}/ocr", "M2", 200, "品質檢查、畫面校正、OCR 與結構化解析", "docs/02 第 5.1 節"),

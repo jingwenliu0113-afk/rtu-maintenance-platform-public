@@ -1,0 +1,253 @@
+{
+  "model_version": "rtu-fault-rf-v1.0.0",
+  "trained_at": "2026-10-01T11:17:34+00:00",
+  "algorithm": "RandomForestClassifier(n_estimators=300, class_weight=balanced) + validation calibration",
+  "seed": 20260928,
+  "feature_version": "features-v2",
+  "quality_rules_version": "quality-v4",
+  "features": [
+    "damper_mean_pct",
+    "damper_std_pct",
+    "damper_range_pct",
+    "damper_is_constant",
+    "damper_at_min_position",
+    "oa_minus_ra_c",
+    "oa_fraction_measured",
+    "oa_fraction_residual",
+    "mixed_air_model_residual_c",
+    "supply_minus_mixed_c",
+    "supply_minus_mixed_no_cooling_c",
+    "supply_minus_mixed_p10_c",
+    "supply_minus_mixed_p90_c",
+    "supply_air_std_c",
+    "cooling_ratio",
+    "economizer_favorable_ratio",
+    "damper_when_favorable_pct",
+    "damper_when_unfavorable_pct",
+    "damper_mixed_air_corr",
+    "econ_should_open_ratio",
+    "econ_should_close_ratio",
+    "damper_min_when_should_open",
+    "damper_open_when_should_close"
+  ],
+  "train": {
+    "windows": 825,
+    "case_files": 29,
+    "windows_by_label": {
+      "incorrect_economizer_setpoint": 243,
+      "oa_damper_stuck": 240,
+      "supply_air_temperature_sensor_bias": 234,
+      "normal": 108
+    }
+  },
+  "validation": {
+    "windows": 118,
+    "case_files": 10,
+    "windows_by_label": {
+      "normal": 55,
+      "incorrect_economizer_setpoint": 21,
+      "oa_damper_stuck": 21,
+      "supply_air_temperature_sensor_bias": 21
+    }
+  },
+  "hyperparameter_search": [
+    {
+      "params": {
+        "max_depth": null,
+        "min_samples_leaf": 1,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4621
+    },
+    {
+      "params": {
+        "max_depth": null,
+        "min_samples_leaf": 1,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4677
+    },
+    {
+      "params": {
+        "max_depth": null,
+        "min_samples_leaf": 5,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.473
+    },
+    {
+      "params": {
+        "max_depth": null,
+        "min_samples_leaf": 5,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4598
+    },
+    {
+      "params": {
+        "max_depth": null,
+        "min_samples_leaf": 15,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4616
+    },
+    {
+      "params": {
+        "max_depth": null,
+        "min_samples_leaf": 15,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4701
+    },
+    {
+      "params": {
+        "max_depth": 8,
+        "min_samples_leaf": 1,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4679
+    },
+    {
+      "params": {
+        "max_depth": 8,
+        "min_samples_leaf": 1,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4649
+    },
+    {
+      "params": {
+        "max_depth": 8,
+        "min_samples_leaf": 5,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4654
+    },
+    {
+      "params": {
+        "max_depth": 8,
+        "min_samples_leaf": 5,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4574
+    },
+    {
+      "params": {
+        "max_depth": 8,
+        "min_samples_leaf": 15,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4531
+    },
+    {
+      "params": {
+        "max_depth": 8,
+        "min_samples_leaf": 15,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4679
+    },
+    {
+      "params": {
+        "max_depth": 4,
+        "min_samples_leaf": 1,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4336
+    },
+    {
+      "params": {
+        "max_depth": 4,
+        "min_samples_leaf": 1,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4458
+    },
+    {
+      "params": {
+        "max_depth": 4,
+        "min_samples_leaf": 5,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4355
+    },
+    {
+      "params": {
+        "max_depth": 4,
+        "min_samples_leaf": 5,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4458
+    },
+    {
+      "params": {
+        "max_depth": 4,
+        "min_samples_leaf": 15,
+        "max_features": "sqrt"
+      },
+      "validation_macro_f1": 0.4525
+    },
+    {
+      "params": {
+        "max_depth": 4,
+        "min_samples_leaf": 15,
+        "max_features": 0.5
+      },
+      "validation_macro_f1": 0.4523
+    }
+  ],
+  "selected_params": {
+    "max_depth": null,
+    "min_samples_leaf": 5,
+    "max_features": "sqrt"
+  },
+  "calibration": {
+    "method": "isotonic",
+    "fitted_on": "validation",
+    "selection_rule": "selective_accuracy>=0.85 下 coverage 最大",
+    "candidates": [
+      {
+        "method": "sigmoid",
+        "confidence": 0.6,
+        "margin": 0.0,
+        "coverage": 0.11016949152542373,
+        "selective_accuracy": 1.0
+      },
+      {
+        "method": "temperature",
+        "confidence": 0.3,
+        "margin": 0.0,
+        "coverage": 0.0,
+        "selective_accuracy": 0.0
+      },
+      {
+        "method": "isotonic",
+        "confidence": 0.6,
+        "margin": 0.0,
+        "coverage": 0.3559322033898305,
+        "selective_accuracy": 0.9285714285714286
+      }
+    ]
+  },
+  "abstention": {
+    "confidence": 0.6,
+    "margin": 0.0,
+    "coverage": 0.3559322033898305,
+    "selective_accuracy": 0.9285714285714286,
+    "rule": "selective_accuracy>=0.85 下 coverage 最大",
+    "target_selective_accuracy": 0.85,
+    "fitted_on": "validation"
+  },
+  "artifact": {
+    "path": "rf_model.pkl",
+    "sha256": "11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943",
+    "format": "pickle (scikit-learn, CPU only)"
+  },
+  "environment": {
+    "python": "3.14.4",
+    "sklearn": "1.8.0",
+    "numpy": "2.4.4",
+    "platform": "Windows-11-10.0.26200-SP0"
+  },
+  "test_used": false
+}
