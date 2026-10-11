@@ -112,11 +112,13 @@ def _photo_summary(photos: list[dict[str, Any]]) -> tuple[str | None, list[str]]
     M2 照片（view evidence_current 的 data）寫進說明的那一行，和要加的警告（組長 10/10：M5 用有效值，不能冒充確認）。
     只有人工確認或修正過的照片才採用，而且用人工的有效值（effective_result）；機器讀的值（model_result）一律不寫，
     免得被當成已確認。要重拍的、還沒確認（或被駁回）的只算張數、加警告。
+    要不要重拍看有效品質狀態（effective_quality_status，migration 009）：機器判讀要重拍、或覆核的人要求重拍都算。
     """
     if not photos:
         return None, []
     parts: list[str] = []
-    recapture = [photo for photo in photos if photo.get("quality_status") == "needs_recapture"]
+    recapture = [photo for photo in photos
+                 if photo.get("effective_quality_status", photo.get("quality_status")) == "needs_recapture"]
     usable = [photo for photo in photos if photo not in recapture]
     reviewed = [photo for photo in usable if not photo.get("needs_human_review") and photo.get("effective_result")]
     unreviewed = [photo for photo in usable if photo not in reviewed]

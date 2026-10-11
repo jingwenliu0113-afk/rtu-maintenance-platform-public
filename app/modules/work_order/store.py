@@ -248,6 +248,24 @@ def _check_records(case_id: str, refs: list[dict[str, Any]], work_order: dict[st
                             reason="EVIDENCE_NOT_FOUND" if owner is None else "EVIDENCE_FROM_ANOTHER_CASE")
 
 
+def _check_record_versions(conn: psycopg.Connection, case_id: str, refs: list[dict[str, Any]],
+                           work_order: dict[str, Any] | None, action: str, actor: Actor, request_id: str) -> None:
+    """
+    會改版的上游紀錄（M2 照片）要跟引用的版本一樣（組長 10/12 審 #86）：建議之後照片重新辨識或覆核過，
+    當時的人工確認可能已經失效，建草稿、核准都擋下來（409 EVIDENCE_OUTDATED），請重新產生建議。
+    在這個交易裡讀並鎖住照片的修訂版號，檢查完到交易結束前 M2 改不了。
+    """
+    for ref in refs:
+        if ref.get("type") != "record" or ref.get("record_type") not in upstream.MUTABLE:
+            continue
+        current = upstream.locked_version(conn, ref["record_type"], ref["id"])
+        if current != ref.get("version"):
+            error = ApiError(409, "EVIDENCE_OUTDATED", "照片在這份建議之後又重新辨識或覆核過，請重新產生建議", module=MODULE,
+                             details={"record_type": ref["record_type"], "cited_version": ref.get("version"),
+                                      "current_version": current})
+            raise _Rejected(error, case_id, work_order, action, actor, request_id)
+
+
 def _write_rejection(rejected: _Rejected) -> None:
     """另外開一個交易，留下安全紀錄：狀態不變，但記下誰想做什麼、為什麼被擋（docs/05 第 10 節）。"""
     with db.connect() as conn, conn.transaction():
@@ -373,6 +391,7 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
         before = _snapshot(state, work_order)
         next_state = _check(case_id, state, work_order, "create_draft", actor, request_id)
         _check_records(case_id, evidence_refs, work_order, "create_draft", actor, request_id)
+        _check_record_versions(conn, case_id, evidence_refs, work_order, "create_draft", actor, request_id)
 
         created = work_order is None
         if created:
@@ -444,7 +463,8 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
                    actor: Actor, request_id: str, idempotency_key: str) -> dict[str, Any]:
     """
     核准、退回、指派、開始作業、送驗、結案等動作。
-    檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都查得到、屬於這個案件（404）→ 必填欄位（400）
+    檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都查得到、屬於這個案件（404）、
+    照片還是引用時的版本（409 EVIDENCE_OUTDATED）→ 必填欄位（400）
     → 才真的改資料。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
@@ -455,6 +475,7 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
         _check_version(case_id, work_order, action, actor, expected_version, request_id)
         if action == "approve":
             _check_records(case_id, work_order["evidence_refs"], work_order, action, actor, request_id)
+            _check_record_versions(conn, case_id, work_order["evidence_refs"], work_order, action, actor, request_id)
 
         missing = [name for name in REQUIRED_FIELDS.get(action, ()) if not payload.get(name)]
         if missing:

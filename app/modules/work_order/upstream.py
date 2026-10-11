@@ -30,6 +30,10 @@ _TABLES = {
                          "'answer_status', answer_status, 'refusal_reason', refusal_reason)"),
 }
 
+# 會改版的紀錄：M2 照片每次重新辨識、人工覆核，修訂版號都會加一（建議當時引用的版本可能已經過期）。
+# (資料表, ID 欄位, 版本)：在建草稿、核准的交易裡讀原始資料表並鎖住（FOR SHARE），交易結束前 M2 改不了版本。
+MUTABLE = {"evidence": ("evidence", "evidence_id", "'evidence-v' || revision")}
+
 _lock = threading.Lock()
 _records: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -118,3 +122,21 @@ def list_for_case(record_type: str, case_id: str) -> list[dict[str, Any]]:
     with db.connect() as conn:
         rows = conn.execute(_select(record_type, "case_id = %s"), (case_id,)).fetchall()
     return [_as_record(record_type, row) for row in rows] + registered
+
+
+def locked_version(conn: Any, record_type: str, record_id: str) -> str | None:
+    """
+    在呼叫者的交易裡讀這筆紀錄「現在」的版本，並鎖住到交易結束（FOR SHARE：M2 要改修訂版號得等這個交易做完）。
+    只給會改版的紀錄（MUTABLE）用；登記的假紀錄回登記時的版本；找不到回 None。
+    """
+    with _lock:
+        record = _records.get((record_type, record_id))
+    if record is not None:
+        return record["version"]
+    table, id_column, version = MUTABLE[record_type]
+    record_uuid = _uuid(record_id)
+    if record_uuid is None:
+        return None
+    row = conn.execute(f"SELECT {version} FROM {table} WHERE {id_column} = %s FOR SHARE", (record_uuid,)).fetchone()
+    return row[0] if row else None
+
