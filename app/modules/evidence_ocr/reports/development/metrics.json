@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+text-v1+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 216,
-        "wall_ms": 218
+        "processing_ms": 324,
+        "wall_ms": 342
       },
       "metrics": {
         "images": 70,
@@ -115,9 +115,9 @@
           "unrelated → readable": 3
         },
         "latency_ms": {
-          "median": 215.0,
-          "p95": 2756,
-          "max": 3339
+          "median": 206.0,
+          "p95": 2703,
+          "max": 3351
         }
       },
       "failures": [
@@ -955,8 +955,8 @@
       "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 754,
-        "wall_ms": 756
+        "processing_ms": 800,
+        "wall_ms": 803
       },
       "metrics": {
         "images": 70,
@@ -1066,9 +1066,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 742.0,
-          "p95": 1946,
-          "max": 3646
+          "median": 720.0,
+          "p95": 1984,
+          "max": 3668
         }
       },
       "failures": [
@@ -1102,8 +1102,8 @@
       "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 752,
-        "wall_ms": 753
+        "processing_ms": 758,
+        "wall_ms": 759
       },
       "metrics": {
         "images": 70,
@@ -1213,9 +1213,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 731.0,
-          "p95": 1932,
-          "max": 3626
+          "median": 718.0,
+          "p95": 1835,
+          "max": 3498
         }
       },
       "failures": [
@@ -1249,8 +1249,8 @@
       "model_version": "improved+screen-manual+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 482,
-        "wall_ms": 484
+        "processing_ms": 462,
+        "wall_ms": 464
       },
       "metrics": {
         "images": 70,
@@ -1362,9 +1362,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 461.5,
-          "p95": 740,
-          "max": 1492
+          "median": 454.0,
+          "p95": 759,
+          "max": 1463
         }
       },
       "failures": [
@@ -1427,7 +1427,7 @@
     }
   },
   "run": {
-    "finished_at": "2026-10-11T06:22:48+00:00",
+    "finished_at": "2026-10-11T13:40:52+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {
