@@ -88,13 +88,20 @@
 | `quality_status` | `readable`、`needs_recapture`、`unrelated` | 不可讀或無關圖片不得輸出高信心警報碼 |
 | `quality_issues` | string array | `blur`、`glare`、`overexposed`、`skew`、`cropped`、`too_small`、`blank`（螢幕沒有顯示）、`screen_not_found`（系統自動找不到螢幕，只由系統輸出、不用於人工標註）等白名單值 |
 | `screen_region` | polygon \| null | 影像座標；找不到時為 `null` |
-| `raw_text` | string | OCR 原始結果，空結果用空字串 |
-| `normalized_text` | string | 只做可追溯的空白、大小寫與字元正規化 |
+| `raw_text` | string | 全文辨識引擎（主引擎）的原文，不改字、不刪字；同一行用空白、不同行用換行接起；沒讀字或結果為空時為空字串 |
+| `recognized_text` | string | 完整全文：`raw_text` 經影像重辨識（第 7.2 節第 7 點）**逐字替換同一個字的位置**後的結果；沒有替換時等於 `raw_text`；沒讀字時為空字串。不得由 `alarm_code`、`readings` 拼回，也不得為了配合它們改寫或刪除其他文字 |
+| `normalized_text` | string | 只對 `recognized_text` 做轉大寫、空白合併，不做其他修改 |
+| `tesseract_text` | string \| null | 同一張轉正後螢幕的 Tesseract 原文。主引擎是 Tesseract 時等於 `raw_text`；沒跑 Tesseract（讀字前被擋、主引擎不是 Tesseract）或不保留文字（`unrelated`）時為 `null` |
+| `text_source` | object \| null | 全文怎麼產生：`engine`（主引擎與版本）、`engine_mode`（版面模式）、`preprocess`（前處理版本，baseline 為 `null`）、`reread`（影像重辨識方法與版本；這張沒有任何重辨識時為 `null`）、`composer`（文字組合版本）。沒有保留任何文字時為 `null` |
+| `text_rereads` | object array | 機器重辨識紀錄，每個被重辨識的字一筆：`field`（例如 `SAT.value`）、`engine_text`（主引擎原字）、`engine_confidence`、`candidate_text`（重辨識候選字，認不出時為 `null`）、`confidence`（重辨識信心 0–1）、`bbox`（原圖座標）、`method`（方法與版本）、`position`（`{"line", "word"}`：在 `text_blocks` 第幾行第幾個字，從 0 起算）、`adopted`（是否換進 `recognized_text`）。沒有時為 `[]`。未經人工確認的候選不得當正式值 |
+| `text_blocks` | object array | 跟 `recognized_text` 一致的每一行：`text`、`confidence`（該行最低字信心；重辨識採用的字用重辨識信心）、`bbox`（原圖座標），照閱讀順序；`"\n"` 接起所有 `text` 等於 `recognized_text`；沒有文字時為 `[]` |
 | `alarm_code` | string \| null | 必須符合警報碼格式及信心門檻，否則為 `null` |
 | `readings` | object array | 每筆含 `name`、`value`、`unit`、`confidence`、`bbox` |
 | `field_confidence` | object | `alarm_code`、各 reading 與文字區塊的 0–1 信心 |
 | `review_status` | `unreviewed`、`confirmed`、`corrected`、`rejected` | 由人工覆核操作更新 |
-| `model_version` | string | 包含 OCR 引擎、前處理與解析規則版本 |
+| `model_version` | string | 照這張實際用到的設定，包含 OCR 引擎、前處理、重辨識（沒有重辨識時寫 `reread-none`）、文字組合、解析規則與把關規則（`gate-v1`）版本；固定假資料為 `mock-v0` |
+
+`raw_text`、`recognized_text`、`text_blocks` 的關係：主引擎讀出的每個字只有兩種結果——原字保留，或被重辨識採用的候選字替換在**同一個位置**；字的數量、順序、行都不變。被替換和認不出的字都記在 `text_rereads`。
 
 ---
 
@@ -128,19 +135,57 @@ OpenAPI 文件是唯一介面真相。所有端點使用 `/api/v1`；任何欄�
     "quality_status": "readable",
     "quality_issues": ["skew"],
     "screen_region": [[120, 80], [920, 85], [900, 620], [130, 610]],
-    "raw_text": "ALARM E07  SAT 18.4 C",
-    "normalized_text": "ALARM E07 SAT 18.4 C",
+    "raw_text": "ALARM E07\nSAT 18.8 C",
+    "recognized_text": "ALARM E07\nSAT 18.0 C",
+    "normalized_text": "ALARM E07 SAT 18.0 C",
+    "tesseract_text": "ALARM E07\nSAT 18.8 C",
+    "text_source": {
+      "engine": "tesseract-5.5.0",
+      "engine_mode": "psm6",
+      "preprocess": "pre-v4",
+      "reread": "dotmatrix-v4",
+      "composer": "text-v1"
+    },
+    "text_rereads": [
+      {
+        "field": "alarm_code",
+        "engine_text": "E07",
+        "engine_confidence": 0.95,
+        "candidate_text": "E07",
+        "confidence": 0.96,
+        "bbox": [400, 200, 470, 240],
+        "method": "dotmatrix-v4",
+        "position": {"line": 0, "word": 1},
+        "adopted": true
+      },
+      {
+        "field": "SAT.value",
+        "engine_text": "18.8",
+        "engine_confidence": 0.90,
+        "candidate_text": "18.0",
+        "confidence": 0.91,
+        "bbox": [390, 280, 470, 340],
+        "method": "dotmatrix-v4",
+        "position": {"line": 1, "word": 1},
+        "adopted": true
+      }
+    ],
+    "text_blocks": [
+      {"text": "ALARM E07", "confidence": 0.93, "bbox": [310, 200, 470, 240]},
+      {"text": "SAT 18.0 C", "confidence": 0.91, "bbox": [310, 280, 510, 340]}
+    ],
     "alarm_code": "E07",
+    "alarm_box": [400, 200, 470, 240],
     "readings": [
       {
         "name": "SAT",
-        "value": 18.4,
+        "value": 18.0,
         "unit": "C",
         "confidence": 0.91,
         "bbox": [310, 280, 510, 340]
       }
     ],
-    "field_confidence": {"alarm_code": 0.96},
+    "field_confidence": {"alarm_code": 0.96, "SAT": 0.91},
     "review_status": "unreviewed"
   },
   "confidence": 0.92,
@@ -149,7 +194,7 @@ OpenAPI 文件是唯一介面真相。所有端點使用 `/api/v1`；任何欄�
   ],
   "needs_human_review": true,
   "warnings": ["畫面已做透視校正，請人工確認警報碼。"],
-  "model_version": "ocr-pipeline-version",
+  "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.0+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-v4",
   "processing_ms": 1650,
   "created_at": "2026-09-21T09:12:00+08:00"
 }
@@ -165,6 +210,8 @@ OpenAPI 文件是唯一介面真相。所有端點使用 `/api/v1`；任何欄�
 - `needs_human_review=true`；
 - `warnings` 提供具體重拍建議；
 - 不得以影像檔名、資產編號或其他先驗資訊猜測畫面內容。
+
+文字欄位：讀字前就被擋下（例如找不到螢幕、空白）時，`raw_text`、`recognized_text`、`normalized_text` 為空字串，`tesseract_text`、`text_source` 為 `null`，`text_blocks`、`text_rereads` 為 `[]`；讀字後才判定要重拍時，保留實際讀到的全文與重辨識紀錄（讓覆核者知道讀到什麼），但仍不輸出警報碼與讀值；`unrelated` 一律不保留文字（第 10 節）。
 
 ### 5.4 錯誤回應 envelope
 
@@ -243,9 +290,12 @@ Owner 必須逐張檢查全部 120 張核心影像；標註有疑義時由組長
 1. 使用 OpenCV 進行方向修正、螢幕區域定位／人工框選備援、透視校正、對比增強及去雜訊。
 2. 使用可在地端及 ARM64 執行的 OCR 引擎；優先採穩定的本地 OCR，禁止把雲端 OCR 當必要依賴。
 3. 以領域字元白名單、警報碼格式與數值／單位 parser 做 deterministic 後處理，但不得把不確定字元硬改成特定代碼。
-4. 使用驗證集設定信心門檻；低信心、品質不良或解析衝突時拒絕輸出警報碼。
+4. 使用驗證集設定信心門檻；低信心、品質不良或解析衝突時拒絕輸出警報碼。低信心的警報碼為 `null`；低信心的讀值不放進正式 `readings`，只在覆核頁顯示候選值並標示「需要人工確認」。門檻依 `calibrate.py` 的事先規則在方法固定後用驗證集選出（候選間隔 0.05、警報碼與讀值分開選、取輸出錯誤率 ≤ 5% 的門檻中最小者；沒有合格門檻就交人工）。
 5. 比較至少兩組可重現設定：raw baseline 與「品質檢查＋影像前處理＋OCR＋結構化解析」完整流程。
 6. 保存 OCR 引擎版本、前處理參數、解析規則版本與處理時間。
+7. **點陣模板重辨識是新增的辨識方法**（`dotmatrix-v4`）：主引擎負責排版與找位置，警報碼、讀值名稱、數值與單位那幾個字再裁出原影像、用 5×7 點陣字型模板比對重新認。每個重辨識的字都記在 `text_rereads`（原字、候選字、信心、原圖位置、方法版本、是否採用），`raw_text` 保留主引擎原文。模板認不出來（沒採用）的警報碼或讀值**一律不輸出成正式值**、標 `needs_review`，跟信心門檻無關（`gate-v1`）；主引擎原字與候選只給覆核頁參考。
+   - 限制：模板抄自本專題資料產生器（`data_factory/generators/generate_m2.py`）的字型，等於事先知道設備用哪一種點陣字型；對自製合成畫面有優勢，換成其他廠牌或字型不一定有效，要換模板。
+   - 開發組用來設計切字與比對規則，信心門檻仍由驗證組選；開發組分數不能當正式驗收結果。
 
 若採用神經網路 OCR／品質分類器，必須同時保留 CPU 可用或 Tesseract 類本機 fallback；正式展示不可依賴 5070 Ti 或 5080。
 
@@ -278,6 +328,12 @@ Owner 必須逐張檢查全部 120 張核心影像；標註有疑義時由組長
 | 相對 baseline 改善 | 警報碼正確率或 CER 至少一項的相對改善；另一項不可惡化超過 2 個百分點 | **≥ 10%** |
 | Mac 單張延遲 | 模型暖機後、單一請求、固定測試圖的 p95 | **≤ 5 秒** |
 | API 契約測試 | 上傳、OCR、查詢、覆核、錯誤與冪等測試 | **100% 通過** |
+
+CER 報兩種，用**同一個正規化函式**（轉大寫、空白合併）、**同一份完整標準文字**、**同一組照片分母**（所有答案為可讀的照片）：
+
+- **完整文字 CER**（主要，對應上表門檻）：正規化(`recognized_text`) 對正規化(完整標準文字) 的編輯距離 ÷ 標準文字字數，含點陣重辨識的貢獻。
+- **Tesseract 原文 CER**（對照）：正規化(`tesseract_text`) 對同一份標準文字。主引擎不是 Tesseract 時，評估程式另外用同一批照片、同一套前處理跑 Tesseract 取得對照文字。
+- 可讀照片被誤拒時仍留在分母：讀字前被擋＝空字串；讀字後被擋＝實際保留的全文（`unrelated` 不保留文字＝空字串）。不能只算成功輸出的內容。同時報誤拒率與輸出比例。
 
 人工修正後的結果不得計入模型辨識指標；必須同時報告「模型原始結果」與「人工覆核後資料品質」。若完整流程未優於 baseline，不可隱藏結果，必須保留比較並使用品質拒絕與人工確認確保核心流程安全。
 
@@ -364,3 +420,14 @@ Gate 是「可執行成果」，不是口頭進度。未附程式、測試、資
 ## 15. 分工與生效
 
 本模組 owner 由組長指派，並以組長在 repo 公布的分工為準；公布即生效，不另簽名。選題後不得更換；核心範圍不得縮減；方法變更須經組長核准；所有責任持續至 2026/11/10 發表結束。
+
+---
+
+## 16. 版本紀錄（第 4.2 節輸出欄位）
+
+| 日期 | 變更 | 依據 |
+|---|---|---|
+| 2026-10-05 | 新增 `alarm_box`、`text_blocks`；解析規則 `regex-v2` | 組長 10/5 |
+| 2026-10-11 | 新增 `recognized_text`、`tesseract_text`、`text_source`、`text_rereads`；`raw_text` 定義為主引擎原文；`normalized_text` 改為只對 `recognized_text` 正規化；`text_blocks` 改為跟 `recognized_text` 一致；`model_version` 照實際設定（加 `text-v1`，沒有重辨識寫 `reread-none`）；第 7.2 節第 7 點點陣模板是新增辨識方法與限制；第 9 節兩種 CER | 組長 10/10 第 D、E 點、10/11 定案 |
+| 2026-10-11 | 把關規則 `gate-v1`：點陣模板認不出來的警報碼／讀值獨立攔下、不輸出，標 `needs_review`（不靠信心門檻）；`model_version` 加 `gate-v1` 一段 | 組長 10/11 第 2 點（在 c44dbac 重現門檻 0.00 時仍輸出） |
+| 2026-10-11 | 把關規則 `gate-v2`：同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）判成衝突，警報碼不輸出、標 `needs_review`（#63 先回補，同步 main 時跟 gate-v1 合併） | 組長 10/11（ALARM NONE 與 E 碼衝突） |
