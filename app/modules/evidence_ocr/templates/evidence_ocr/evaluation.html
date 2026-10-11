@@ -59,11 +59,33 @@
 
 <div class="alert alert-secondary small" role="note">
   <ul class="mb-0 ps-3">
-    <li>分數是<strong>模型原始結果</strong>：人工修正過的值不算進來（契約第 9 節）。</li>
+    <li>每一欄都標了來源。「模型原始結果」的欄：人工覆核修正過的值不算進來（契約第 9 節）。</li>
     <li>照片 {{ images }} 張，每個方法跑同一批。正確率的分母是「應該有的值」全部，沒輸出也算沒答對。</li>
     <li>「達標」只看左邊第一欄，而且只是開發參考：契約門檻以 holdout 的正式結果為準。</li>
   </ul>
 </div>
+
+{# 人工輸入的欄（例如人工框選）：用標註答案當輸入，不是模型成績（組長 10/11 審 #82 第 1 點） #}
+{% for column in columns if column.manual %}
+<div class="alert alert-warning small" role="note">
+  <strong>{{ column.label }}</strong>：{{ column.source }}。{% if main_is_manual and loop.first %}這一欄在左邊第一欄，所以「達標」欄寫「不判定」。{% endif %}
+</div>
+{% endfor %}
+
+{# 報告裡附的註記，照原文顯示（組長 10/11 審 #82 第 2 點）：結果待更新、哪些照片改用自動找螢幕 #}
+{% for column in columns if column.status_note or column.fallbacks %}
+<div class="alert alert-info small" role="note" data-m2-notes="{{ column.key }}">
+  <div class="fw-semibold mb-1">{{ column.label }} 的註記</div>
+  <ul class="mb-0 ps-3">
+    {% if column.status_note %}<li>結果狀態：{{ column.status_note }}</li>{% endif %}
+    {% if column.fallbacks %}
+    <li>改用自動找螢幕、不算人工框選成功的照片：{{ column.fallbacks | join("、") }}
+      {% if column.fallbacks_note %}<div>{{ column.fallbacks_note }}</div>{% endif %}
+    </li>
+    {% endif %}
+  </ul>
+</div>
+{% endfor %}
 
 {# 指標表 #}
 <section class="mb-4">
@@ -73,7 +95,12 @@
       <thead class="table-light">
         <tr>
           <th>指標</th><th class="text-nowrap">契約門檻</th>
-          {% for column in columns %}<th class="text-nowrap">{{ column.label }}</th>{% endfor %}
+          {% for column in columns %}
+          <th class="text-nowrap" data-m2-source="{{ 'manual' if column.manual else 'model' }}">
+            {{ column.label }}
+            <div class="fw-normal small">{% if column.manual %}<span class="badge text-bg-warning">人工輸入，非模型成績</span>{% else %}<span class="badge text-bg-light border">模型原始結果</span>{% endif %}</div>
+          </th>
+          {% endfor %}
           <th class="text-nowrap">達標（開發參考）</th>
         </tr>
       </thead>
@@ -82,7 +109,12 @@
         <tr>
           <td>{{ row.label }}</td><td class="text-nowrap">{{ row.target }}</td>
           {% for cell in row.cells %}<td class="text-nowrap">{{ cell.rate }} <span class="text-body-secondary small">{{ cell.detail }}</span></td>{% endfor %}
-          <td>{% if row.meets is none %}—{% elif row.meets %}<span class="badge text-bg-success">達標</span>{% else %}<span class="badge text-bg-danger">未達</span>{% endif %}</td>
+          <td data-m2-meets="{{ row.meets }}">
+            {%- if row.meets == "met" %}<span class="badge text-bg-success">達標</span>
+            {%- elif row.meets == "missed" %}<span class="badge text-bg-danger">未達</span>
+            {%- elif row.meets == "skipped" %}<span class="text-body-secondary small">不判定（人工輸入）</span>
+            {%- else %}—{% endif -%}
+          </td>
         </tr>
         {% endfor %}
         {% for row in rows.extra %}
@@ -130,7 +162,7 @@
   <h2 class="h6">版本</h2>
   <dl class="row small mb-0">
     {% for item in all_versions %}
-    <dt class="col-sm-3">{{ item.label }}</dt><dd class="col-sm-9"><code>{{ item.model_version }}</code></dd>
+    <dt class="col-sm-3">{{ item.label }}</dt><dd class="col-sm-9"><code>{{ item.model_version }}</code>{% if item.manual %} <span class="badge text-bg-warning">人工輸入，非模型成績</span>{% endif %}</dd>
     {% endfor %}
     <dt class="col-sm-3">信心門檻</dt>
     <dd class="col-sm-9">警報碼 {{ run.thresholds.alarm_code }}、讀值 {{ run.thresholds.reading }}（{{ run.thresholds.version }}，只用驗證組選）</dd>

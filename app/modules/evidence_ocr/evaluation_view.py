@@ -15,6 +15,8 @@ holdout 怎麼擋（組長 10/11：holdout 的照片、答案與逐題內容，�
       找檔案。load_split 先用文字篩 split，holdout 那幾行連解析都不做。
 
 分數是「模型原始結果」：人工覆核修正過的值不算進來（契約第 9 節），頁面上會註明。
+例外是用標註答案當輸入的欄（人工框選，第 6 步 #80）：每一欄都標來源，這種欄不算模型原始成績、不判定達標；
+報告裡附的註記（status_note、manual_screen_fallbacks）照原文顯示（組長 10/11 審 #82）。
 """
 
 import json
@@ -36,6 +38,14 @@ SPLIT_LABELS = {"validation": "驗證組 validation", "development": "開發組 
 # 頁面上預設看哪個方法、跟哪個方法對照
 DEFAULT_METHOD = "improved"
 DEFAULT_COMPARE = "baseline"
+
+# 用標註答案當輸入的方法（第 6 步 #80 的人工框選：螢幕四角取自標註答案，模擬「使用者手動框對了」）。
+# 這種成績不是模型原始成績，不用來判定達標（組長 10/11 審 #82 第 1 點）
+MANUAL_INPUT_METHODS = {"improved_manual_screen"}
+MODEL_SOURCE = "模型原始結果"
+MANUAL_INPUT_SOURCE = "人工框選輸入：用標註答案的螢幕四角當輸入，不算模型原始成績，不用來判定達標"
+# 評估程式（evaluation.METHOD_LABELS）還沒有名稱的方法：先在這裡補中文名稱（#80 合併後評估程式也會有）
+EXTRA_METHOD_LABELS = {"improved_manual_screen": "改良版（人工框選螢幕）"}
 
 # 主要指標：(代號, 名稱, 契約門檻的寫法)。門檻數值用 evaluation.TARGETS，兩邊不會各寫一份而對不上
 CONTRACT_ROWS = [
@@ -120,7 +130,30 @@ def choose(saved: dict[str, Any] | None, split: str, method: str | None, compare
 # ---------------------------------------------------------------------------
 
 def method_label(name: str) -> str:
-    return evaluation.METHOD_LABELS.get(name, name)
+    return evaluation.METHOD_LABELS.get(name) or EXTRA_METHOD_LABELS.get(name, name)
+
+
+def is_manual_input(name: str) -> bool:
+    """這一欄是不是用標註答案當輸入跑出來的（不是模型原始成績）。"""
+    return name in MANUAL_INPUT_METHODS
+
+
+def column(saved: dict[str, Any], name: str) -> dict[str, Any]:
+    """
+    指標表的一欄：方法名稱、版本、來源（模型原始結果或人工輸入），以及報告裡附的註記原文。
+    註記照 JSON 原文顯示，不改寫（組長 10/11 審 #82 第 2 點）：
+      status_note                    這一欄的結果狀態（例如「修正前的結果，待更新」）
+      manual_screen_fallbacks(_note) 人工框選被座標檢查擋下、改用自動找螢幕的照片，以及原因
+    """
+    result = saved["methods"][name]
+    manual = is_manual_input(name)
+    return {
+        "key": name, "label": method_label(name), "model_version": result["model_version"],
+        "manual": manual, "source": MANUAL_INPUT_SOURCE if manual else MODEL_SOURCE,
+        "status_note": result.get("status_note"),
+        "fallbacks": result.get("manual_screen_fallbacks") or [],
+        "fallbacks_note": result.get("manual_screen_fallbacks_note"),
+    }
 
 
 def format_rate(item: dict[str, Any] | None) -> dict[str, str]:
@@ -159,12 +192,22 @@ def metric_rows(saved: dict[str, Any], names: list[str]) -> dict[str, list[dict[
     """
     指標表：每一列是一個指標，每一欄是一個方法。
     「達標」只看第一個方法（目前選的那個），而且只是開發參考：契約門檻以 holdout 的正式結果為準。
+    第一個方法是人工輸入（例如人工框選）時不判定達標：那是用答案當輸入的成績，不是模型能力。
+    meets 的值：met 達標、missed 未達、none 算不出來、skipped 不判定（人工輸入）。
     """
     metrics = {name: saved["methods"][name]["metrics"] for name in names}
+    judge = not is_manual_input(names[0])
+
+    def verdict(key: str) -> str:
+        if not judge:
+            return "skipped"
+        result = meets_target(key, metrics[names[0]].get(key))
+        return "none" if result is None else ("met" if result else "missed")
+
     contract = [{
         "label": label, "target": target,
         "cells": [format_rate(metrics[name].get(key)) for name in names],
-        "meets": meets_target(key, metrics[names[0]].get(key)),
+        "meets": verdict(key),
     } for key, label, target in CONTRACT_ROWS]
     extra = [{"label": label, "cells": [_extra_cell(metrics[name], path) for name in names]}
              for label, path in EXTRA_ROWS]
@@ -220,12 +263,13 @@ def page_context(split: str | None, method: str | None, compare: str | None) -> 
         "images": saved["images"],
         "run": saved["run"],
         "methods": [{"key": name, "label": method_label(name)} for name in saved["methods"]],
-        "columns": [{"key": name, "label": method_label(name), "model_version": saved["methods"][name]["model_version"]}
-                    for name in names],
+        "columns": [column(saved, name) for name in names],
+        "main_is_manual": is_manual_input(choice.method),
         "rows": metric_rows(saved, names),
         "matrix": quality_matrix(saved["methods"][choice.method]["metrics"]),
         "failures": failure_cases(saved, choice.method),
-        "all_versions": [{"label": method_label(name), "model_version": result["model_version"]}
+        "all_versions": [{"label": method_label(name), "model_version": result["model_version"],
+                          "manual": is_manual_input(name)}
                          for name, result in saved["methods"].items()],
     })
     return context

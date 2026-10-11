@@ -10,6 +10,7 @@ M2 評估頁的測試（docs/02 第 8 節第 3 點；組長 10/11 同意第 7 �
 """
 
 import io
+import re
 import json
 
 import pytest
@@ -80,7 +81,8 @@ def test_page_shows_saved_numbers_and_versions():
     assert data["run"]["thresholds"]["version"] in page
     alarm = improved["metrics"]["alarm_accuracy"]
     assert f"{alarm['rate'] * 100:.1f}%" in page and f"{alarm['successes']}/{alarm['total']}" in page
-    assert "人工修正" in page               # 註明分數是模型原始結果，人工修正不算進來（契約第 9 節）
+    assert "模型原始結果" in page and "人工覆核修正過的值不算進來" in page   # 契約第 9 節
+    assert "met" in _contract_badges(page)                             # 模型欄照常判達標
 
 
 def test_methods_come_from_the_saved_file():
@@ -136,6 +138,67 @@ def test_old_report_without_tesseract_cer_still_shows(monkeypatch, tmp_path):
     page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved"})
     assert page.status_code == 200
     assert "Tesseract 原文" in page.text and "舊報告沒有這個欄位" in page.text
+
+
+# ---------------------------------------------------------------------------
+# 人工框選欄（第 6 步 #80 加的 improved_manual_screen；組長 10/11 審 #82 的兩個 P2）
+# ---------------------------------------------------------------------------
+
+STATUS_NOTE = "人工框選結果使用修正前的排序與面積檢查，待更新（測試用說明）"
+FALLBACKS_NOTE = "M2-PHONE-018、M2-NEG-018 當時被座標檢查擋下、改用自動找螢幕，不算人工框選成功（測試用說明）"
+
+
+@pytest.fixture
+def with_manual_column(monkeypatch, tmp_path):
+    """
+    造一份有「人工框選」欄的驗證組報告（格式照 #80 的 metrics.json）：
+    成績抄改良版，再把完整文字 CER 改成 4.9%（會「達標」的數字），用來確認頁面不會把它當成模型成績判達標。
+    """
+    report = saved("validation")
+    manual = json.loads(json.dumps(report["methods"]["improved"]))
+    manual["metrics"]["cer_whole"] = {"errors": 57, "chars": 1159, "rate": 0.0492}
+    manual["status_note"] = STATUS_NOTE
+    manual["manual_screen_fallbacks"] = ["M2-NEG-018", "M2-PHONE-018"]
+    manual["manual_screen_fallbacks_note"] = FALLBACKS_NOTE
+    report["methods"]["improved_manual_screen"] = manual
+    (tmp_path / "validation").mkdir()
+    (tmp_path / "validation" / "metrics.json").write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setattr(evaluation_view, "REPORTS_DIR", tmp_path)
+
+
+def _contract_badges(page: str) -> list[str]:
+    """指標表「達標」欄的標示（達標／未達／不判定）。"""
+    return re.findall(r'data-m2-meets="([^"]+)"', page)
+
+
+def test_manual_column_is_not_called_model_result_and_not_judged(with_manual_column):
+    page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved_manual_screen"}).text
+    assert "4.9%" in page
+    assert "用標註答案的螢幕四角當輸入" in page and "不算模型原始成績" in page and "不用來判定達標" in page
+    assert set(_contract_badges(page)) == {"skipped"}                 # 人工主欄一律不判達標
+
+
+def test_model_column_is_still_judged(with_manual_column):
+    page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved"}).text
+    assert set(_contract_badges(page)) <= {"met", "missed", "none"} and "met" in _contract_badges(page)
+
+
+def test_every_column_shows_its_source(with_manual_column):
+    """對照欄也要標來源：模型原始結果，或用答案當輸入的人工框選。"""
+    page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved",
+                                                   "compare": "improved_manual_screen"}).text
+    assert re.search(r'data-m2-source="model".*?data-m2-source="manual"', page, re.S)
+    assert "不算模型原始成績" in page
+
+
+@pytest.mark.parametrize("params", [{"method": "improved_manual_screen"},
+                                    {"method": "improved", "compare": "improved_manual_screen"}])
+def test_saved_notes_are_shown_for_main_and_compare_columns(with_manual_column, params):
+    """status_note、manual_screen_fallbacks(_note) 照 JSON 原文顯示；人工欄當主欄或對照欄都要看得到。"""
+    page = login("supervisor_a").get(PAGE, params={"split": "validation", **params}).text
+    assert STATUS_NOTE in page
+    assert FALLBACKS_NOTE in page
+    assert "M2-NEG-018" in page and "M2-PHONE-018" in page
 
 
 def test_missing_results_show_how_to_produce_them(monkeypatch, tmp_path):
