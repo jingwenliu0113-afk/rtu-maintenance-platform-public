@@ -282,7 +282,7 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 | 嚴重模糊、反光、過曝或裁切 | `needs_recapture`，不輸出警報碼和讀值 | 上傳頁、覆核頁列出四個重拍動作（靠近、對焦、避開反光、完整框入），這張照片需要的那幾個標出來 | `test_fallbacks.py`（情況 1） |
 | 找不到螢幕或找錯 | `needs_recapture`＋`screen_not_found`，不套錯的範圍 | 在覆核頁點出螢幕四個角重新辨識（OCR 選填 `screen_region`，回應 `screen_source = "manual"`）；框了還是糊照樣要重拍；成績另外列（第 2 節） | `test_manual_screen.py`（情況 2） |
 | OCR 信心低、警報碼格式不對 | 那一格不輸出（`alarm_code = null`），不用規則硬改 | 覆核頁說明哪一格沒填、為什麼；人工對照原圖輸入，修正前後的值都留著 | `test_fallbacks.py`（情況 3）、`test_review_display.py` |
-| OCR 引擎沒載入、逾時 | 回 503、可以重試；原圖和 `evidence_id` 都在 | 重試；仍失敗就在覆核頁人工輸入 | `test_evidence_flow.py`、`test_database_writes.py` |
+| OCR 引擎沒載入、逾時 | 回 503、可以重試；原圖和 `evidence_id` 都在 | 已經有辨識結果才能在覆核頁人工修正；第一次辨識就失敗、沒有結果時（人工修正會回 409 `OCR_NOT_RUN`），先恢復 OCR 引擎或排除逾時問題，再重新辨識 | `test_evidence_flow.py`、`test_database_writes.py` |
 | 非設備畫面 | `unrelated`，不送後續模組 | 改傳正確的照片 | `test_screen_quality.py`、`test_improved.py` |
 | 重複上傳同一個檔案 | 用 `case_id + sha256` 偵測，照樣存成新的一筆並提醒 | 上傳頁選好照片時先比對，讓使用者選沿用原本那一筆或重新上傳 | `test_access.py`（伺服器端偵測；上傳頁的比對是頁面上的 JavaScript，沒有自動測試） |
 
@@ -371,6 +371,7 @@ M2 共 613 個測試（10/11），分成：
 - 主引擎換成 Tesseract 以外（例如 Paddle）時，Tesseract 原文 CER 要另外跑 Tesseract 當對照，評估程式還沒實作這一段（遇到會報錯，不會當成空字串）。
 - **人工框選螢幕**：模糊、反光的門檻是用自動找到的區域定的，人工框的範圍不同時判斷可能改變（第 2 節）；
   螢幕在照片裡轉超過 45 度時，「哪一邊是上邊」只能照畫面上最高的那條邊決定，轉正後的字可能是側的（四點排序本身已修正，見第 2 節）。
+- 尚未有辨識結果的照片，目前不能直接人工輸入（人工修正要先有一筆辨識結果，否則回 409 `OCR_NOT_RUN`）。
 - 只在 Windows、Tesseract 5.5.3 量過；Mac 的版本與速度要另外確認。
 
 ## 9. 正式分數（holdout，由組長填）
