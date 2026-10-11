@@ -281,6 +281,30 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 | 非設備畫面 | `unrelated`，不送後續模組 | 改傳正確的照片 | `test_screen_quality.py`、`test_improved.py` |
 | 重複上傳同一個檔案 | 用 `case_id + sha256` 偵測，照樣存成新的一筆並提醒 | 上傳頁選好照片時先比對，讓使用者選沿用原本那一筆或重新上傳 | `test_access.py`（伺服器端偵測；上傳頁的比對是頁面上的 JavaScript，沒有自動測試） |
 
+### 發表備援：三個失敗案例的畫面（docs/02 第 10 節）
+
+照片都是 development 的；畫面是 2026-10-11 在本機網站（主管 A，展示案件）實際操作截的，存在 `docs/failure_cases/`。
+
+| 情況 | 原圖 | 預期行為 | 實際結果 |
+|---|---|---|---|
+| 1 照片模糊 | [M2-NEG-001](../../../data_factory/releases/draft-v001/m2/images/negative/m2_negative_001.jpeg) | `needs_recapture`，不輸出警報碼和讀值，給具體重拍動作 | 照片存好、沒有輸出任何值；四個重拍動作裡「對焦」標成「這次要做」 |
+| 2 找不到或找錯螢幕（**操作示範**） | [M2-PHONE-003](../../../data_factory/releases/draft-v001/m2/images/phone/m2_phone_003.jpeg) | 使用者點出螢幕四個角，用這個範圍重新辨識，另外留一筆結果 | 點完四個角、可以重新辨識。**這張自動找螢幕其實是對的**（螢幕只占照片約 0.6%）；development 沒有自動找螢幕失敗的照片，真正的例子是 validation 的 PHONE-017（第 2 節） |
+| 3 有欄位讀不懂 | [M2-PHONE-007](../../../data_factory/releases/draft-v001/m2/images/phone/m2_phone_007.jpeg) | 讀不懂的格子不填（不猜），說明原因；人工輸入後模型的值和人工的值都留著 | SAT「讀到了，但格式不對（系統不會猜）」、RAT 模型沒讀到，兩格空著；主管填 SAT 14.8 °C、RAT 22.5 °C 後狀態「已修正」，兩格標「人工新增」，警報碼、OAD 仍是模型的值，修改紀錄 1 筆 |
+
+**情況 1**：上傳後的結果
+
+![情況 1：模糊照片要重拍](docs/failure_cases/case1_blur.png)
+
+**情況 2**：手動框選螢幕（點完四個角、按「用這個範圍重新辨識」之前）
+
+![情況 2：手動框選螢幕](docs/failure_cases/case2_manual_screen.png)
+
+**情況 3**：修正前（上方說明哪一格沒填、為什麼）和修正後
+
+![情況 3：修正前](docs/failure_cases/case3_before.png)
+
+![情況 3：修正後](docs/failure_cases/case3_after.png)
+
 **人工覆核怎麼存**（第 8 步，PR #85）：照片、每次辨識、每次覆核都存在共用資料庫——
 
 - `ocr_results.data` 是模型原始結果，寫進去之後不改；覆核另外存在 `ocr_reviews`（一次一列，只能新增，資料庫擋下修改和刪除）。
