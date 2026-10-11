@@ -1,5 +1,5 @@
 """
-M2 設備畫面與警報碼 OCR — 展示頁面（docs/02 第 8 節：圖片上傳頁、OCR 覆核頁；評估頁之後再做）
+M2 設備畫面與警報碼 OCR — 展示頁面（docs/02 第 8 節：圖片上傳頁、OCR 覆核頁、評估頁）
 
 寫法照 app/modules/fault_analysis/pages.py 的範本：頁面跟 API 分開，網址 /demo 開頭、回 HTML、
 不出現在 API 文件裡（include_in_schema=False），用 {% extends "base.html" %} 套共用版型。
@@ -9,6 +9,9 @@ M2 設備畫面與警報碼 OCR — 展示頁面（docs/02 第 8 節：圖片上
     /demo/evidence/upload?case_id=…        M2 圖片上傳：報修者、主管上傳設備照片（上傳完自動辨識）；技師上傳完工照片
     /demo/evidence/review                  M2 OCR 覆核：主管的收件匣（只有清單；點一張進覆核頁）
     /demo/evidence/guide                   覆核怎麼判斷：給要覆核的人看的說明
+    /demo/evidence/evaluation              評估結果：baseline 與改良版的分數、品質拒絕矩陣、版本、失敗案例（主管、稽核）
+    /demo/evidence/evaluation/{split}/{image_id}/image
+                                           評估頁失敗案例的原圖（只開放 development、validation 認錯的照片）
     /demo/evidence/{evidence_id}           一張照片：覆核、修改紀錄、詳細資料分成三個分頁；依角色顯示
     /demo/evidence/{evidence_id}/image     原圖預覽：依 EXIF 轉正後重新編碼，不帶 EXIF（組長 10/5 第 3 點）
 
@@ -35,7 +38,7 @@ from app import web
 from app.common import cases
 from app.common.auth import Actor
 from app.common.errors import ApiError
-from app.modules.evidence_ocr import access, evidence_store, router, views
+from app.modules.evidence_ocr import access, evaluation_view, evidence_store, router, views
 from app.modules.evidence_ocr.image_files import decode_image
 from app.modules.evidence_ocr.parsing import READING_NAMES, READING_UNITS
 
@@ -47,6 +50,10 @@ LIST_PAGE = "/demo/evidence"
 UPLOAD_PAGE = "/demo/evidence/upload"
 REVIEW_PAGE = "/demo/evidence/review"
 GUIDE_PAGE = "/demo/evidence/guide"
+EVALUATION_PAGE = "/demo/evidence/evaluation"
+
+# 評估頁給誰看（使用者 10/11 決定）：主管看整體品質、稽核查核；報修者、技師用不到分數，失敗案例又會露出照片
+EVALUATION_ROLES = frozenset({"supervisor", "auditor"})
 
 # Golden Case 假資料那一筆的原圖（router.py 的假資料就是照這張圖做的）
 MOCK_IMAGE = Path(__file__).resolve().parents[3] / "fixtures" / "golden_case_001" / "inputs" / router.MOCK_FILENAME
@@ -65,6 +72,7 @@ MENU = [
     ("upload", "工作", "上傳照片", UPLOAD_PAGE, access.UPLOAD_ROLES),
     ("list", "工作", "照片清單", LIST_PAGE, access.READ_ROLES),
     ("guide", "說明", "覆核怎麼判斷", GUIDE_PAGE, access.REVIEW_ROLES),
+    ("evaluation", "說明", "評估結果", EVALUATION_PAGE, EVALUATION_ROLES),
 ]
 
 # 帳號換了、這頁不能用時，帶到這個角色的第一頁
@@ -322,6 +330,49 @@ def review_guide(request: Request) -> Response:
 
 
 # ---------------------------------------------------------------------------
+# 評估結果（第 7 步；組長 10/11：只讀已保存的結果、不跑評估、不碰資料庫、holdout 一律不回傳）
+# 這兩個網址要寫在 /demo/evidence/{evidence_id} 之前：網址照寫的順序比對，放後面 "evaluation" 會被當成照片編號
+# ---------------------------------------------------------------------------
+
+@pages.get(EVALUATION_PAGE, response_class=HTMLResponse, include_in_schema=False)
+def evaluation_page(request: Request, split: str | None = None, method: str | None = None,
+                    compare: str | None = None) -> Response:
+    """
+    比較 baseline 與改良版（docs/02 第 8 節第 3 點）：指標、品質拒絕矩陣、版本、失敗案例。
+    split：validation／development；method：要看的方法；compare：對照的方法（none＝不對照）。
+    內容由 evaluation_view.py 從 reports/<split>/metrics.json 整理；網址帶不開放的值一律 404。
+    """
+    actor = web.page_actor(request)
+    if not can_open(actor, "evaluation"):
+        return _go_home(request, actor, "evaluation")
+    try:
+        context = evaluation_view.page_context(split, method, compare)
+    except evaluation_view.NotOpen:
+        # 不說明是哪個值不開放（避免透露有哪些資料）；頁面上給回到預設評估結果的連結
+        return _page(request, "evidence_ocr/evaluation.html", actor, "evaluation", {"not_open": True},
+                     status_code=404)
+    return _page(request, "evidence_ocr/evaluation.html", actor, "evaluation", context)
+
+
+@pages.get("/demo/evidence/evaluation/{split}/{image_id}/image", include_in_schema=False)
+def evaluation_image(request: Request, split: str, image_id: str, size: str | None = None) -> Response:
+    """
+    評估頁失敗案例的原圖：跟照片預覽一樣依 EXIF 轉正、重新編碼、不帶 EXIF、不讓瀏覽器留存。
+    只開放 development、validation 已保存結果裡認錯的照片；其他（包括 holdout）一律 404。
+    """
+    actor = web.page_actor(request)
+    if actor is None:
+        return Response(status_code=401)
+    if actor.role not in EVALUATION_ROLES:
+        return Response(status_code=403)
+    try:
+        pixels = evaluation_view.failure_image(split, image_id)
+    except evaluation_view.NotOpen:
+        return Response(status_code=404)
+    return _jpeg_response(pixels, size)
+
+
+# ---------------------------------------------------------------------------
 # 一張照片
 # ---------------------------------------------------------------------------
 
@@ -503,6 +554,14 @@ def evidence_image(request: Request, evidence_id: str, size: str | None = None) 
     pixels = decode_image(path.read_bytes())
     if pixels is None:
         return Response(status_code=409)
+    return _jpeg_response(pixels, size)
+
+
+def _jpeg_response(pixels, size: str | None) -> Response:
+    """
+    把已經轉正的像素編碼成 JPEG 回傳（照片頁、評估頁共用）：
+    重新編碼的檔案不帶任何 EXIF（docs/02 第 4.1 節）；size=thumb 時縮成長邊 320 px。
+    """
     if size == "thumb":
         height, width = pixels.shape[:2]
         scale = THUMBNAIL_LONG_SIDE / max(width, height)
