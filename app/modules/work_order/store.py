@@ -194,8 +194,18 @@ def _view(work_order: dict[str, Any], state: CaseState) -> dict[str, Any]:
     return {**copy.deepcopy(work_order), "case_state": state}
 
 
+def _current_refs(work_order: dict[str, Any]) -> list[dict[str, Any]]:
+    """目前這版草稿用的證據引用；這個欄位加上之前建的工單沒有，就用全部的引用。"""
+    return work_order.get("current_evidence_refs", work_order["evidence_refs"])
+
+
+def _ref_key(ref: dict[str, Any]) -> tuple:
+    return ref.get("type"), ref.get("record_type"), ref.get("id"), ref.get("version")
+
+
 def _draft_snapshot(work_order: dict[str, Any]) -> dict[str, Any]:
-    return {"version": work_order["version"], **{name: copy.deepcopy(work_order[name]) for name in DRAFT_FIELDS}}
+    return {"version": work_order["version"], **{name: copy.deepcopy(work_order[name]) for name in DRAFT_FIELDS},
+            "current_evidence_refs": copy.deepcopy(_current_refs(work_order))}
 
 
 # ---------- 被擋下的操作 ----------
@@ -381,7 +391,8 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
     """
     建立工單草稿，案件狀態變成「等待主管核准」：第一次回 201。
     案件已經有工單時（主管退回補件、案件補完資料回來），更新同一張、版本加一，回 200；
-    最早的內容、之前每一版和證據引用都保留，只追加不刪除。
+    最早的內容、之前每一版和證據引用都保留，只追加不刪除（同一筆紀錄的新版本也追加，舊版本留著）。
+    current_evidence_refs 是目前這版草稿用的引用，每次建立、重建都換成這次的；之前每一版用的記在 draft_history。
     引用的上游紀錄查不到或屬於別的案件，回 404、留安全紀錄（docs/06 第 5.2 節）。
     origin：草稿是怎麼來的（method、model_version、fallback_used）；主管自己填的是 None。會寫進工單和稽核紀錄。
     """
@@ -402,6 +413,7 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
                 "created_by": actor.actor_id,
                 **copy.deepcopy(draft),
                 "evidence_refs": copy.deepcopy(evidence_refs),
+                "current_evidence_refs": copy.deepcopy(evidence_refs),
                 "original_output": copy.deepcopy(draft),  # 最早的內容，之後不能蓋掉
                 "draft_history": [],
                 "assignee_id": None,
@@ -412,9 +424,10 @@ def create_or_update_draft(case_id: str, draft: dict[str, Any], evidence_refs: l
         else:
             work_order["draft_history"].append(_draft_snapshot(work_order))
             work_order.update(copy.deepcopy(draft))
-            known = {(ref["type"], ref["id"]) for ref in work_order["evidence_refs"]}
-            work_order["evidence_refs"] += [copy.deepcopy(ref) for ref in evidence_refs
-                                            if (ref["type"], ref["id"]) not in known]
+            # 同一張照片重新辨識、覆核過，ID 一樣但版本不同：新版本也要記（組長 10/12 複查 #86）
+            known = {_ref_key(ref) for ref in work_order["evidence_refs"]}
+            work_order["evidence_refs"] += [copy.deepcopy(ref) for ref in evidence_refs if _ref_key(ref) not in known]
+            work_order["current_evidence_refs"] = copy.deepcopy(evidence_refs)
             work_order["version"] += 1
         work_order["origin"] = copy.deepcopy(origin)
 
@@ -464,7 +477,7 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
     """
     核准、退回、指派、開始作業、送驗、結案等動作。
     檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都查得到、屬於這個案件（404）、
-    照片還是引用時的版本（409 EVIDENCE_OUTDATED）→ 必填欄位（400）
+    目前這版草稿用的照片還是引用時的版本（409 EVIDENCE_OUTDATED；之前版本用的舊照片版本不算）→ 必填欄位（400）
     → 才真的改資料。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
@@ -475,7 +488,7 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
         _check_version(case_id, work_order, action, actor, expected_version, request_id)
         if action == "approve":
             _check_records(case_id, work_order["evidence_refs"], work_order, action, actor, request_id)
-            _check_record_versions(conn, case_id, work_order["evidence_refs"], work_order, action, actor, request_id)
+            _check_record_versions(conn, case_id, _current_refs(work_order), work_order, action, actor, request_id)
 
         missing = [name for name in REQUIRED_FIELDS.get(action, ()) if not payload.get(name)]
         if missing:
