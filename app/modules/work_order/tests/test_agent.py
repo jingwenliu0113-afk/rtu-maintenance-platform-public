@@ -14,6 +14,7 @@ M5 工單流程｜第 7 步：AI 版與失敗處理（docs/05 第 7、10 節）
     再執行：LLM_LIVE_TEST=1 pytest app/modules/work_order/tests/test_agent.py -q
 """
 
+import json
 import os
 from uuid import uuid4
 
@@ -454,3 +455,32 @@ def test_live_agent_with_the_real_model(monkeypatch):
     suggestion = agent.suggest(*records())
     assert (suggestion["method"], suggestion["fallback_used"]) == ("llm", False), suggestion["agent_trace"]
     assert suggestion["suggested_priority"] in ("high", "critical")
+
+
+# ---------- M2 照片（組長 10/10：M5 用有效值，不能冒充確認） ----------
+
+def test_photo_warnings_are_kept_by_the_ai_and_the_fallback(fake_model):
+    """照片沒有人工確認：AI 版和改用模板時都留著照片警告；說明裡不出現機器讀的值。"""
+    from app.modules.work_order.tests.conftest import photo_data
+
+    fake_model(agree)
+    ai = agent.suggest(*records(), photos=[photo_data("unreviewed")])
+    assert ai["method"] == "llm" and "evidence_unreviewed" in ai["warning_codes"]
+    assert baseline.WARNING_MESSAGES["evidence_unreviewed"] in ai["warnings"]
+    assert "E07" not in ai["description"]
+    fake_model(llm.LLMUnavailable("連不上", code="LLM_UNAVAILABLE"))
+    fallback = agent.suggest(*records(), photos=[photo_data("unreviewed")])
+    assert fallback["fallback_used"] and "evidence_unreviewed" in fallback["warning_codes"]
+
+
+def test_photos_are_not_added_to_the_model_input(fake_model):
+    """模型的輸入維持選型時的格式（只有 M1、M3、M4 三筆）；照片的有效值只由規則寫進說明，不交給模型。"""
+    from app.modules.work_order.tests.conftest import photo_data
+
+    model = fake_model(agree)
+    suggestion = agent.suggest(*records(), photos=[photo_data("confirmed")])
+    sent = model.calls[0]["input"]
+    assert set(sent["upstream"]) == {"intake", "fault_analysis", "knowledge_answer"}
+    assert "E23" not in json.dumps(sent, ensure_ascii=False)
+    assert "照片辨識：警報 E23" in suggestion["description"]
+

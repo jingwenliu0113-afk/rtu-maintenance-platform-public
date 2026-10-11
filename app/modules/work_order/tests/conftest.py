@@ -117,3 +117,47 @@ def m4_answer(case_id, answer_status="grounded"):
                       None if grounded else "手冊沒有足夠依據", "rule-baseline-v1", M4_INDEX,
                       Jsonb({"method": "baseline", "evidence": []})))
     return record_id
+
+
+# ---------- M2 的照片（view evidence_current 的 data，docs/02、#85） ----------
+
+# 機器讀的值（模型原始結果）和人工確認的值（有效值）故意不一樣，測得出 M5 用的是哪一個
+PHOTO_MODEL_RESULT = {"alarm_code": "E07", "readings": [{"name": "SAT", "value": 18.8, "unit": "C"}]}
+PHOTO_REVIEWED_RESULT = {"alarm_code": "E23", "readings": [{"name": "SAT", "value": 13.9, "unit": "C"},
+                                                           {"name": "OAD", "value": 100, "unit": "%"},
+                                                           {"name": "RAT", "value": 20.2, "unit": "C"}]}
+
+
+def photo_data(review="confirmed", quality="readable", effective=None):
+    """一張照片在 evidence_current 裡的 data：只有 confirmed／corrected 才有有效值（effective_result）。"""
+    reviewed = review in ("confirmed", "corrected")
+    return {"photo_kind": "device", "quality_status": quality, "review_status": review,
+            "model_result": PHOTO_MODEL_RESULT,
+            "effective_result": (effective or PHOTO_REVIEWED_RESULT) if reviewed else None,
+            "value_source": "human_review" if reviewed else "model", "needs_human_review": not reviewed}
+
+
+def m2_photo(case_id, review=None, quality="readable", effective=None):
+    """
+    M2 寫進共用資料表的照片（欄位跟 app/modules/evidence_ocr/evidence_db.py 一樣）：上傳 → 辨識 → 人工覆核（可省略），
+    每一步修訂版號加一。回傳 evidence_id。
+    """
+    evidence_id, ocr_id = str(uuid4()), str(uuid4())
+    review_status = {"confirm": "confirmed", "correct": "corrected", "reject": "rejected"}.get(review, "unreviewed")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO evidence (evidence_id, case_id, file_path, sha256, content_type, created_by, metadata, "
+                     "revision) VALUES (%s, %s, %s, %s, 'image/png', 'reporter_a', %s, %s)",
+                     (evidence_id, case_id, f"runtime/evidence/{evidence_id}.png", uuid4().hex * 2,
+                      Jsonb({"photo_kind": "device"}), 2 if review else 1))
+        conn.execute("INSERT INTO ocr_results (ocr_result_id, evidence_id, case_id, model_version, review_status, data) "
+                     "VALUES (%s, %s, %s, 'improved+test', %s, %s)",
+                     (ocr_id, evidence_id, case_id, review_status, Jsonb({**PHOTO_MODEL_RESULT, "quality_status": quality})))
+        if review:
+            result = None if review == "reject" else (effective or PHOTO_REVIEWED_RESULT)
+            conn.execute("INSERT INTO ocr_reviews (review_id, ocr_result_id, evidence_id, case_id, decision, review_status, "
+                         "reviewed_result, reason, reviewer_id, role, revision) "
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s, '測試', 'reporter_a', 'reporter', 2)",
+                         (str(uuid4()), ocr_id, evidence_id, case_id, review, review_status,
+                          Jsonb(result) if result is not None else None))
+    return evidence_id
+

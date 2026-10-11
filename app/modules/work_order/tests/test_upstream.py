@@ -1,8 +1,8 @@
 """
 M5 工單流程｜第 8 步：接上 M1、M3、M4 真的紀錄（docs/05 第 5.2、5.5 節；tasks/M5 第 8 步第 1 點）
 
-- 沒有登記過的上游紀錄，到共用資料表找真的：M1 case_inputs、M3 fault_analyses、M4 knowledge_answers
-  （M2 的照片還沒寫進共用資料表 evidence，等 M2 接上資料庫再接）
+- 沒有登記過的上游紀錄，到共用資料表找真的：M1 case_inputs、M3 fault_analyses、M4 knowledge_answers、
+  M2 的照片 view evidence_current（#85；版本是 evidence-v＋修訂版號，重新辨識、覆核都會加一）
 - 找不到、屬於別的案件、ID 格式不對，一律 404 RECORD_NOT_FOUND，不透露那筆紀錄在哪個案件
 - 用真的 M1、M3、M4 紀錄產生決策建議、建立草稿：草稿引用的就是這幾筆（ID、版本），核准前的同案檢查也認得真的紀錄
 
@@ -21,7 +21,8 @@ from app.common.auth import DEMO_ACCOUNTS, current_actor, install_demo_login
 from app.common.errors import ApiError, register_error_handlers
 from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
-from app.modules.work_order.tests.conftest import M3_VERSION, M4_INDEX, m1_intake, m3_analysis, m4_answer
+from app.modules.work_order.baseline import WARNING_MESSAGES
+from app.modules.work_order.tests.conftest import M3_VERSION, M4_INDEX, m1_intake, m2_photo, m3_analysis, m4_answer
 
 m5_app = FastAPI()
 register_error_handlers(m5_app)
@@ -76,8 +77,8 @@ def test_reads_real_m1_intakes_and_m4_answers():
         "insufficient_evidence", None, "手冊沒有足夠依據")
 
 
-@pytest.mark.parametrize("record_type,make", [("intake", m1_intake), ("fault_analysis", m3_analysis),
-                                               ("knowledge_answer", m4_answer)])
+@pytest.mark.parametrize("record_type,make", [("intake", m1_intake), ("evidence", m2_photo),
+                                               ("fault_analysis", m3_analysis), ("knowledge_answer", m4_answer)])
 def test_real_record_of_another_case_is_not_found(record_type, make):
     """別的案件的真紀錄：跟找不到一樣回 404，錯誤裡不寫那筆紀錄在哪個案件（docs/06 第 5.2 節）。"""
     case_id, other_case = new_case(), new_case()
@@ -145,3 +146,64 @@ def test_suggestion_citing_a_real_record_of_another_case_returns_404():
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "RECORD_NOT_FOUND"
     assert other_case not in response.text
+
+
+# ---------- M2 的照片（#85 寫進共用資料表；組長 10/11：版本 evidence-v＋修訂版號） ----------
+
+def test_reads_a_real_m2_photo_with_its_revision():
+    """M2 的照片從 view evidence_current 讀：版本是 evidence-v＋修訂版號；沒覆核時沒有有效值、要人工覆核。"""
+    case_id = new_case()
+    unreviewed = upstream.get("evidence", m2_photo(case_id), case_id)
+    assert (unreviewed["record_type"], unreviewed["version"]) == ("evidence", "evidence-v1")
+    assert unreviewed["data"]["needs_human_review"] is True and unreviewed["data"]["effective_result"] is None
+    assert unreviewed["data"]["model_result"]["alarm_code"] == "E07"
+    confirmed = upstream.get("evidence", m2_photo(case_id, review="confirm"), case_id)
+    assert confirmed["version"] == "evidence-v2"
+    assert (confirmed["data"]["needs_human_review"], confirmed["data"]["value_source"]) == (False, "human_review")
+    assert confirmed["data"]["effective_result"]["alarm_code"] == "E23"
+
+
+def test_lists_a_cases_photos_newest_first():
+    case_id, other_case = new_case(), new_case()
+    older, newer = m2_photo(case_id), m2_photo(case_id)
+    m2_photo(other_case)
+    with db.connect() as conn:
+        conn.execute("UPDATE evidence SET created_at = created_at - interval '1 minute' WHERE evidence_id = %s", (older,))
+    assert [record["id"] for record in upstream.list_for_case("evidence", case_id)] == [newer, older]
+
+
+def suggest_with_photo(case_id, photo_id):
+    act_as("supervisor_a")
+    return client.post(f"/api/v1/cases/{case_id}/decision-suggestions",
+                       json={"intake_id": m1_intake(case_id), "fault_analysis_id": m3_analysis(case_id),
+                             "knowledge_answer_id": m4_answer(case_id), "evidence_ids": [photo_id],
+                             "method": "rule_baseline"})
+
+
+def test_suggestion_uses_a_reviewed_photo_and_cites_its_revision():
+    """照片人工確認過：建議的說明帶進有效值，證據引用記下照片的 ID 和修訂版號。"""
+    case_id = new_case()
+    photo_id = m2_photo(case_id, review="confirm")
+    response = suggest_with_photo(case_id, photo_id)
+    assert response.status_code == 200, response.text
+    assert "照片辨識：警報 E23、SAT 13.9 C、OAD 100 %、RAT 20.2 C（人工確認過）" in response.json()["data"]["description"]
+    assert ("evidence", photo_id, "evidence-v2") in {(ref["record_type"], ref["id"], ref["version"])
+                                                     for ref in response.json()["evidence"]}
+
+
+def test_suggestion_with_an_unreviewed_photo_needs_review():
+    """照片還沒人工確認：建議回 needs_review、加照片警告，機器讀的 E07 不進說明。"""
+    case_id = new_case()
+    response = suggest_with_photo(case_id, m2_photo(case_id))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "needs_review"
+    assert WARNING_MESSAGES["evidence_unreviewed"] in body["warnings"]
+    assert "E07" not in body["data"]["description"]
+
+
+def test_suggestion_citing_a_photo_of_another_case_returns_404():
+    case_id, other_case = new_case(), new_case()
+    response = suggest_with_photo(case_id, m2_photo(other_case, review="confirm"))
+    assert response.status_code == 404 and response.json()["error"]["code"] == "RECORD_NOT_FOUND"
+
