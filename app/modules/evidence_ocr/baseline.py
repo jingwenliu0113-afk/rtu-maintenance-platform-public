@@ -32,7 +32,8 @@ import numpy as np
 
 from app.modules.evidence_ocr import ocr_engine
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image
-from app.modules.evidence_ocr.parsing import PARSER_VERSION, ParsedText, clip_box, parse_words
+from app.modules.evidence_ocr.parsing import (PARSER_VERSION, TEXT_VERSION, ParsedText, clip_box, compose_text,
+                                              normalize_text, parse_words)
 
 # 方法名稱：會寫進 model_version，跟第 5 步的改良版分開
 BASELINE_NAME = "baseline-raw"
@@ -45,14 +46,23 @@ class BaselineResult:
     """一次 baseline 辨識的結果，router 會把它包進 SuccessEnvelope。"""
     data: dict[str, Any]                    # 契約第 4.2 節的欄位
     confidence: float | None                # 整體信心（0～1）；什麼都沒抽到時是 None
-    model_version: str                      # 例如 "baseline-raw+tesseract-5.5.0+regex-v1"
+    model_version: str                      # 例如 "baseline-raw+tesseract-5.5.0+text-v1+regex-v2"
     processing_ms: int                      # 從開始 OCR 到解析完花了幾毫秒
     warnings: list[str] = field(default_factory=list)
 
 
 def build_model_version(engine_version: str) -> str:
-    """model_version 包含方法、OCR 引擎版本、解析規則版本（docs/02 第 4.2 節）。"""
-    return f"{BASELINE_NAME}+{engine_version}+{PARSER_VERSION}"
+    """model_version 包含方法、OCR 引擎版本、文字組合版本、解析規則版本（docs/02 第 4.2 節）。"""
+    return f"{BASELINE_NAME}+{engine_version}+{TEXT_VERSION}+{PARSER_VERSION}"
+
+
+def text_source(engine_version: str) -> dict[str, Any]:
+    """
+    baseline 的全文怎麼來的（docs/02 第 4.2 節 text_source）：整張原圖交給引擎（預設版面模式），
+    沒有前處理、沒有點陣重辨識。
+    """
+    return {"engine": engine_version, "engine_mode": f"psm{ocr_engine.OCR_PAGE_SEGMENTATION_MODE}",
+            "preprocess": None, "reread": None, "composer": TEXT_VERSION}
 
 
 def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
@@ -72,6 +82,7 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
     started = time.perf_counter()
     output = read_text(pixels)
     parsed = parse_words(output.words)
+    recognized_text = compose_text(output.words)
     height, width = pixels.shape[:2]
     _clip_all_boxes(parsed, width, height)
     processing_ms = round((time.perf_counter() - started) * 1000)
@@ -91,8 +102,13 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
         "quality_issues": [],
         # baseline 不找螢幕
         "screen_region": None,
+        # 文字欄位（組長 10/10 第 E 點）：baseline 沒有重辨識，完整全文就是引擎讀到的字照行接起來
         "raw_text": output.raw_text,
-        "normalized_text": parsed.normalized_text,
+        "recognized_text": recognized_text,
+        "normalized_text": normalize_text(recognized_text),
+        "tesseract_text": output.raw_text,                     # baseline 的引擎就是 Tesseract
+        "text_source": text_source(output.engine_version),
+        "text_rereads": [],
         "alarm_code": parsed.alarm_code,
         "alarm_box": parsed.alarm_box,                          # 沒有警報碼時是 None
         "readings": [reading.as_dict() for reading in parsed.readings],

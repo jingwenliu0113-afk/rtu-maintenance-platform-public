@@ -46,8 +46,10 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from app.modules.evidence_ocr import screen_lines
+
 # 找螢幕方法的版本：方法或參數改了就改版號，會寫進 model_version
-SCREEN_VERSION = "screen-v1"
+SCREEN_VERSION = "screen-v2"
 
 # ---- 參數（看開發組調的；改了要重跑評估）----
 
@@ -77,6 +79,22 @@ NEAR_BEST_RATIO = 0.95
 # 最高分少於這個數字，就當成找不到螢幕（一行「ALARM E07」就有 8 個字）
 MIN_TEXT_MARKS = 8
 
+# ---- screen-v2：用「轉正後文字是否端正」挑候選（見檔案開頭第 5 點；看開發組定的）----
+
+# 轉正後文字行的傾斜角、字的剪切角，都要在 ±3 度以內才算「端正」。
+# 開發組：正確的候選在 ±1.5 度以內，一條邊斜掉的候選剪切角 4～19 度；上限設 2～4 度結果都一樣（14/15）
+MAX_TEXT_TILT = 3.0
+MAX_TEXT_SHEAR = 3.0
+# 字的外框離轉正後小圖的邊不到 2 像素，算「被四邊形切到」
+TOUCH_MARGIN = 2
+# 平場校正估計背景亮度用的高斯模糊 σ：圖高的 8%（比字大很多、比反光帶小）
+FLAT_FIELD_SIGMA_RATIO = 0.08
+# 高斯模糊的 σ 到這個值以上改用 FFT 計算（gaussian_blur）。小核時 cv2.GaussianBlur 本來就快、FFT 反而慢；
+# 量測（寬 480 的圖）：σ≈24 時兩者差不多，σ≈60 時 FFT 快約 1.6 倍。這個值是先定的，沒有依開發組的辨識結果調。
+FFT_MIN_SIGMA = 30.0
+# 直線候選去重複：四個角都在螢幕對角線的 1% 以內，算同一個
+DUPLICATE_CORNER_RATIO = 0.01
+
 
 @dataclass
 class TextMarks:
@@ -84,6 +102,7 @@ class TextMarks:
     count: int = 0                      # 像字、而且排成一排的區塊數
     median_height: float = 0.0          # 這些區塊的高度中位數（在被數的那張圖上，像素）
     boxes: list[tuple[int, int, int, int]] = field(default_factory=list)    # 每個區塊的 (x, y, 寬, 高)
+    mask: np.ndarray | None = field(default=None, repr=False)               # 找到這些區塊的黑白圖（字是白色）
 
 
 @dataclass
@@ -95,11 +114,15 @@ class ScreenResult:
     text_marks        螢幕裡像字的區塊數（找不到時是全圖最好的那個候選的分數，給品質檢查參考）
     char_height       螢幕裡字的高度，換算成「原圖像素」；之後用來決定要放大多少倍、判斷字是不是太小
     candidates        總共評估了幾個候選四邊形（除錯、報告用）
+    seed              screen-v1 的結果（screen-v2 的起點）。品質檢查一律在這個區域上量：品質門檻是用 screen-v1 的區域
+                      在開發組定的，換成 screen-v2 的四邊形，同一張照片量到的銳利度、反光比例會不一樣（見檔案開頭第 5 點）。
+                      screen-v1 自己的結果沒有 seed（None）。
     """
     quad: np.ndarray | None
     text_marks: int
     char_height: float
     candidates: int
+    seed: "ScreenResult | None" = None
 
 
 def order_corners(points: np.ndarray) -> np.ndarray:
@@ -175,8 +198,152 @@ def count_text_marks(gray: np.ndarray) -> TextMarks:
         in_row = index[same_row >= MARK_MIN_NEIGHBORS]
         if in_row.size > best.count:
             best = TextMarks(count=int(in_row.size), median_height=float(np.median(heights[in_row])),
-                             boxes=[tuple(int(v) for v in stats[i, :4]) for i in in_row])
+                             boxes=[tuple(int(v) for v in stats[i, :4]) for i in in_row], mask=mask)
     return best
+
+
+@dataclass
+class TextGeometry:
+    """
+    轉正後的圖裡，文字「端不端正」（measure_text_geometry 的結果）。
+
+    count          像字、排成一排的區塊數（count_text_marks）
+    median_height  字高的中位數（像素）
+    tilt           文字行的傾斜角（度）：0 是水平；正的是往右下斜
+    shear          字的剪切角（度）：0 是直立；正的是上面往右偏（像斜體）
+    touching       外框貼著圖邊的字有幾個（四邊形切到字）
+    """
+    count: int = 0
+    median_height: float = 0.0
+    tilt: float = 0.0
+    shear: float = 0.0
+    touching: int = 0
+
+
+def flat_field(gray: np.ndarray, sigma: float | None = None, fast: bool = False) -> np.ndarray:
+    """
+    平場校正（flat-field correction）：把大範圍的亮度變化（反光帶、漸層）減掉，只留下字這種小尺度的細節。
+
+    做法：用很大的高斯模糊（σ，預設是圖高的 FLAT_FIELD_SIGMA_RATIO）估計每個位置的「背景亮度」，原圖減掉它，
+    再用第 1～99 百分位線性拉回 0～255。字比 σ 小很多，模糊後幾乎消失，所以不會被當成背景減掉；
+    反光帶比 σ 大，會被估計成背景、減掉。之後黑白化用同一個門檻，反光帶裡的字也找得到（開發組 PHONE-008）。
+
+    fast：模糊改用 FFT 算（gaussian_blur），只給找螢幕的候選計分用（scoring_views）。
+        預設 False＝cv2.GaussianBlur。讀字前的平場校正（preprocess.py）一定要用預設：FFT 只有浮點誤差，
+        但送給 Tesseract 的圖只要少數像素差 1，讀出來的字就可能不同（2026-10-10 開發組 PHONE-008 的 OAD 因此沒讀到）。
+    """
+    sigma = sigma if sigma is not None else FLAT_FIELD_SIGMA_RATIO * gray.shape[0]
+    return _stretch(_remove_background(gray, sigma, fast))
+
+
+def _remove_background(gray: np.ndarray, sigma: float, fast: bool = False) -> np.ndarray:
+    """
+    平場校正的第一步：原圖減掉高斯模糊估計的背景亮度，回傳浮點數的「細節」（可正可負）。
+
+    試過「縮小 σ/4 倍再模糊、放大回來」的近似（影像金字塔）來加速，但開發組 PHONE-003、008 挑到的框
+    角度誤差從 0.5、0.2 度變成 3.5、5.0 度：傾斜角、剪切角對背景估計很敏感，所以用直接的高斯模糊。
+    速度改靠 screen_lines.MAX_CANDIDATES 限制候選數；找螢幕時（fast=True）大 σ 的模糊再改用 FFT 計算。
+    """
+    image = gray.astype(np.float32)
+    sigma = max(3.0, sigma)
+    return image - (gaussian_blur(image, sigma) if fast else cv2.GaussianBlur(image, (0, 0), sigma))
+
+
+def gaussian_blur(image: np.ndarray, sigma: float) -> np.ndarray:
+    """
+    跟 cv2.GaussianBlur(image, (0, 0), sigma) 同一個運算（float32 圖），σ 大時改用 FFT 算，比較快。
+
+    為什麼（2026-10-10）：開發組手機照找螢幕 65% 的時間花在每個候選的平場校正；候選轉正後常是直長形（PHONE-013
+    平均高 754 像素），σ＝圖高的 8% ≈ 60，核寬約 480，一次模糊 50～70 毫秒，乘上幾十個候選就要好幾秒。
+    卷積用 FFT 算，時間幾乎不隨核寬增加。
+
+    怎麼保證結果一樣：用跟 OpenCV 相同的核（float 圖的核寬 round(σ×8+1)|1、cv2.getGaussianKernel）和相同的邊界補法
+    （BORDER_REFLECT_101，先補邊再卷積），先水平、再垂直各做一次一維卷積（高斯核可以拆成兩個方向）。
+    差別只有浮點誤差（< 0.001）；開發組 70 張找到的螢幕框完全一樣（工作紀錄「找螢幕加速」）。
+    """
+    if sigma < FFT_MIN_SIGMA:
+        return cv2.GaussianBlur(image, (0, 0), sigma)
+    ksize = int(round(sigma * 8 + 1)) | 1          # OpenCV 對 float 圖自動算核寬的公式
+    kernel = cv2.getGaussianKernel(ksize, sigma, cv2.CV_32F).ravel()
+    pad = ksize // 2
+    padded = cv2.copyMakeBorder(image.astype(np.float32), pad, pad, pad, pad, cv2.BORDER_REFLECT_101)
+    height, width = image.shape[:2]
+    rows = _convolve_rows(padded, kernel, keep=width)                       # 水平方向
+    return np.ascontiguousarray(_convolve_rows(np.ascontiguousarray(rows.T), kernel, keep=height).T)   # 垂直方向
+
+
+def _convolve_rows(image: np.ndarray, kernel: np.ndarray, keep: int) -> np.ndarray:
+    """
+    每一列各自跟 kernel 做一維卷積（用 cv2.dft 逐列轉換），回傳每列前 keep 個「完整重疊」的結果。
+    image 已經左右各補了 len(kernel)//2，所以第 j 個輸出剛好是以原圖第 j 欄為中心的加權和。
+    """
+    size = cv2.getOptimalDFTSize(image.shape[1] + kernel.size - 1)      # 補到 FFT 算得快的長度，避免循環卷積繞回來
+    rows = np.zeros((image.shape[0], size), np.float32)
+    rows[:, :image.shape[1]] = image
+    weights = np.zeros((1, size), np.float32)
+    weights[0, :kernel.size] = kernel
+    spectrum = cv2.mulSpectrums(cv2.dft(rows, flags=cv2.DFT_ROWS | cv2.DFT_COMPLEX_OUTPUT),
+                                np.repeat(cv2.dft(weights, flags=cv2.DFT_ROWS | cv2.DFT_COMPLEX_OUTPUT),
+                                          image.shape[0], axis=0), cv2.DFT_ROWS)
+    full = cv2.idft(spectrum, flags=cv2.DFT_ROWS | cv2.DFT_SCALE | cv2.DFT_REAL_OUTPUT)
+    return full[:, kernel.size - 1: kernel.size - 1 + keep]
+
+
+def _stretch(detail: np.ndarray) -> np.ndarray:
+    """平場校正的第二步：細節用第 1～99 百分位線性拉回 0～255。"""
+    low, high = np.percentile(detail, [1, 99])
+    return np.clip((detail - low) * 255.0 / max(float(high - low), 1e-6), 0, 255).astype(np.uint8)
+
+
+def _group_rows(centers: np.ndarray, char_height: float) -> list[np.ndarray]:
+    """把字依中心高度分行：由上到下排序，跟上一個字的中心高度差不到字高一半，算同一行。"""
+    order = np.argsort(centers[:, 1])
+    rows, current = [], [order[0]]
+    for index in order[1:]:
+        if centers[index, 1] - centers[current[-1], 1] < 0.5 * char_height:
+            current.append(index)
+        else:
+            rows.append(np.array(current))
+            current = [index]
+    rows.append(np.array(current))
+    return rows
+
+
+def measure_text_geometry(gray: np.ndarray) -> TextGeometry:
+    """
+    量轉正後的圖裡，文字行有沒有斜、字有沒有變斜體（screen-v2 挑候選用，見檔案開頭第 5 點）。
+
+    1. 字：count_text_marks 找到的「像字、排成一排」的區塊。
+    2. 文字行傾斜角：字依中心高度分行；每行 MARK_MIN_NEIGHBORS 個字以上，用最小平方法擬合「中心 y 對 x」的直線，
+       斜率換成角度；取各行的中位數。四邊形的上下兩條邊方向錯了，轉正後整行字就會斜。
+    3. 字的剪切角：每個字的黑白小圖算二階中心矩（image moments）μ11 和 μ02。
+       μ11 ÷ μ02 是「y 每往下 1 像素，筆畫的 x 平均偏多少」：直立的字接近 0；斜體（上面往右偏）時 x 隨 y 往下而變小，
+       μ11 是負的。所以剪切角＝−arctan(μ11 ÷ μ02)，斜體是正的。取所有字的中位數（個別字像 7、/ 本身就有斜筆畫）。
+       這跟手寫數字辨識常用的「用影像矩去斜」（deskew）是同一個量。四邊形的左右兩條邊方向錯了，轉正後字就會變斜體。
+    4. 碰到邊的字：外框離圖邊不到 TOUCH_MARGIN 像素（四邊形切過字）。
+    """
+    marks = count_text_marks(gray)
+    if marks.count == 0:
+        return TextGeometry()
+    boxes = np.array(marks.boxes, np.float64)                  # 每列 (x, y, 寬, 高)
+    centers = boxes[:, :2] + boxes[:, 2:] / 2
+
+    tilts = [np.degrees(np.arctan(np.polyfit(centers[row, 0], centers[row, 1], 1)[0]))
+             for row in _group_rows(centers, marks.median_height) if len(row) >= MARK_MIN_NEIGHBORS]
+
+    shears = []
+    for x, y, w, h in boxes.astype(int):
+        moments = cv2.moments(marks.mask[y:y + h, x:x + w], binaryImage=True)
+        if moments["mu02"] > 1e-6:
+            shears.append(-np.degrees(np.arctan(moments["mu11"] / moments["mu02"])))
+
+    height, width = gray.shape
+    touching = ((boxes[:, 0] <= TOUCH_MARGIN) | (boxes[:, 1] <= TOUCH_MARGIN)
+                | (boxes[:, 0] + boxes[:, 2] >= width - TOUCH_MARGIN)
+                | (boxes[:, 1] + boxes[:, 3] >= height - TOUCH_MARGIN))
+    return TextGeometry(count=marks.count, median_height=marks.median_height,
+                        tilt=float(np.median(tilts)) if tilts else 0.0,
+                        shear=float(np.median(shears)) if shears else 0.0, touching=int(touching.sum()))
 
 
 def _resize_long_side(pixels: np.ndarray, long_side: int) -> tuple[np.ndarray, float]:
@@ -246,12 +413,8 @@ def warp_quad(image: np.ndarray, quad: np.ndarray, width: int) -> np.ndarray | N
     return cv2.warpPerspective(image, perspective_matrix(quad, width, height), (width, height))
 
 
-def find_screen(pixels: np.ndarray) -> ScreenResult:
-    """
-    在照片裡找設備螢幕，回傳四個角（原圖座標）。方法見檔案開頭。
-
-    參數 pixels：OpenCV 的 BGR 陣列（已依 EXIF 轉正，image_files.decode_image 的結果）。
-    """
+def _find_by_regions(pixels: np.ndarray) -> ScreenResult:
+    """screen-v1 的找法（檔案開頭第 1～4 點）：從區塊外形近似四邊形，挑裡面字最多的。screen-v2 拿它當起點和備案。"""
     small, small_scale = _resize_long_side(pixels, DETECT_LONG_SIDE)
     score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
     score_gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
@@ -276,6 +439,76 @@ def find_screen(pixels: np.ndarray) -> ScreenResult:
     if count < MIN_TEXT_MARKS:
         return ScreenResult(quad=None, text_marks=count, char_height=char_height, candidates=len(quads))
     return ScreenResult(quad=order_corners(quad), text_marks=count, char_height=char_height, candidates=len(quads))
+
+
+def _drop_near_duplicates(quads: list[np.ndarray], tolerance: float) -> list[np.ndarray]:
+    """四個角都在 tolerance 像素以內的四邊形只留第一個（直線組合常產生幾乎一樣的候選，先去掉再計分比較快）。"""
+    kept: list[np.ndarray] = []
+    seen: set[tuple[int, ...]] = set()
+    for quad in quads:
+        key = tuple(np.round(np.asarray(quad).flatten() / tolerance).astype(int))
+        if key not in seen:
+            seen.add(key)
+            kept.append(quad)
+    return kept
+
+
+def _is_upright(geometry: TextGeometry) -> bool:
+    """轉正後字夠多、文字行是水平的、字是直立的、沒有字被切到。"""
+    return (geometry.count >= MIN_TEXT_MARKS and abs(geometry.tilt) <= MAX_TEXT_TILT
+            and abs(geometry.shear) <= MAX_TEXT_SHEAR and geometry.touching == 0)
+
+
+def find_screen(pixels: np.ndarray) -> ScreenResult:
+    """
+    在照片裡找設備螢幕，回傳四個角（原圖座標）。方法見檔案開頭（screen-v2：第 5 點）。
+
+    參數 pixels：OpenCV 的 BGR 陣列（已依 EXIF 轉正，image_files.decode_image 的結果）。
+    """
+    seed = _find_by_regions(pixels)
+    if seed.quad is None:
+        return seed                 # 連起點都找不到（空白、無關的照片）：照 screen-v1 的結果，品質檢查的判斷不變
+
+    diagonal = float(np.linalg.norm(seed.quad[2] - seed.quad[0]))
+    line_quads = [candidate.quad for candidate in screen_lines.find_line_quads(pixels, seed.quad)]
+    candidates = _drop_near_duplicates([seed.quad, *line_quads], tolerance=max(DUPLICATE_CORNER_RATIO * diagonal, 1.0))
+    upright = []        # (四邊形, 文字幾何)
+    for quad, view in zip(candidates, scoring_views(pixels, candidates)):
+        if view is None:
+            continue
+        geometry = measure_text_geometry(view)
+        if _is_upright(geometry):
+            upright.append((quad, geometry))
+    total = seed.candidates + len(candidates)
+    if not upright:
+        # 沒有一個候選轉正後是端正的：退回 screen-v1 的結果（不會比以前差）
+        return ScreenResult(quad=seed.quad, text_marks=seed.text_marks, char_height=seed.char_height,
+                            candidates=total, seed=seed)
+
+    # 字數在最高的 NEAR_BEST_RATIO 以內的，挑面積最小的（跟 screen-v1 一樣：同樣包含所有字時，框得越緊越好）
+    best_count = max(geometry.count for _, geometry in upright)
+    near_best = [item for item in upright if item[1].count >= NEAR_BEST_RATIO * best_count]
+    quad, geometry = min(near_best, key=lambda item: cv2.contourArea(item[0].astype(np.float32)))
+    char_height = geometry.median_height * quad_size(quad)[0] / SCORE_WARP_WIDTH
+    return ScreenResult(quad=order_corners(quad), text_marks=geometry.count, char_height=char_height,
+                        candidates=total, seed=seed)
+
+
+def scoring_views(pixels: np.ndarray, quads: list[np.ndarray]) -> list[np.ndarray | None]:
+    """
+    每個候選四邊形「計分用的影像」：轉正成寬 SCORE_WARP_WIDTH 的小圖，再各自做平場校正（太細長、不可能是螢幕的回 None）。
+
+    平場校正一定要在每個候選轉正「之後」各自做：如果先在整個範圍做，旁邊亮窗戶的亮光會透過大範圍模糊「滲」進螢幕的
+    背景估計，螢幕靠窗那一側減完變成一大片暗邊，字被淹沒（開發組 PHONE-008：方向正確的框，整個範圍一起做時數到 0 個字，
+    各自做時 46 個字）。各自做原本很慢（開發組最慢一張 8 秒），所以 _remove_background 用縮小再模糊的方式加速。
+    """
+    score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
+    gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
+    views = []
+    for quad in quads:
+        warped = warp_quad(gray, quad * score_scale, SCORE_WARP_WIDTH)
+        views.append(None if warped is None else flat_field(warped, fast=True))   # 只有計分用 FFT（見 flat_field）
+    return views
 
 
 def clip_quad(quad: np.ndarray, width: int, height: int) -> list[list[int]]:
