@@ -186,8 +186,14 @@ def test_golden_case_walks_to_closed(tmp_path):
     draft = supervisor.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
                             json={"decision_suggestion_id": suggested["decision_suggestion_id"],
                                   "title": suggested["suggested_title"], "priority": suggested["suggested_priority"],
-                                  "recommended_actions": suggested["suggested_actions"]})
+                                  "description": suggested["description"], "recommended_actions": suggested["suggested_actions"],
+                                  "safety_notes": suggested["safety_notes"]})
     assert draft.status_code == 201, draft.text
+    # 照建議原樣建草稿：照片的有效值、安全提醒都要存進工單，沒有欄位被改掉（組長 10/12：原本漏傳，存成空白）
+    saved = draft.json()["data"]
+    assert f"照片辨識：警報 {expected_photo['alarm_code']}" in saved["description"]
+    assert saved["safety_notes"] and saved["safety_notes"] == suggested["safety_notes"]
+    assert saved["origin"]["changed_fields"] == []
     cited = {ref["record_type"]: ref["id"] for ref in draft.json()["evidence"]}
     assert cited == {"intake": intake_id, "evidence": evidence_id, "fault_analysis": records["fault_analysis_id"],
                      "knowledge_answer": records["knowledge_answer_id"]}
@@ -222,6 +228,38 @@ def test_golden_case_walks_to_closed(tmp_path):
     events = audit.list_with_module(case_id)
     assert {module for module, _ in events} >= {"intake", "evidence_ocr", "work_order_decision"}
     assert audit.verify_chain([event for _, event in events])
+    with db.connect() as conn:   # 結案後工單上的說明、安全提醒還在
+        closed = conn.execute("SELECT data FROM work_orders WHERE work_order_id = %s", (work_order_id,)).fetchone()[0]
+    assert f"照片辨識：警報 {expected_photo['alarm_code']}" in closed["description"] and closed["safety_notes"]
     page = supervisor.get(f"/demo/cases/{case_id}")
     assert page.status_code == 200 and case_id in page.text
     assert f"報修資料 <code>{intake_id[:8]}</code>" in page.text, "整合頁的 M1 區塊要顯示這個案件的報修資料"
+
+
+def test_photo_recapture_request_reaches_m5():
+    """
+    真的 M2 API：上傳 → 辨識 → 主管要求重拍；M5 的建議要寫「要重拍」（不是「沒有人工確認」），不採用照片上的值。
+    （組長 10/12：原本 view 的品質狀態只看機器判讀，人工要求重拍沒有交接到 M5）
+    """
+    from app.modules.work_order.tests.conftest import m1_intake, m3_analysis, m4_answer
+
+    reporter, supervisor = login("reporter_a"), login("supervisor_a")
+    case_id = reporter.post("/api/v1/cases", headers=key()).json()["data"]["case_id"]
+    image = ROOT / "fixtures/golden_case_001" / step(3)["input"]["image"]
+    uploaded = reporter.post(f"/api/v1/cases/{case_id}/evidence/images", headers=key(),
+                             files={"file": (image.name, image.read_bytes(), "image/png")})
+    evidence_id = uploaded.json()["data"]["evidence_id"]
+    assert reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=key()).status_code == 200
+    asked = supervisor.patch(f"/api/v1/evidence/{evidence_id}/review", headers=key(),
+                             json={"reviewer_id": "supervisor_a", "decision": "request_recapture", "reason": "反光，請重拍"})
+    assert asked.status_code == 200, asked.text
+    suggestion = supervisor.post(f"/api/v1/cases/{case_id}/decision-suggestions",
+                                 json={"intake_id": m1_intake(case_id), "evidence_ids": [evidence_id],
+                                       "fault_analysis_id": m3_analysis(case_id), "knowledge_answer_id": m4_answer(case_id),
+                                       "method": "rule_baseline"})
+    assert suggestion.status_code == 200, suggestion.text
+    data = suggestion.json()["data"]
+    assert "evidence_recapture" in data["warning_codes"] and "evidence_unreviewed" not in data["warning_codes"]
+    assert "1 張要重拍，沒有採用" in data["description"]
+    assert ("evidence", evidence_id, "evidence-v2") in {(ref["record_type"], ref["id"], ref["version"])
+                                                       for ref in suggestion.json()["evidence"]}

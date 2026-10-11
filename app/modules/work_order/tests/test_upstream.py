@@ -22,7 +22,7 @@ from app.common.errors import ApiError, register_error_handlers
 from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
 from app.modules.work_order.baseline import WARNING_MESSAGES
-from app.modules.work_order.tests.conftest import M3_VERSION, M4_INDEX, m1_intake, m2_photo, m3_analysis, m4_answer
+from app.modules.work_order.tests.conftest import M3_VERSION, M4_INDEX, m1_intake, m2_photo, m2_reread, m3_analysis, m4_answer
 
 m5_app = FastAPI()
 register_error_handlers(m5_app)
@@ -206,4 +206,56 @@ def test_suggestion_citing_a_photo_of_another_case_returns_404():
     case_id, other_case = new_case(), new_case()
     response = suggest_with_photo(case_id, m2_photo(other_case, review="confirm"))
     assert response.status_code == 404 and response.json()["error"]["code"] == "RECORD_NOT_FOUND"
+
+
+def test_human_recapture_request_reaches_m5():
+    """覆核的人要求重拍：view 帶出人工決定和有效品質狀態（原始 OCR 品質不改），M5 的建議寫「要重拍」。"""
+    case_id = new_case()
+    photo_id = m2_photo(case_id, review="request_recapture")
+    data = upstream.get("evidence", photo_id, case_id)["data"]
+    assert (data["review_decision"], data["effective_quality_status"], data["quality_status"]) == (
+        "request_recapture", "needs_recapture", "readable")
+    body = suggest_with_photo(case_id, photo_id).json()
+    assert WARNING_MESSAGES["evidence_recapture"] in body["warnings"]
+    assert WARNING_MESSAGES["evidence_unreviewed"] not in body["warnings"]
+
+
+def draft_from(case_id, suggestion):
+    data = suggestion.json()["data"]
+    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers={"Idempotency-Key": str(uuid4())},
+                       json={"decision_suggestion_id": data["decision_suggestion_id"], "title": data["suggested_title"],
+                             "priority": data["suggested_priority"], "description": data["description"],
+                             "recommended_actions": data["suggested_actions"], "safety_notes": data["safety_notes"]})
+
+
+def test_draft_from_a_suggestion_with_an_outdated_photo_is_refused():
+    """建議用的是 evidence-v2 的人工確認；照片之後重新辨識（v3、人工確認失效）：照舊建議建草稿要擋下（409），案件狀態不變。"""
+    case_id = new_case()
+    photo_id = m2_photo(case_id, review="confirm")
+    suggestion = suggest_with_photo(case_id, photo_id)
+    m2_reread(photo_id, case_id)
+    response = draft_from(case_id, suggestion)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "EVIDENCE_OUTDATED"
+    assert store.require_case(case_id) == "PENDING_ANALYSIS"
+
+
+def test_approval_with_an_outdated_photo_is_refused():
+    """草稿建好之後照片又重新辨識：核准要擋下（409），工單還在等主管核准；照片沒變的話照常核准。"""
+    case_id, same_case = new_case(), new_case()
+    for case, change in ((case_id, True), (same_case, False)):
+        photo_id = m2_photo(case, review="confirm")
+        draft = draft_from(case, suggest_with_photo(case, photo_id))
+        assert draft.status_code == 201, draft.text
+        if change:
+            m2_reread(photo_id, case)
+        work_order = draft.json()["data"]
+        approved = client.post(f"/api/v1/work-orders/{work_order['work_order_id']}/actions",
+                               headers={"Idempotency-Key": str(uuid4())},
+                               json={"action": "approve", "expected_version": work_order["version"]})
+        if change:
+            assert approved.status_code == 409 and approved.json()["error"]["code"] == "EVIDENCE_OUTDATED", approved.text
+            assert store.require_case(case) == "PENDING_SUPERVISOR_APPROVAL"
+        else:
+            assert approved.status_code == 200, approved.text
 

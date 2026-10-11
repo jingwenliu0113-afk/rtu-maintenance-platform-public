@@ -128,10 +128,14 @@ PHOTO_REVIEWED_RESULT = {"alarm_code": "E23", "readings": [{"name": "SAT", "valu
                                                            {"name": "RAT", "value": 20.2, "unit": "C"}]}
 
 
-def photo_data(review="confirmed", quality="readable", effective=None):
-    """一張照片在 evidence_current 裡的 data：只有 confirmed／corrected 才有有效值（effective_result）。"""
+def photo_data(review="confirmed", quality="readable", effective=None, decision=None):
+    """
+    一張照片在 evidence_current 裡的 data：只有 confirmed／corrected 才有有效值（effective_result）。
+    decision="request_recapture"：人工要求重拍（review_status 是 rejected），有效品質狀態變成 needs_recapture（migration 009）。
+    """
     reviewed = review in ("confirmed", "corrected")
-    return {"photo_kind": "device", "quality_status": quality, "review_status": review,
+    return {"photo_kind": "device", "quality_status": quality, "review_status": review, "review_decision": decision,
+            "effective_quality_status": "needs_recapture" if decision == "request_recapture" else quality,
             "model_result": PHOTO_MODEL_RESULT,
             "effective_result": (effective or PHOTO_REVIEWED_RESULT) if reviewed else None,
             "value_source": "human_review" if reviewed else "model", "needs_human_review": not reviewed}
@@ -143,7 +147,8 @@ def m2_photo(case_id, review=None, quality="readable", effective=None):
     每一步修訂版號加一。回傳 evidence_id。
     """
     evidence_id, ocr_id = str(uuid4()), str(uuid4())
-    review_status = {"confirm": "confirmed", "correct": "corrected", "reject": "rejected"}.get(review, "unreviewed")
+    review_status = {"confirm": "confirmed", "correct": "corrected", "reject": "rejected",
+                     "request_recapture": "rejected"}.get(review, "unreviewed")
     with db.connect() as conn:
         conn.execute("INSERT INTO evidence (evidence_id, case_id, file_path, sha256, content_type, created_by, metadata, "
                      "revision) VALUES (%s, %s, %s, %s, 'image/png', 'reporter_a', %s, %s)",
@@ -153,11 +158,21 @@ def m2_photo(case_id, review=None, quality="readable", effective=None):
                      "VALUES (%s, %s, %s, 'improved+test', %s, %s)",
                      (ocr_id, evidence_id, case_id, review_status, Jsonb({**PHOTO_MODEL_RESULT, "quality_status": quality})))
         if review:
-            result = None if review == "reject" else (effective or PHOTO_REVIEWED_RESULT)
+            result = None if review in ("reject", "request_recapture") else (effective or PHOTO_REVIEWED_RESULT)
+            details = {"quality_status": "needs_recapture" if review == "request_recapture" else quality}
             conn.execute("INSERT INTO ocr_reviews (review_id, ocr_result_id, evidence_id, case_id, decision, review_status, "
-                         "reviewed_result, reason, reviewer_id, role, revision) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s, '測試', 'reporter_a', 'reporter', 2)",
+                         "reviewed_result, reason, reviewer_id, role, revision, data) "
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s, '測試', 'reporter_a', 'reporter', 2, %s)",
                          (str(uuid4()), ocr_id, evidence_id, case_id, review, review_status,
-                          Jsonb(result) if result is not None else None))
+                          Jsonb(result) if result is not None else None, Jsonb(details)))
     return evidence_id
+
+
+def m2_reread(evidence_id, case_id):
+    """M2 重新辨識這張照片：多一筆 OCR 結果（還沒覆核），修訂版號加一（跟 evidence_db 一樣），之前的人工確認就不算了。"""
+    with db.connect() as conn:
+        conn.execute("UPDATE evidence SET revision = revision + 1 WHERE evidence_id = %s", (evidence_id,))
+        conn.execute("INSERT INTO ocr_results (ocr_result_id, evidence_id, case_id, model_version, review_status, data, "
+                     "created_at) VALUES (%s, %s, %s, 'improved+test', 'unreviewed', %s, now() + interval '1 second')",
+                     (str(uuid4()), evidence_id, case_id, Jsonb({**PHOTO_MODEL_RESULT, "quality_status": "readable"})))
 
