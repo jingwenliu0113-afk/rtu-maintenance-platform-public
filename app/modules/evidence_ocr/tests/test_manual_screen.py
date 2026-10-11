@@ -284,12 +284,27 @@ def test_manual_screen_method_uses_the_labelled_screen_and_falls_back_to_auto(mo
                                        model_version="m", processing_ms=1)
 
     monkeypatch.setattr(improved, "run_improved", fake_run)
-    pixels = np.zeros((10, 10, 3), np.uint8)
+    pixels = np.zeros((960, 1280, 3), np.uint8)
     runner = evaluation.METHODS["improved_manual_screen"]
     with_screen = evaluation.call_runner(runner, pixels, {"ground_truth": {"screen_region": PANEL}})
     without = evaluation.call_runner(runner, pixels, {"ground_truth": {"screen_region": None}})
     assert seen[0].tolist() == PANEL and seen[1] is None
     assert (with_screen.data["screen_source"], without.data["screen_source"]) == ("manual", "auto")
+
+
+def test_manual_screen_method_uses_the_same_check_as_the_api(monkeypatch):
+    """
+    標註的四個角如果 API 會擋下（例如螢幕轉超過 45 度，排序後連不成四邊形），使用者在畫面上也送不出這個框，
+    評估就照常自動找螢幕，不能直接拿去量（validation NEG-018 曾因此除以零當掉）。
+    """
+    seen = []
+    monkeypatch.setattr(improved, "run_improved", lambda pixels, **kwargs: seen.append(kwargs.get("screen_region"))
+                        or improved.ImprovedResult(data={}, status="success", confidence=None, model_version="m",
+                                                   processing_ms=1))
+    rotated = [[2075, 55], [2650, 1225], [2452, 2831], [2072, 1167]]       # 轉超過 45 度的螢幕
+    evaluation.call_runner(evaluation.METHODS["improved_manual_screen"], np.zeros((3024, 4032, 3), np.uint8),
+                           {"ground_truth": {"screen_region": rotated}})
+    assert seen == [None]
 
 
 def test_report_lists_manual_screen_as_its_own_column_and_says_it_is_not_the_model_score():

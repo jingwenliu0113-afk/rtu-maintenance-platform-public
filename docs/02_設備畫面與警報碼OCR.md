@@ -432,3 +432,4 @@ Gate 是「可執行成果」，不是口頭進度。未附程式、測試、資
 | 2026-10-11 | 新增 `recognized_text`、`tesseract_text`、`text_source`、`text_rereads`；`raw_text` 定義為主引擎原文；`normalized_text` 改為只對 `recognized_text` 正規化；`text_blocks` 改為跟 `recognized_text` 一致；`model_version` 照實際設定（加 `text-v1`，沒有重辨識寫 `reread-none`）；第 7.2 節第 7 點點陣模板是新增辨識方法與限制；第 9 節兩種 CER | 組長 10/10 第 D、E 點、10/11 定案 |
 | 2026-10-11 | 新增 `screen_source`（`auto`／`manual`／`null`）；OCR 端點新增選填 body `screen_region`（人工框選螢幕） | 組長 10/10 第 6 步做法、10/11 同意（第 3 點） |
 | 2026-10-11 | 把關規則 `gate-v1`：點陣模板認不出來的警報碼／讀值獨立攔下、不輸出，標 `needs_review`（不靠信心門檻）；`model_version` 加 `gate-v1` 一段 | 組長 10/11 第 2 點（在 c44dbac 重現門檻 0.00 時仍輸出） |
+| 2026-10-11 | 把關規則 `gate-v2`：同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）判成衝突，警報碼不輸出、標 `needs_review`；`model_version` 的把關段改寫 `gate-v2` | 組長 10/11 第 5 點（ALARM NONE 與 E 碼衝突） |

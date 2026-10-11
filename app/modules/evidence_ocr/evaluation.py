@@ -65,7 +65,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from app.modules.evidence_ocr import baseline, improved, ocr_engine
+from app.modules.evidence_ocr import baseline, improved, ocr_engine, screen
 from app.modules.evidence_ocr.image_files import check_image
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -253,7 +253,15 @@ def run_improved_manual_screen(pixels: np.ndarray, row: dict[str, Any]) -> Metho
     這一欄用到了答案（標註的螢幕位置）當輸入，**不是模型自己的成績**，只能另外列、不能拿來宣稱達標。
     """
     region = (row.get("ground_truth") or {}).get("screen_region")
-    quad = np.array(region, dtype=np.float32) if region else None
+    quad = None
+    if region:
+        # 跟 API 同一套座標檢查：API 會擋下的框（例如螢幕轉超過 45 度，排序後連不成四邊形），使用者在畫面上也送不出，
+        # 就照常自動找螢幕（validation NEG-018 曾因此除以零當掉）
+        height, width = pixels.shape[:2]
+        try:
+            quad = screen.check_manual_region(region, width, height)
+        except screen.ManualRegionError:
+            quad = None
     result = improved.run_improved(pixels, evidence_id="(evaluation)", sha256="(evaluation)", screen_region=quad)
     return MethodOutput(result.data, result.status, result.processing_ms, result.model_version, result.warnings)
 
