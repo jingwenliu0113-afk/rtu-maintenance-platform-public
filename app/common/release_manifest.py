@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RELEASES_DIR = ROOT / "releases"
 DATA_RELEASE = ROOT / "data_factory" / "releases" / "draft-v001"
 M3_ARTIFACTS = ROOT / "app" / "modules" / "fault_analysis" / "artifacts"
+M2_DIR = "app/modules/evidence_ocr"
 TODO = "待填"
 TAIPEI = ZoneInfo("Asia/Taipei")
 _RELEASE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -95,12 +96,13 @@ def _tracked(directory: Path, run: Run) -> list[Path]:
     return [ROOT / name for name in names if (ROOT / name).is_file()]
 
 
-def _constant(relpath: str, name: str) -> str | None:
-    """讀程式檔裡的字串常數（例如版本號），不用 import 那個模組。"""
+def _constant(relpath: str, name: str) -> str | int | None:
+    """讀程式檔裡的字串或整數常數（例如版本號、版面模式），不用 import 那個模組。"""
     tree = ast.parse((ROOT / relpath).read_text(encoding="utf-8"))
     for node in tree.body:
         if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)
-                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (str, int))
+                and not isinstance(node.value.value, bool)):
             return node.value.value
     return None
 
@@ -156,7 +158,65 @@ def _datasets(run: Run) -> dict[str, Any]:
     }
 
 
-def _models() -> dict[str, Any]:
+def _tesseract_engine(output: str | None) -> str | None:
+    """
+    M2 寫進 model_version 的引擎版本，例如 tesseract-5.5.3。M2 執行時用 pytesseract 讀（ocr_engine.tesseract_version()：
+    tesseract --version 第一行的版本號），這裡照同樣的讀法，不 import M2。沒裝 Tesseract 回 None。
+    """
+    match = re.search(r"\d+(?:\.\d+)*", output.splitlines()[0]) if output else None
+    return f"tesseract-{match.group(0)}" if match else None
+
+
+def _m2(run: Run) -> dict[str, Any]:
+    """
+    M2 的版本（組長 2026-10-11 選方案 A）：照 M2 組 model_version 的同一批版本常數自己組，不 import M2
+    （improved.build_model_version、baseline.build_model_version；tests/common/test_release_manifest.py 核對兩邊一樣）。
+    記的是管線設定：照片沒有用到點陣重辨識時，API 回的 model_version 那一段會是 reread-none。
+    沒裝 Tesseract 就不知道引擎版本，寫「待補」，不猜。
+    """
+    thresholds_path = ROOT / M2_DIR / "improved_thresholds.json"
+    thresholds = json.loads(thresholds_path.read_text(encoding="utf-8"))
+    method = _constant(f"{M2_DIR}/router.py", "OCR_METHOD")
+    engine = _tesseract_engine(run(["tesseract", "--version"]))
+    engine_entry = engine or "待補（沒裝 Tesseract，在正式 Mac 重新產生）"
+    text, parser = _constant(f"{M2_DIR}/parsing.py", "TEXT_VERSION"), _constant(f"{M2_DIR}/parsing.py", "PARSER_VERSION")
+    if method == "baseline":
+        name = _constant(f"{M2_DIR}/baseline.py", "BASELINE_NAME")
+        psm = _constant(f"{M2_DIR}/ocr_engine.py", "OCR_PAGE_SEGMENTATION_MODE")
+        components = {"ocr_engine": engine_entry, "page_segmentation_mode": f"psm{psm}", "text": text, "parser": parser}
+        recipe = [name, engine, text, parser]
+    else:
+        name = _constant(f"{M2_DIR}/improved.py", "IMPROVED_NAME")
+        psm = _constant(f"{M2_DIR}/ocr_engine.py", "IMPROVED_PAGE_SEGMENTATION_MODE")
+        components = {
+            "screen": _constant(f"{M2_DIR}/screen.py", "SCREEN_VERSION"),
+            "quality": _constant(f"{M2_DIR}/quality.py", "QUALITY_VERSION"),
+            "preprocess": _constant(f"{M2_DIR}/preprocess.py", "PREPROCESS_VERSION"),
+            "ocr_engine": engine_entry,
+            "page_segmentation_mode": f"psm{psm}",
+            "reread": _constant(f"{M2_DIR}/dot_matrix.py", "DOT_MATRIX_VERSION"),
+            "text": text, "parser": parser,
+            "gate": _constant(f"{M2_DIR}/improved.py", "GATE_VERSION"),
+            "thresholds": {"version": thresholds.get("version"), "selected_on": thresholds.get("selected_on"),
+                           "file": file_entry(thresholds_path)},
+        }
+        recipe = [name, components["screen"], components["quality"], components["preprocess"], engine,
+                  components["page_segmentation_mode"], components["reread"], text, parser, components["gate"],
+                  thresholds.get("version")]
+    if method not in ("improved", "baseline"):
+        version = f"待補（不認得 router.py 的 OCR_METHOD：{method!r}）"
+    elif engine is None:
+        version = "待補（沒裝 Tesseract，不知道引擎版本；在正式 Mac 重新產生）"
+    elif psm is None or None in recipe:
+        version = "待補（M2 的版本常數找不到，可能改名了；對照 improved.build_model_version 更新這裡）"
+    else:
+        version = "+".join(str(part) for part in recipe)
+    mock = _constant(f"{M2_DIR}/router.py", "MOCK_MODEL_VERSION")
+    return {"ocr_method": method, "model_version": version, "components": components,
+            "mock_model_version": f"{mock}（只給 Golden Case 固定假資料用，不是辨識流程的版本）"}
+
+
+def _models(run: Run) -> dict[str, Any]:
     m3 = json.loads((M3_ARTIFACTS / "model_manifest.json").read_text(encoding="utf-8"))
     prompt = _constant("app/modules/work_order/agent.py", "SYSTEM_PROMPT")
     return {
@@ -164,8 +224,7 @@ def _models() -> dict[str, Any]:
                "rule_version": _constant("app/modules/intake/draft.py", "RULE_VERSION"),
                "baseline_version": _constant("app/modules/intake/baseline.py", "BASELINE_VERSION"),
                "line_rules_version": _constant("app/modules/intake/router.py", "LINE_VERSION")},
-        "m2": {"model_version": _constant("app/modules/evidence_ocr/router.py", "MOCK_MODEL_VERSION")
-               or "待補（M2 定好版本後補上）", "ocr_engine": "Tesseract（版本看 environment.runtimes.tesseract）"},
+        "m2": _m2(run),
         "m3": {"model_version": m3.get("model_version"), "model": file_entry(M3_ARTIFACTS / "rf_model.pkl"),
                "rules": file_entry(M3_ARTIFACTS / "baseline_rules.json"),
                "model_manifest": file_entry(M3_ARTIFACTS / "model_manifest.json")},
@@ -226,7 +285,7 @@ def build(release_id: str, created_by: str, run: Run = run_command, now: datetim
         "api": {"openapi": file_entry(ROOT / "docs" / "openapi.json")},
         "database": _database(run),
         "datasets": _datasets(run),
-        "models": _models(),
+        "models": _models(run),
         "rag": _rag(),
         "environment": _environment(run),
         "tests": {"ci": f"GitHub Actions「契約測試」：看 commit {str(git['commit'])[:7]} 的自動檢查",

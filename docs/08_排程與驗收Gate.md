@@ -118,7 +118,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 證據連結／備註（10/10 核對）：沒勾的原因——正式 Mac 完整 Golden Case 只差 M2（10/10 整套測試在 Mac 1666 passed，但 M2 略過）；真實 LINE 與斷網備援沒實測；安全 fallback 四項裡 M1 缺欄位、M3 低信心、M4 無證據都有，M2 低品質圖片在 #63；release manifest 草稿 `releases/draft-20261007` 把 M2 記成 mock-v0（產生器讀舊常數），要等 M2 真版本；完整 E2E 測試報告還沒寫；M4、M5 的 locked test 與正式 Mac 連跑 10 次 Golden 還沒做（M3 的 mac_smoke 10/8 連跑 10 次通過）。
 
-10/11 更新：安全 fallback 四項都有了（M2 #63）→ 打勾。其餘照舊：完整 Golden 等 M2 寫進 evidence 表；manifest 的 M2 仍是 mock-v0（產生器改法待組長核定）；完整 E2E 報告、M5 locked test、Mac 連跑 10 次 Golden 還沒做。
+10/11 更新：安全 fallback 四項都有了（M2 #63）→ 打勾。其餘照舊：完整 Golden 等 M2 寫進 evidence 表；manifest 的 M2：產生器 10/11 改成寫真正的辨識版本（組長選方案 A），下次產生 release 草稿才會寫入；完整 E2E 報告、M5 locked test、Mac 連跑 10 次 Golden 還沒做。
 
 ### G5｜10/25：核心全部完成與功能凍結
 
