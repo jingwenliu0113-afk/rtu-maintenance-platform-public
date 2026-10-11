@@ -209,7 +209,7 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
 
 
 AI_COMPARISON_NOTE = ("AI 對照（第二意見）：正式判斷是規則版。locked test 上 AI macro-F1 0.365、規則版 0.423（REPORT 6.2），"
-                      "依 REPORT 6.1 第 5 條改用規則版；AI 的機率與依據只供主管參考，信心不是正式判斷的信心。")
+                      "兩者都未達契約門檻 0.70；依 REPORT 6.1 第 5 條改用規則版；AI 的機率與依據只供主管參考，信心不是正式判斷的信心。")
 
 
 def _ai_opinion(fault_analysis_id: str, features: dict[str, float], bundle) -> dict[str, Any]:

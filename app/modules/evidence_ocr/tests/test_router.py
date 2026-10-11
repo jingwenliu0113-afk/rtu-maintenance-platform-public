@@ -119,6 +119,21 @@ def test_mock_data_matches_golden_case_image():
     assert data["alarm_box"] == [163, 150, 214, 171], "只框 E23 那個字（從圖片像素量出來的位置）"
 
 
+def test_mock_text_fields_say_they_are_fake():
+    """
+    假資料的文字欄位（組長 10/10 第 E 點）：不是真的辨識，所以 text_source 寫 mock-v0、沒跑 Tesseract（null）、
+    沒有重辨識；還沒辨識過的證據，文字欄位一律是空值。
+    """
+    data = run_ocr(login("reporter_a")).json()["data"]
+    assert data["text_source"] == {"engine": "mock-v0", "engine_mode": None, "preprocess": None, "reread": None,
+                                   "composer": None}
+    assert data["tesseract_text"] is None and data["text_rereads"] == []
+    assert data["recognized_text"].splitlines()[2] == "ALARM E23"
+    from app.modules.evidence_ocr.router import EMPTY_OCR_FIELDS as empty
+    assert (empty["recognized_text"], empty["tesseract_text"], empty["text_source"], empty["text_rereads"]) == (
+        "", None, None, [])
+
+
 # ---------- 上傳 ----------
 
 
@@ -351,12 +366,24 @@ def test_invalid_decision_returns_400():
     )
 
 
+def without_nulls(value):
+    """FastAPI 產生規格檔時會省略值是 null 的 key（list 裡的不動），這裡照樣拿掉再比。"""
+    if isinstance(value, dict):
+        return {key: without_nulls(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [without_nulls(item) for item in value]
+    return value
+
+
 def test_openapi_example_shows_the_full_ocr_format():
     """規格檔（/docs）上的辨識範例要有完整欄位，而且通過同一套格式規則（組長 10/5：OpenAPI 跟著更新）。"""
     from app.modules.evidence_ocr.router import OCR_RESPONSE_EXAMPLE
     spec = json.loads((ROOT / "docs" / "openapi.json").read_text(encoding="utf-8"))
     example = spec["paths"]["/api/v1/evidence/{evidence_id}/ocr"]["post"]["responses"]["200"]["content"][
         "application/json"]["example"]
-    assert example == OCR_RESPONSE_EXAMPLE, "規格檔過期了：執行 python -m app.common.openapi"
+    assert example == without_nulls(OCR_RESPONSE_EXAMPLE), "規格檔過期了：執行 python -m app.common.openapi"
+    assert "tesseract_text 為 null" in spec["paths"]["/api/v1/evidence/{evidence_id}/ocr"]["post"]["responses"][
+        "200"]["description"], "被省略的 null 欄位要在說明裡寫出來"
+    example = OCR_RESPONSE_EXAMPLE                # 格式規則用完整的範例（含 null 欄位）檢查
     assert_ocr_data(example["data"], 640, 360)
     SuccessEnvelope.model_validate(example)

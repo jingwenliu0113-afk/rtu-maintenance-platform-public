@@ -87,9 +87,12 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 | `baseline.py` | 第 3 步對照組：整張原圖直接 OCR，再用正規表示式抽警報碼和讀值 |
 | `quality.py` | 品質檢查：空白、模糊、過曝、反光、傾斜、裁切、字太小、非設備畫面；不合格給重拍建議 |
 | `screen.py` | 找螢幕：多層門檻＋Canny 邊緣找四邊形，挑「裡面最像一排排字」的；透視轉換、框映回原圖 |
-| `preprocess.py` | 轉正、字高統一、選灰階通道、必要時去雜訊、拉開對比 |
+| `preprocess.py` | 轉正、字高統一 40 像素、選灰階通道、必要時去雜訊、拉開對比 |
+| `dot_matrix.py` | 讀值、單位、警報碼的字改用 5×7 點陣模板比對重新認（Tesseract 不認得這種字型） |
 | `improved.py` | 串起整個流程，套信心門檻；讀不懂的代碼不猜，`alarm_code` 給 null 並標 needs_review |
-| `improved_thresholds.json` | 信心門檻（`calibrate.py` 只用驗證組選出來的） |
+| `improved_thresholds.json` | 信心門檻（`calibrate.py` 只用驗證組選出來的，要一起提交） |
+| `calibrate.py` | 用驗證組選信心門檻 |
+| `evaluation.py` | baseline、改良版、改良版（未套門檻）跑同一批照片，算契約第 9 節的指標 |
 | `ocr_engine.py`、`parsing.py` | 呼叫 Tesseract；從文字抽出警報碼和讀值 |
 | `review.py`、`access.py` | 覆核規則；誰能上傳、辨識、覆核、查看 |
 
@@ -104,6 +107,9 @@ python -m app.modules.evidence_ocr.evaluation --split validation
 
 - holdout 只在最後由組長正式評分時跑（`--split holdout --final-holdout`），跑過就不能再調任何規則或門檻。
 - 逐張輸出存在 `runtime\m2_evaluation\`（只留自己電腦）；加 `--publish` 另存要提交的版本到 `reports\<split>\`。
+- 文字欄位（docs/02 第 4.2 節）：`raw_text`／`tesseract_text` 是 Tesseract 原文；`recognized_text` 是點陣模板在同一個位置換字後的完整全文；
+  每個重辨識的字記在 `text_rereads`。評估報兩種 CER：完整文字（`recognized_text`，主要）和 Tesseract 原文（對照），
+  同一個正規化、同一份答案、同一組照片分母。
 
 ## 5. 測試
 
@@ -118,7 +124,8 @@ python -m pytest app/modules/evidence_ocr -q
 
 ## 6. 限制
 
-- 面板的點陣字型把 0 寫成 Ø，Tesseract 常讀成 8，而且讀錯的信心跟讀對的差不多，所以讀值的信心門檻很高、很多讀值不輸出，要人工輸入。
+- 面板是點陣字型（0 寫成 Ø），Tesseract 單獨讀常把 Ø 讀成 8、% 讀成 x；讀值、單位、警報碼改用點陣模板重新認。
+  點陣模板抄自資料產生器的字型定義，換廠牌、換字型要換 `dot_matrix.py` 的字型表。
 - 照片太糊、反光、過曝、裁切、找不到螢幕時不輸出警報碼和讀值，只給重拍建議；系統不會用規則猜一個代碼。
 - 辨識結果一律要人工確認或修正後，其他模組才會當成確定的值（`evidence_current.effective_result`）。
 - 技師上傳的完工照片只存檔，不辨識、不進覆核收件匣。
