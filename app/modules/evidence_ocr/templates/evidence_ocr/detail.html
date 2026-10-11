@@ -73,6 +73,26 @@
     {% if can_ocr %}<button type="button" class="btn btn-primary btn-sm m2-touch ms-auto" data-m2-run-ocr>執行辨識</button>{% endif %}
   </div>
   {% endif %}
+  {% if view.kind == "device" and view.recapture %}
+  {# 失敗情境 1（docs/02 第 10 節）：要重拍。不輸出警報碼和讀值，給具體的重拍動作，並讓人直接去上傳新照片 #}
+  <section class="alert alert-warning" role="alert" id="m2-recapture" aria-label="重拍建議">
+    <div class="fw-semibold">這張照片需要重拍：系統沒有輸出警報碼和讀值。</div>
+    <div class="small mb-2">請照標著「這次要做」的地方重拍一張：</div>
+    {{ parts.recapture_list(view.recapture) }}
+    {% if view.screen_not_found and can_ocr %}
+    {# 情況 2（第 6 步）：系統找不到螢幕，但照片裡其實看得到螢幕 → 不一定要重拍，可以手動框出螢幕再辨識 #}
+    <div class="small mt-2">如果照片裡看得到螢幕，也可以不重拍：按下面原圖上方的「手動框選螢幕」，點出螢幕的四個角，用框的範圍重新辨識。</div>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      {% if upload_url and role in ("reporter", "supervisor") %}
+      <a class="btn btn-primary m2-touch" href="{{ upload_url }}">上傳新照片</a>
+      {% endif %}
+      {% if view.screen_not_found and can_ocr %}
+      <button type="button" class="btn btn-outline-primary m2-touch" data-m2-manual-screen>手動框出螢幕</button>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
   <div class="alert alert-danger d-none" role="alert" id="m2-ocr-error"></div>
 
   {# ---------- 分頁籤 ---------- #}
@@ -99,10 +119,14 @@
       <div class="row g-3">
         <div class="{% if has_result %}col-xxl-7 col-xl-6{% else %}col-12{% endif %}">
           {% include "evidence_ocr/_viewer.html" %}
+          {% if view.screen_source == "manual" %}
+          <div class="small mt-2"><span class="badge text-bg-primary">人工框選</span> 螢幕範圍：人工框選（{{ view.screen_framed_by|account_name if view.screen_framed_by else "未記錄" }}）。這次沒有用自動找螢幕。</div>
+          {% endif %}
           {% if view.warnings %}
           <div class="small text-body-secondary mt-2">系統提醒：{{ view.warnings|join("；") }}</div>
           {% endif %}
-          {% for issue in view.quality_issues %}
+          {# 要重拍的照片：上面已經有完整的重拍建議，這裡不重複 #}
+          {% for issue in view.quality_issues if not view.recapture %}
           <div class="small text-warning-emphasis mt-1">照片品質：{{ issue.label }}。{{ issue.advice }}</div>
           {% endfor %}
         </div>

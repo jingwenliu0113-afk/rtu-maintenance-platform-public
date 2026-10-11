@@ -4,6 +4,7 @@ Release manifest｜測試（docs/06 第 10 節：每個可展示版本建立 rel
 - docs/06 第 10 節要的每一項都在：release、Git、API、資料庫、資料集、模型、RAG、環境、測試報告、已知限制、P1／P2、rollback
 - 檔案的 SHA-256 跟檔案本身一樣；資料集任何一個檔案改了，雜湊就會變
 - 這台電腦沒裝或沒開的工具（Docker、Ollama、Tesseract…）寫「待補」，不會當掉；要人判斷的寫「待填」
+- M2 的版本照 M2 同一批版本常數組出來，跟改良版實際組的一樣；mock-v0 只是 Golden Case 假資料的版本（組長 2026-10-11 選方案 A：不 import M2，另加測試防兩邊不一致）
 - 不放任何密鑰：.env 裡的值不會出現在清單裡
 - 正式版本的清單寫好就不能覆蓋；draft- 開頭的可以重新產生
 
@@ -12,6 +13,7 @@ Release manifest｜測試（docs/06 第 10 節：每個可展示版本建立 rel
 """
 
 import hashlib
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -112,6 +114,90 @@ def test_missing_tools_are_marked_instead_of_crashing(manifest):
     assert manifest["environment"]["mac_model"].startswith("待補")
     assert all(str(value).startswith("待補") for value in manifest["environment"]["runtimes"].values())
 
+
+
+# ---------- M2 的版本（組長 2026-10-11 選方案 A） ----------
+
+M2_THRESHOLDS = "app/modules/evidence_ocr/improved_thresholds.json"
+
+
+def tesseract_says(version_text):
+    """假的外部指令：git 照常跑，tesseract --version 回指定的文字，其他工具都當作沒裝。"""
+    def run(cmd, **options):
+        if cmd[0] == "git":
+            return REAL_RUN(cmd, **options)
+        return version_text if cmd[:2] == ["tesseract", "--version"] else None
+    return run
+
+
+def m2_of(run):
+    return release_manifest.build("draft-test", "組長", run=run)["models"]["m2"]
+
+
+def test_m2_model_version_is_the_real_pipeline_not_mock():
+    """M2 的版本要跟改良版實際組出來的一模一樣：M2 任何一段版本改了、manifest 沒跟上，這條就會紅。
+    mock-v0 是 Golden Case 固定假資料的版本，不是辨識流程的版本，只能放在 mock_model_version。"""
+    from app.modules.evidence_ocr import improved
+
+    m2 = m2_of(tesseract_says("tesseract 5.5.3\n leptonica-1.85.0"))
+    assert m2["ocr_method"] == "improved"
+    assert m2["model_version"] == improved.build_model_version("tesseract-5.5.3", improved.load_thresholds())
+    assert m2["model_version"] != "mock-v0"
+    assert m2["mock_model_version"].startswith("mock-v0")
+
+
+def test_m2_components_match_the_module_constants():
+    """每一段都對得上 M2 程式裡的版本常數；門檻檔記版本、在哪個 split 選的、SHA-256。"""
+    import json
+
+    from app.modules.evidence_ocr import dot_matrix, improved, ocr_engine, parsing, preprocess, quality, screen
+
+    thresholds = json.loads((ROOT / M2_THRESHOLDS).read_text(encoding="utf-8"))
+    m2 = m2_of(tesseract_says("tesseract 5.5.3"))
+    assert m2["components"] == {
+        "screen": screen.SCREEN_VERSION, "quality": quality.QUALITY_VERSION, "preprocess": preprocess.PREPROCESS_VERSION,
+        "ocr_engine": "tesseract-5.5.3", "page_segmentation_mode": f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
+        "reread": dot_matrix.DOT_MATRIX_VERSION, "text": parsing.TEXT_VERSION, "parser": parsing.PARSER_VERSION,
+        "gate": improved.GATE_VERSION,
+        "thresholds": {"version": thresholds["version"], "selected_on": thresholds["selected_on"],
+                       "file": {"path": M2_THRESHOLDS, "sha256": sha256(M2_THRESHOLDS)}},
+    }
+
+
+def test_m2_engine_version_is_written_like_pytesseract():
+    """M2 用 pytesseract 讀引擎版本（ocr_engine.tesseract_version）；manifest 從 tesseract --version 讀，兩邊寫法要一樣。"""
+    assert release_manifest._tesseract_engine("tesseract 5.5.3\n leptonica-1.85.0") == "tesseract-5.5.3"       # Mac（Homebrew）
+    assert release_manifest._tesseract_engine("tesseract v5.5.3.20260724\n leptonica-1.85.0") == "tesseract-5.5.3.20260724"  # Windows
+    assert release_manifest._tesseract_engine(None) is None
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="這台電腦沒裝 Tesseract")
+def test_m2_engine_version_matches_this_computer():
+    """裝了 Tesseract 的電腦上，manifest 寫的引擎版本跟 M2 執行時寫進 model_version 的一樣。"""
+    from app.modules.evidence_ocr import ocr_engine
+
+    def git_and_tesseract(cmd, **options):
+        return REAL_RUN(cmd, **options) if cmd[0] in ("git", "tesseract") else None
+
+    assert m2_of(git_and_tesseract)["components"]["ocr_engine"] == ocr_engine.tesseract_version()
+
+
+def test_m2_baseline_method_uses_the_baseline_recipe(monkeypatch):
+    """router.OCR_METHOD 改回 baseline 時，版本照 baseline 的組法。"""
+    from app.modules.evidence_ocr import baseline
+
+    real = release_manifest._constant
+    monkeypatch.setattr(release_manifest, "_constant",
+                        lambda relpath, name: "baseline" if name == "OCR_METHOD" else real(relpath, name))
+    m2 = m2_of(tesseract_says("tesseract 5.5.3"))
+    assert m2["ocr_method"] == "baseline"
+    assert m2["model_version"] == baseline.build_model_version("tesseract-5.5.3")
+
+
+def test_m2_without_tesseract_is_marked_instead_of_guessed(manifest):
+    """沒裝 Tesseract 就不知道引擎版本：寫「待補」，不猜。"""
+    assert manifest["models"]["m2"]["model_version"].startswith("待補")
+    assert manifest["models"]["m2"]["components"]["ocr_engine"].startswith("待補")
 
 def test_items_people_decide_start_as_todo(manifest):
     for key in ("known_limitations", "p1_p2", "rollback_release"):

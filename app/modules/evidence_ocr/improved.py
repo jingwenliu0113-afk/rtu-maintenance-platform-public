@@ -5,6 +5,8 @@ M2 改良版：品質檢查 → 找螢幕、轉正、增強 → OCR → 結構�
 
     router.py 收到「辨識這張圖」
         → screen.find_screen        找螢幕四個角（OpenCV：多層門檻＋Canny 找四邊形，挑裡面最像一排排字的）
+                                    使用者手動框了螢幕（第 6 步）就改用 screen.screen_from_region，不自動找
+                                    （screen_source="manual"、model_version 寫 screen-manual）
         → quality.measure/precheck  空白、模糊、過曝、找不到螢幕（screen_not_found）→ 直接回 needs_recapture，不讀字
         → preprocess.rectify        透視校正、字高統一 40 像素、選灰階通道、必要時去雜訊、拉開對比
         → ocr_engine.run_tesseract  Tesseract 第 6 種版面模式（整塊是排好的文字）
@@ -67,13 +69,15 @@ from app.modules.evidence_ocr.parsing import (PARSER_VERSION, READING_NAMES, TEX
 
 # 方法名稱：寫進 model_version，跟 baseline（baseline-raw）分開
 IMPROVED_NAME = "improved"
+# 人工框選螢幕時，model_version 裡「找螢幕」那一段改寫這個（沒有用到自動找螢幕，不能寫它的版本；第 6 步，組長 10/10）
+MANUAL_SCREEN_VERSION = "screen-manual"
 # 這張照片沒有任何字被重辨識時，model_version 的重辨識那一段寫這個（組長 10/10 第 B 點：照實際設定寫）
 NO_REREAD = "reread-none"
 # 「不輸出沒把握的值」的把關規則版本（寫進 model_version）。
 # gate-v1（2026-10-11，組長 10/11 第 2 點）：點陣模板認不出來的欄位獨立攔下、不輸出，不再只靠信心門檻。
 #   之前（c44dbac 以前，沒有版本號）：認不出來只把信心設 0，門檻 0.00 時 0 ≥ 0 會照樣輸出成正式值、status 還是 success。
-# gate-v2（2026-10-11，組長 10/11「ALARM NONE 與 E 碼衝突」；#63 已先回補，這裡合併 main 時跟 gate-v1 合在一起）：
-#   畫面同時讀到「ALARM NONE」和其他警報列（有代碼，或讀不懂）時判成衝突，警報碼不輸出、標 needs_review。
+# gate-v2（2026-10-11，組長 10/11 第 5 點「ALARM NONE 與 E 碼衝突」）：畫面同時讀到「ALARM NONE」和其他警報列
+#   （有代碼，或讀不懂）時判成衝突，警報碼不輸出、標 needs_review。之前會輸出那個代碼，或當成「沒有警報」。
 GATE_VERSION = "gate-v2"
 # 信心門檻檔（calibrate.py 產生；跟程式放在一起，版本跟著 git 走）
 THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds.json")
@@ -139,17 +143,24 @@ class ImprovedResult:
     candidates: dict[str, Any] = field(default_factory=dict)
 
 
+def _screen_version(screen_source: str) -> str:
+    """model_version 裡「螢幕從哪來」那一段：自動找螢幕寫 screen.SCREEN_VERSION，人工框選寫 MANUAL_SCREEN_VERSION。"""
+    return MANUAL_SCREEN_VERSION if screen_source == "manual" else screen.SCREEN_VERSION
+
+
 def build_model_version(engine_version: str, thresholds: Thresholds,
-                        reread_version: str | None = dot_matrix.DOT_MATRIX_VERSION) -> str:
+                        reread_version: str | None = dot_matrix.DOT_MATRIX_VERSION, *,
+                        screen_source: str = "auto") -> str:
     """
     model_version 包含方法、每一段的版本、OCR 引擎、重辨識、文字組合、解析規則、把關規則與門檻版本
     （docs/02 第 4.2 節、第 7.2 節第 6 點）。
 
     reread_version：這張照片實際有沒有重辨識。run_improved 照實際傳（沒有就傳 None → 寫 reread-none）；
     不傳＝管線設定（calibrate.py 記「門檻是在哪一版管線選的」用）。
+    screen_source："manual"（人工框選螢幕，第 6 步）時，找螢幕那一段寫 screen-manual，看版本就分得出來。
     """
-    return "+".join([IMPROVED_NAME, screen.SCREEN_VERSION, quality.QUALITY_VERSION, preprocess.PREPROCESS_VERSION,
-                     engine_version, f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
+    return "+".join([IMPROVED_NAME, _screen_version(screen_source), quality.QUALITY_VERSION,
+                     preprocess.PREPROCESS_VERSION, engine_version, f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
                      reread_version or NO_REREAD, TEXT_VERSION, PARSER_VERSION, GATE_VERSION, thresholds.version])
 
 
@@ -169,7 +180,7 @@ def _engine_version(ocr: OcrFunction | None) -> str:
 
 
 def _empty_data(evidence_id: str, sha256: str, report: quality.QualityReport,
-                screen_region: list[list[int]] | None) -> dict[str, Any]:
+                screen_region: list[list[int]] | None, screen_source: str) -> dict[str, Any]:
     """被品質檢查擋下時的欄位（docs/02 第 5.3 節：alarm_code=null、readings=[]）。"""
     return {
         "evidence_id": evidence_id,
@@ -177,6 +188,7 @@ def _empty_data(evidence_id: str, sha256: str, report: quality.QualityReport,
         "quality_status": report.status,
         "quality_issues": report.issues,
         "screen_region": screen_region,
+        "screen_source": screen_source,
         # 沒有保留文字：文字全空、沒有 Tesseract 原文、沒有來源（docs/02 第 5.3 節）
         "raw_text": "",
         "recognized_text": "",
@@ -200,6 +212,31 @@ def _map_words(words: list[OcrWord], inverse: np.ndarray, width: int, height: in
             for word in words]
 
 
+def word_boxes(words: list[OcrWord], quads: list[list[list[int]]] | None = None) -> list[dict[str, Any]]:
+    """
+    每個字在原圖上的位置，存進 OCR 紀錄的追溯細節（details.word_boxes；不放進 API 回應，契約欄位不變）。
+    line 是這個字在 text_blocks 的第幾行（跟 parsing.build_text_blocks 一樣，用 line_id 第一次出現的順序編號）。
+    quads（選填，跟 words 一一對應）：每個字的斜四邊形（screen.map_quad_to_original），覆核頁畫框用。
+
+    用途：覆核頁推測「模型沒讀出值的那一格」在哪裡（views._line_hint）。斜拍時，整行映回原圖會變成斜的平行四邊形，
+    存下來的直立外框被斜度撐得很高；每個字很短，映回去幾乎不會斜，合起來才貼得住那一段字（第 6 步實測 PHONE-007 發現）。
+    """
+    order: dict[tuple[int, int, int], int] = {}
+    boxes = []
+    for index, word in enumerate(words):
+        if not word.text.strip():
+            continue
+        line = order.setdefault(word.line_id, len(order))
+        item = {"text": word.text, "bbox": word.bbox, "line": line}
+        if quads is not None:
+            item["quad"] = quads[index]
+        boxes.append(item)
+    return boxes
+
+
+def _word_quads(words: list[OcrWord], inverse: np.ndarray, width: int, height: int) -> list[list[list[int]]]:
+    """每個字在原圖上的斜四邊形（words 是轉正圖上的字；先扣掉補邊，再四個角各自映回原圖）。"""
+    return [screen.map_quad_to_original(preprocess.unpad_box(word.bbox), inverse, width, height) for word in words]
 def _map_box(box: list[int], inverse: np.ndarray, width: int, height: int) -> list[int]:
     """一個框從「轉正後的圖」映回原圖座標（先扣掉補邊，再用反矩陣轉換）。"""
     return screen.map_box_to_original(preprocess.unpad_box(box), inverse, width, height)
@@ -457,7 +494,7 @@ def _conflict_warning(candidates: list[str], none_conflict: bool) -> str:
 
 
 def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrFunction | None = None,
-                 thresholds: Thresholds | None = None) -> ImprovedResult:
+                 thresholds: Thresholds | None = None, screen_region: np.ndarray | None = None) -> ImprovedResult:
     """
     對一張圖跑改良版，回傳契約第 4.2 節的欄位。流程見檔案開頭。
 
@@ -467,6 +504,9 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         sha256       原檔的雜湊，原樣放進結果
         ocr          讀字用的函式；不給就用本機 Tesseract（版面模式 6）。測試時可以換成假的。
         thresholds   信心門檻；不給就讀 improved_thresholds.json。calibrate.py 傳 NO_THRESHOLDS 量原始結果。
+        screen_region  人工框的螢幕四個角（原圖座標，已經過 screen.check_manual_region）。給了就不自動找螢幕，
+                     直接用這個範圍；後面的品質檢查、轉正、OCR、門檻完全一樣（框了還是模糊，照樣判重拍）。
+                     結果的 screen_source 是 "manual"、model_version 寫 screen-manual；不給就是 "auto"。
 
     OCR 引擎不能用或逾時，會丟 ocr_engine.OcrEngineError，由 router 轉成「可以重試」的錯誤。
     """
@@ -475,13 +515,14 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     started = time.perf_counter()
     height, width = pixels.shape[:2]
 
-    # ---- 1. 找螢幕、量品質；明顯不能用的直接擋下（不讀字）----
-    found = screen.find_screen(pixels)
+    # ---- 1. 找螢幕（或用人工框的範圍）、量品質；明顯不能用的直接擋下（不讀字）----
+    screen_source = "manual" if screen_region is not None else "auto"
+    found = screen.screen_from_region(pixels, screen_region) if screen_region is not None else screen.find_screen(pixels)
     metrics = quality.measure(pixels, found)
     screen_region = screen.clip_quad(found.quad, width, height) if found.quad is not None else None
     report = quality.precheck(metrics)
     if report is not None:
-        return _rejected(evidence_id, sha256, report, screen_region, None, thresholds, ocr, started)
+        return _rejected(evidence_id, sha256, report, screen_region, screen_source, None, thresholds, ocr, started)
 
     # ---- 2. 轉正、增強、OCR；框映回原圖 ----
     rectified = preprocess.rectify(pixels, found.quad, found.char_height)
@@ -490,7 +531,10 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     engine_text = parse_words(_map_words(output.words, rectified.inverse, width, height))
     # 點陣重辨識：同一個位置換字；完整全文、文字區塊、警報碼、讀值都從這批字來
     reread_words, reread_log = reread_fields(rectified.image, output.words)
-    parsed = parse_words(_map_words(reread_words, rectified.inverse, width, height))
+    words = _map_words(reread_words, rectified.inverse, width, height)
+    # 每個字的斜四邊形（覆核頁畫斜框用，第 6 步）；重辨識只換字、不換位置，所以用同一批字的框
+    quads = _word_quads(reread_words, rectified.inverse, width, height)
+    parsed = parse_words(words)
     text_fields = build_text_fields(output, reread_words, reread_log, rectified.inverse, width, height)
     text_fields["text_blocks"] = [block.as_dict() for block in parsed.text_blocks]
     reread_version = dot_matrix.DOT_MATRIX_VERSION if reread_log else None
@@ -498,8 +542,8 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     # ---- 3. 讀完字再判一次品質（是不是設備畫面、反光、裁切、字太小）----
     report = quality.final_check(metrics, count_anchor_words(engine_text.normalized_text))
     if report.status != "readable":
-        return _rejected(evidence_id, sha256, report, screen_region, (output, text_fields, rectified), thresholds,
-                         ocr, started, reread_version)
+        return _rejected(evidence_id, sha256, report, screen_region, screen_source,
+                         (output, text_fields, rectified, words, quads), thresholds, ocr, started, reread_version)
 
     # ---- 4. 把關：模板認不出來的欄位先攔下（gate-v1，跟門檻無關）；再套信心門檻、解析衝突 ----
     gate_warnings, withheld = _withhold_failed_rereads(parsed, reread_log)
@@ -523,6 +567,7 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         "quality_status": "readable",
         "quality_issues": report.issues,
         "screen_region": screen_region,
+        "screen_source": screen_source,
         **text_fields,
         "alarm_code": parsed.alarm_code,
         "alarm_box": parsed.alarm_box,
@@ -534,10 +579,11 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         data=data,
         status="needs_review" if withheld else "success",
         confidence=_overall_confidence(field_confidence),
-        model_version=build_model_version(output.engine_version, thresholds, reread_version),
+        model_version=build_model_version(output.engine_version, thresholds, reread_version, screen_source=screen_source),
         processing_ms=round((time.perf_counter() - started) * 1000),
         warnings=report.advice + threshold_warnings,
-        details={"quality_metrics": report.metrics.as_dict(), "preprocess": rectified.params,
+        details={"screen_source": screen_source, "quality_metrics": report.metrics.as_dict(), "preprocess": rectified.params,
+                 "word_boxes": word_boxes(words, quads),
                  "screen_candidates": found.candidates, "withheld": withheld,
                  "thresholds": {"alarm_code": thresholds.alarm_code, "reading": thresholds.reading}},
         candidates=candidates,
@@ -545,8 +591,10 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
 
 
 def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, screen_region: list[list[int]] | None,
-              ocr_parts: tuple[OcrOutput, dict[str, Any], preprocess.Rectified] | None, thresholds: Thresholds,
-              ocr: OcrFunction | None, started: float, reread_version: str | None = None) -> ImprovedResult:
+              screen_source: str,
+              ocr_parts: tuple[OcrOutput, dict[str, Any], preprocess.Rectified, list[OcrWord], list] | None,
+              thresholds: Thresholds, ocr: OcrFunction | None, started: float,
+              reread_version: str | None = None) -> ImprovedResult:
     """
     品質不合格的結果（docs/02 第 5.3 節）：status=needs_review、alarm_code=null、readings=[]、warnings 給重拍建議。
 
@@ -555,21 +603,22 @@ def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, scre
     unrelated 一律不保留任何文字（docs/02 第 10 節：非設備畫面可能有敏感內容，不保存可辨識的內容）。
     model_version 照實際跑過的寫：讀字前被擋下沒有重辨識（reread-none）。
     """
-    data = _empty_data(evidence_id, sha256, report, screen_region)
-    details: dict[str, Any] = {"quality_metrics": report.metrics.as_dict(), "withheld": []}
+    data = _empty_data(evidence_id, sha256, report, screen_region, screen_source)
+    details: dict[str, Any] = {"screen_source": screen_source, "quality_metrics": report.metrics.as_dict(), "withheld": []}
     engine_version = _engine_version(ocr)
     if ocr_parts is not None:
-        output, text_fields, rectified = ocr_parts
+        output, text_fields, rectified, parsed_words, parsed_quads = ocr_parts
         engine_version = output.engine_version
         details["preprocess"] = rectified.params
         if report.status == "needs_recapture":
+            details["word_boxes"] = word_boxes(parsed_words, parsed_quads)
             data.update(text_fields)
     lead = UNRELATED_WARNING if report.status == "unrelated" else NEEDS_RECAPTURE_WARNING
     return ImprovedResult(
         data=data,
         status="needs_review",
         confidence=None,
-        model_version=build_model_version(engine_version, thresholds, reread_version),
+        model_version=build_model_version(engine_version, thresholds, reread_version, screen_source=screen_source),
         processing_ms=round((time.perf_counter() - started) * 1000),
         warnings=[lead, *report.advice],
         details=details,

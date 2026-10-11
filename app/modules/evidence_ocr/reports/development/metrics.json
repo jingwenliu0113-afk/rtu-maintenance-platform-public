@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+text-v1+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 221,
-        "wall_ms": 223
+        "processing_ms": 216,
+        "wall_ms": 218
       },
       "metrics": {
         "images": 70,
@@ -115,9 +115,9 @@
           "unrelated → readable": 3
         },
         "latency_ms": {
-          "median": 203.5,
-          "p95": 2982,
-          "max": 3392
+          "median": 215.0,
+          "p95": 2756,
+          "max": 3339
         }
       },
       "failures": [
@@ -952,11 +952,11 @@
       ]
     },
     "improved": {
-      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-v4",
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 820,
-        "wall_ms": 822
+        "processing_ms": 754,
+        "wall_ms": 756
       },
       "metrics": {
         "images": 70,
@@ -1066,9 +1066,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 762.0,
-          "p95": 2003,
-          "max": 3434
+          "median": 742.0,
+          "p95": 1946,
+          "max": 3646
         }
       },
       "failures": [
@@ -1099,11 +1099,11 @@
       ]
     },
     "improved_no_threshold": {
-      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-none",
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 719,
-        "wall_ms": 720
+        "processing_ms": 752,
+        "wall_ms": 753
       },
       "metrics": {
         "images": 70,
@@ -1213,9 +1213,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 715.5,
-          "p95": 1865,
-          "max": 3416
+          "median": 731.0,
+          "p95": 1932,
+          "max": 3626
         }
       },
       "failures": [
@@ -1244,10 +1244,190 @@
           ]
         }
       ]
+    },
+    "improved_manual_screen": {
+      "model_version": "improved+screen-manual+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
+      "warmup": {
+        "image_id": "M2-CLEAN-001",
+        "processing_ms": 482,
+        "wall_ms": 484
+      },
+      "metrics": {
+        "images": 70,
+        "readable_images": 55,
+        "unreadable_images": 15,
+        "alarm_accuracy": {
+          "successes": 40,
+          "total": 41,
+          "rate": 0.9756,
+          "ci95": [
+            0.874,
+            0.9957
+          ]
+        },
+        "alarm_wrong_outputs": 0,
+        "cer_line": {
+          "errors": 224,
+          "chars": 3919,
+          "rate": 0.0572
+        },
+        "cer_whole": {
+          "errors": 252,
+          "chars": 4249,
+          "rate": 0.0593
+        },
+        "cer_tesseract": {
+          "errors": 439,
+          "chars": 4249,
+          "rate": 0.1033
+        },
+        "reading_accuracy": {
+          "successes": 153,
+          "total": 165,
+          "rate": 0.9273,
+          "ci95": [
+            0.8772,
+            0.9579
+          ]
+        },
+        "reading_outcomes": {
+          "correct": 153,
+          "wrong": 2,
+          "missed": 10
+        },
+        "output_rate": {
+          "alarm_code": {
+            "successes": 40,
+            "total": 41,
+            "rate": 0.9756,
+            "ci95": [
+              0.874,
+              0.9957
+            ]
+          },
+          "readings": {
+            "successes": 155,
+            "total": 165,
+            "rate": 0.9394,
+            "ci95": [
+              0.892,
+              0.9668
+            ]
+          }
+        },
+        "readable_false_reject_rate": {
+          "successes": 1,
+          "total": 55,
+          "rate": 0.0182,
+          "ci95": [
+            0.0032,
+            0.0961
+          ]
+        },
+        "unreadable_recall": {
+          "successes": 14,
+          "total": 15,
+          "rate": 0.9333,
+          "ci95": [
+            0.7018,
+            0.9881
+          ]
+        },
+        "unreadable_precision": {
+          "successes": 14,
+          "total": 15,
+          "rate": 0.9333,
+          "ci95": [
+            0.7018,
+            0.9881
+          ]
+        },
+        "high_confidence_error_rate": {
+          "successes": 0,
+          "total": 70,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.052
+          ],
+          "image_ids": []
+        },
+        "quality_matrix": {
+          "needs_recapture → needs_recapture": 10,
+          "needs_recapture → readable": 1,
+          "needs_recapture → unrelated": 1,
+          "readable → needs_recapture": 1,
+          "readable → readable": 54,
+          "unrelated → needs_recapture": 1,
+          "unrelated → unrelated": 2
+        },
+        "latency_ms": {
+          "median": 461.5,
+          "p95": 740,
+          "max": 1492
+        }
+      },
+      "failures": [
+        {
+          "image_id": "M2-PHONE-006",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "讀值讀錯：OAD 5%"
+          ],
+          "warnings": []
+        },
+        {
+          "image_id": "M2-PHONE-008",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-013",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "needs_review",
+          "problems": [
+            "讀值讀錯：OAD 35%"
+          ],
+          "warnings": [
+            "畫面是斜拍的，已做透視校正，請人工確認警報碼與讀值。",
+            "SAT 的數值或單位點陣模板認不出來（主引擎讀成 9），未輸出，請人工對照原圖輸入。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-008",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "needs_review",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "畫面有輕微反光，請人工對照原圖確認反光處的文字。",
+            "讀到「ALARM」但後面的代碼讀不懂，未輸出警報碼（不以規則猜測），請人工對照原圖輸入。",
+            "讀到 OAD 但數值或單位讀不懂，未輸出，請人工對照原圖輸入。"
+          ]
+        }
+      ],
+      "manual_screen_fallbacks": []
     }
   },
   "run": {
-    "finished_at": "2026-10-11T03:03:51+00:00",
+    "finished_at": "2026-10-11T06:22:48+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {

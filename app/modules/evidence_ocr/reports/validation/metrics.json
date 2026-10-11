@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+text-v1+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 221,
-        "wall_ms": 222
+        "processing_ms": 204,
+        "wall_ms": 206
       },
       "metrics": {
         "images": 20,
@@ -115,9 +115,9 @@
           "unrelated → readable": 1
         },
         "latency_ms": {
-          "median": 857.5,
-          "p95": 2861,
-          "max": 8215
+          "median": 830.5,
+          "p95": 2701,
+          "max": 7839
         }
       },
       "failures": [
@@ -363,11 +363,11 @@
       ]
     },
     "improved": {
-      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-v4",
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 730,
-        "wall_ms": 732
+        "processing_ms": 722,
+        "wall_ms": 724
       },
       "metrics": {
         "images": 20,
@@ -476,9 +476,9 @@
           "unrelated → needs_recapture": 1
         },
         "latency_ms": {
-          "median": 721.0,
-          "p95": 2040,
-          "max": 3584
+          "median": 732.5,
+          "p95": 1886,
+          "max": 3376
         }
       },
       "failures": [
@@ -510,11 +510,11 @@
       ]
     },
     "improved_no_threshold": {
-      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-none",
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-041",
-        "processing_ms": 804,
-        "wall_ms": 807
+        "processing_ms": 748,
+        "wall_ms": 749
       },
       "metrics": {
         "images": 20,
@@ -623,9 +623,9 @@
           "unrelated → needs_recapture": 1
         },
         "latency_ms": {
-          "median": 776.5,
-          "p95": 2193,
-          "max": 3533
+          "median": 726.5,
+          "p95": 1971,
+          "max": 3276
         }
       },
       "failures": [
@@ -655,10 +655,162 @@
           "warnings": []
         }
       ]
+    },
+    "improved_manual_screen": {
+      "model_version": "improved+screen-manual+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
+      "warmup": {
+        "image_id": "M2-CLEAN-041",
+        "processing_ms": 447,
+        "wall_ms": 449
+      },
+      "metrics": {
+        "images": 20,
+        "readable_images": 15,
+        "unreadable_images": 5,
+        "alarm_accuracy": {
+          "successes": 11,
+          "total": 11,
+          "rate": 1.0,
+          "ci95": [
+            0.7412,
+            1.0
+          ]
+        },
+        "alarm_wrong_outputs": 0,
+        "cer_line": {
+          "errors": 38,
+          "chars": 1069,
+          "rate": 0.0355
+        },
+        "cer_whole": {
+          "errors": 57,
+          "chars": 1159,
+          "rate": 0.0492
+        },
+        "cer_tesseract": {
+          "errors": 113,
+          "chars": 1159,
+          "rate": 0.0975
+        },
+        "reading_accuracy": {
+          "successes": 42,
+          "total": 45,
+          "rate": 0.9333,
+          "ci95": [
+            0.8214,
+            0.9771
+          ]
+        },
+        "reading_outcomes": {
+          "correct": 42,
+          "wrong": 1,
+          "missed": 2
+        },
+        "output_rate": {
+          "alarm_code": {
+            "successes": 11,
+            "total": 11,
+            "rate": 1.0,
+            "ci95": [
+              0.7412,
+              1.0
+            ]
+          },
+          "readings": {
+            "successes": 43,
+            "total": 45,
+            "rate": 0.9556,
+            "ci95": [
+              0.8517,
+              0.9877
+            ]
+          }
+        },
+        "readable_false_reject_rate": {
+          "successes": 0,
+          "total": 15,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.2039
+          ]
+        },
+        "unreadable_recall": {
+          "successes": 4,
+          "total": 5,
+          "rate": 0.8,
+          "ci95": [
+            0.3755,
+            0.9638
+          ]
+        },
+        "unreadable_precision": {
+          "successes": 4,
+          "total": 4,
+          "rate": 1.0,
+          "ci95": [
+            0.5101,
+            1.0
+          ]
+        },
+        "high_confidence_error_rate": {
+          "successes": 0,
+          "total": 20,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.1611
+          ],
+          "image_ids": []
+        },
+        "quality_matrix": {
+          "needs_recapture → needs_recapture": 3,
+          "needs_recapture → readable": 1,
+          "readable → readable": 15,
+          "unrelated → needs_recapture": 1
+        },
+        "latency_ms": {
+          "median": 445.5,
+          "p95": 1345,
+          "max": 3229
+        }
+      },
+      "failures": [
+        {
+          "image_id": "M2-PHONE-018",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "讀值讀錯：OAD 5%"
+          ],
+          "warnings": []
+        },
+        {
+          "image_id": "M2-NEG-016",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "needs_review",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "沒有讀到警報列（ALARM），無法判斷有沒有警報，請人工對照原圖確認。"
+          ]
+        }
+      ],
+      "status_note": "人工框選結果使用修正前的排序與面積檢查，待更新（2026-10-11 04:04 執行；之後四點排序改成沿外框排序、框太小下限從 1% 改成 0.1%，這一欄尚未重新評估，組長指示等版本固定後集中跑一輪）。",
+      "manual_screen_fallbacks": [
+        "M2-NEG-018",
+        "M2-PHONE-018"
+      ],
+      "manual_screen_fallbacks_note": "M2-PHONE-018（框太小下限誤擋）、M2-NEG-018（排序方法誤擋）當時被座標檢查擋下、改用自動找螢幕，這兩張的結果是自動找螢幕的，不算人工框選成功。"
     }
   },
   "run": {
-    "finished_at": "2026-10-11T03:05:11+00:00",
+    "finished_at": "2026-10-11T04:04:53+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {

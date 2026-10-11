@@ -378,7 +378,7 @@ def test_unread_values_get_a_guessed_position(monkeypatch):
 
 # ---------- 組長 10/10 第 D、E 點：低信心候選、重辨識的字 ----------
 
-def fake_improved_with_reread_and_low_confidence(pixels, *, evidence_id, sha256):
+def fake_improved_with_reread_and_low_confidence(pixels, *, evidence_id, sha256, screen_region=None):
     """
     假的改良版結果：警報碼 E07 是點陣從主引擎的「E@?」認回來的（採用）；SAT 信心太低沒進正式 readings，
     候選值只在追溯細節（details.withheld）裡。
@@ -418,7 +418,7 @@ def test_failed_template_reread_is_shown_as_needing_review(monkeypatch):
     """模板認不出警報碼（組長 10/11）：正式值是空的，覆核頁顯示主引擎讀到的原字，說明是模板認不出來、要人工確認。"""
     from app.modules.evidence_ocr import improved
 
-    def fake(pixels, *, evidence_id, sha256):
+    def fake(pixels, *, evidence_id, sha256, screen_region=None):     # screen_region：第 6 步人工框選，這裡不用
         result = fake_improved_with_reread_and_low_confidence(pixels, evidence_id=evidence_id, sha256=sha256)
         box = result.data["alarm_box"]
         result.data.update(alarm_code=None, alarm_box=None, field_confidence={})

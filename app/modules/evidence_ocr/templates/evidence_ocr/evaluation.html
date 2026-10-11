@@ -1,0 +1,217 @@
+{#
+  評估結果 /demo/evidence/evaluation（pages.py 的 evaluation_page；內容由 evaluation_view.py 整理）。
+  docs/02 第 8 節第 3 點：比較 baseline 與完整流程，顯示 CER、警報碼正確率、數值正確率、品質拒絕矩陣、版本及失敗案例。
+
+  只讀已保存的評估結果（reports/<split>/metrics.json），不跑評估；只開放 validation、development（組長 10/11）。
+  切換資料組、方法用一般的連結和表單（GET），不需要 JavaScript。
+#}
+{% extends "evidence_ocr/_layout.html" %}
+{% import "evidence_ocr/_parts.html" as parts %}
+{% block title %}評估結果｜M2 照片辨識｜RTU 維運平台{% endblock %}
+{% block crumbs %}<li class="breadcrumb-item active" aria-current="page">評估結果</li>{% endblock %}
+{% block heading %}評估結果{% endblock %}
+{% block subheading %}baseline 與改良版在同一批照片上的分數。開發期的參考數字，正式分數以組長在 holdout 跑的結果為準。{% endblock %}
+
+{% block m2_content %}
+{% if not_open %}
+<div class="m2-narrow">
+  <p>找不到這份評估結果。評估頁只開放驗證組和開發組。</p>
+  <a class="btn btn-outline-secondary" href="/demo/evidence/evaluation">看驗證組的評估結果</a>
+</div>
+{% else %}
+
+{# 資料組分頁 #}
+<ul class="nav nav-tabs mb-3">
+  {% for item in splits %}
+  <li class="nav-item">
+    <a class="nav-link {% if item.key == choice.split %}active{% endif %}"
+       {% if item.key == choice.split %}aria-current="page"{% endif %}
+       href="/demo/evidence/evaluation?split={{ item.key }}">{{ item.label }}</a>
+  </li>
+  {% endfor %}
+</ul>
+
+{% if not saved %}
+<div class="alert alert-info" role="alert">
+  這個資料組還沒有保存的評估結果。請在專案資料夾執行下面的指令產生，再重新整理這一頁：
+  <pre class="mb-0 mt-2"><code>{{ publish_command }}</code></pre>
+</div>
+{% else %}
+
+{# 選方法、選對照 #}
+<form class="row g-2 align-items-end mb-3" method="get" action="/demo/evidence/evaluation">
+  <input type="hidden" name="split" value="{{ choice.split }}">
+  <div class="col-auto">
+    <label class="form-label small mb-1" for="m2-eval-method">要看的方法</label>
+    <select class="form-select form-select-sm" id="m2-eval-method" name="method">
+      {% for item in methods %}<option value="{{ item.key }}" {% if item.key == choice.method %}selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label small mb-1" for="m2-eval-compare">對照</label>
+    <select class="form-select form-select-sm" id="m2-eval-compare" name="compare">
+      <option value="none" {% if choice.compare == "none" %}selected{% endif %}>不對照</option>
+      {% for item in methods %}<option value="{{ item.key }}" {% if item.key == choice.compare %}selected{% endif %}>{{ item.label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-sm btn-primary" type="submit">切換</button></div>
+</form>
+
+<div class="alert alert-secondary small" role="note">
+  <ul class="mb-0 ps-3">
+    <li>每一欄都標了來源。「模型原始結果」的欄：人工覆核修正過的值不算進來（契約第 9 節）。</li>
+    <li>照片 {{ images }} 張，每個方法跑同一批。正確率的分母是「應該有的值」全部，沒輸出也算沒答對。</li>
+    <li>「達標」只看左邊第一欄，而且只是開發參考：契約門檻以 holdout 的正式結果為準。</li>
+  </ul>
+</div>
+
+{# 人工輸入的欄（例如人工框選）：用標註答案當輸入，不是模型成績（組長 10/11 審 #82 第 1 點） #}
+{% for column in columns if column.manual %}
+<div class="alert alert-warning small" role="note">
+  <strong>{{ column.label }}</strong>：{{ column.source }}。{% if main_is_manual and loop.first %}這一欄在左邊第一欄，所以「達標」欄寫「不判定」。{% endif %}
+</div>
+{% endfor %}
+
+{# 報告裡附的註記，照原文顯示（組長 10/11 審 #82 第 2 點）：結果待更新、哪些照片改用自動找螢幕 #}
+{% for column in columns if column.status_note or column.fallbacks %}
+<div class="alert alert-info small" role="note" data-m2-notes="{{ column.key }}">
+  <div class="fw-semibold mb-1">{{ column.label }} 的註記</div>
+  <ul class="mb-0 ps-3">
+    {% if column.status_note %}<li>結果狀態：{{ column.status_note }}</li>{% endif %}
+    {% if column.fallbacks %}
+    <li>改用自動找螢幕、不算人工框選成功的照片：{{ column.fallbacks | join("、") }}
+      {% if column.fallbacks_note %}<div>{{ column.fallbacks_note }}</div>{% endif %}
+    </li>
+    {% endif %}
+  </ul>
+</div>
+{% endfor %}
+
+{# 指標表 #}
+<section class="mb-4">
+  <h2 class="h6">指標（契約第 9 節）</h2>
+  <div class="table-responsive border rounded">
+    <table class="table table-sm align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>指標</th><th class="text-nowrap">契約門檻</th>
+          {% for column in columns %}
+          <th class="text-nowrap" data-m2-source="{{ 'manual' if column.manual else 'model' }}">
+            {{ column.label }}
+            <div class="fw-normal small">{% if column.manual %}<span class="badge text-bg-warning">人工輸入，非模型成績</span>{% else %}<span class="badge text-bg-light border">模型原始結果</span>{% endif %}</div>
+          </th>
+          {% endfor %}
+          <th class="text-nowrap">達標（開發參考）</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows.contract %}
+        <tr>
+          <td>{{ row.label }}</td><td class="text-nowrap">{{ row.target }}</td>
+          {% for cell in row.cells %}<td class="text-nowrap">{{ cell.rate }} <span class="text-body-secondary small">{{ cell.detail }}</span></td>{% endfor %}
+          <td data-m2-meets="{{ row.meets }}">
+            {%- if row.meets == "met" %}<span class="badge text-bg-success">達標</span>
+            {%- elif row.meets == "missed" %}<span class="badge text-bg-danger">未達</span>
+            {%- elif row.meets == "skipped" %}<span class="text-body-secondary small">不判定（人工輸入）</span>
+            {%- else %}—{% endif -%}
+          </td>
+        </tr>
+        {% endfor %}
+        {% for row in rows.extra %}
+        <tr class="text-body-secondary">
+          <td>{{ row.label }}</td><td>—</td>
+          {% for cell in row.cells %}<td class="text-nowrap">{{ cell.rate }} <span class="small">{{ cell.detail }}</span></td>{% endfor %}
+          <td>—</td>
+        </tr>
+        {% endfor %}
+        {% for row in rows.latency %}
+        <tr class="text-body-secondary">
+          <td>{{ row.label }}</td><td class="text-nowrap">{{ row.target }}</td>
+          {% for cell in row.cells %}<td class="text-nowrap">{{ cell.rate }} <span class="small">{{ cell.detail }}</span></td>{% endfor %}
+          <td>—</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{# 品質拒絕矩陣 #}
+<section class="mb-4">
+  <h2 class="h6">品質拒絕矩陣（{{ columns[0].label }}）</h2>
+  <p class="small text-body-secondary mb-2">列是答案（人工標的品質狀態），欄是系統判的；綠底是判對的。</p>
+  <div class="table-responsive border rounded" style="max-width: 36rem">
+    <table class="table table-sm text-center mb-0">
+      <thead class="table-light">
+        <tr><th class="text-start">答案 ＼ 系統</th>{% for status in matrix.statuses %}<th>{{ status.label }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for row in matrix.rows %}
+        <tr>
+          <th class="text-start fw-normal">{{ row.truth }}</th>
+          {% for cell in row.cells %}<td class="{% if cell.correct and cell.count %}table-success{% elif cell.count %}table-warning{% endif %}">{{ cell.count }}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{# 版本 #}
+<section class="mb-4">
+  <h2 class="h6">版本</h2>
+  <dl class="row small mb-0">
+    {% for item in all_versions %}
+    <dt class="col-sm-3">{{ item.label }}</dt><dd class="col-sm-9"><code>{{ item.model_version }}</code>{% if item.manual %} <span class="badge text-bg-warning">人工輸入，非模型成績</span>{% endif %}</dd>
+    {% endfor %}
+    <dt class="col-sm-3">信心門檻</dt>
+    <dd class="col-sm-9">警報碼 {{ run.thresholds.alarm_code }}、讀值 {{ run.thresholds.reading }}（{{ run.thresholds.version }}，只用驗證組選）</dd>
+    <dt class="col-sm-3">OCR 引擎</dt><dd class="col-sm-9">{{ run.engine }}</dd>
+    <dt class="col-sm-3">跑的時間、平台</dt><dd class="col-sm-9">{{ run.finished_at }}　{{ run.platform }}</dd>
+  </dl>
+</section>
+
+{# 失敗案例 #}
+<section class="mb-4">
+  <h2 class="h6">認錯的照片（{{ columns[0].label }}，{{ failures | length }} 張）</h2>
+  {% if not failures %}
+  <p class="small text-body-secondary">這個方法在這個資料組沒有認錯的照片。</p>
+  {% else %}
+  <div class="row row-cols-1 row-cols-md-2 g-3">
+    {% for failure in failures %}
+    {% set image_url = "/demo/evidence/evaluation/" ~ choice.split ~ "/" ~ failure.image_id ~ "/image" %}
+    <div class="col">
+      <div class="card h-100">
+        <div class="row g-0">
+          <div class="col-4">
+            <a href="{{ image_url }}" target="_blank" rel="noopener" title="開原圖">
+              <img src="{{ image_url }}?size=thumb" class="img-fluid rounded-start" loading="lazy"
+                   alt="{{ failure.image_id }} 的縮圖">
+            </a>
+          </div>
+          <div class="col-8">
+            <div class="card-body py-2">
+              <div class="fw-semibold">{{ failure.image_id }} <span class="badge text-bg-light border">{{ failure.kind_label }}</span></div>
+              <div class="small text-body-secondary mb-1">答案：{{ failure.truth_label }} → 系統：{{ failure.output_label }}</div>
+              <ul class="small mb-1 ps-3">
+                {% for problem in failure.problems %}<li>{{ problem }}</li>{% endfor %}
+              </ul>
+              {% if failure.warnings %}
+              <details class="small">
+                <summary>系統給的警示（{{ failure.warnings | length }}）</summary>
+                <ul class="mb-0 ps-3">{% for warning in failure.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+              </details>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{% endif %}
+{% endif %}
+{% endblock %}

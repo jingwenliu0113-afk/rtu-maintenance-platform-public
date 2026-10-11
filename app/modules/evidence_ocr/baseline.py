@@ -102,6 +102,7 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
         "quality_issues": [],
         # baseline 不找螢幕
         "screen_region": None,
+        "screen_source": None,          # baseline 不找螢幕（人工框選也不適用；第 6 步）
         # 文字欄位（組長 10/10 第 E 點）：baseline 沒有重辨識，完整全文就是引擎讀到的字照行接起來
         "raw_text": output.raw_text,
         "recognized_text": recognized_text,
