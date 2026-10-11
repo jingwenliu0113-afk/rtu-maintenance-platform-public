@@ -121,9 +121,18 @@ def test_tesseract_cer_row_is_shown_when_saved(monkeypatch, tmp_path):
     assert "10.6%" in page and "123/1159 字" in page
 
 
-def test_old_report_without_tesseract_cer_still_shows():
-    """E 點之前產生的舊報告沒有 cer_tesseract：頁面照樣打得開，那一格寫「—」並說明舊報告沒有這個欄位。"""
-    assert "cer_tesseract" not in saved("validation")["methods"]["improved"]["metrics"]
+def test_old_report_without_tesseract_cer_still_shows(monkeypatch, tmp_path):
+    """
+    E 點之前產生的舊報告沒有 cer_tesseract：頁面照樣打得開，那一格寫「—」並說明舊報告沒有這個欄位。
+    自己造一份「拿掉 cer_tesseract」的報告來測，不依賴 repo 裡目前提交的是哪一種格式
+    （#79 合併後 main 的報告已經是新格式；原本寫死「提交的報告沒有這個欄位」，在 GitHub 上就失敗了）。
+    """
+    report = saved("validation")
+    for result in report["methods"].values():
+        result["metrics"].pop("cer_tesseract", None)
+    (tmp_path / "validation").mkdir()
+    (tmp_path / "validation" / "metrics.json").write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setattr(evaluation_view, "REPORTS_DIR", tmp_path)
     page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved"})
     assert page.status_code == 200
     assert "Tesseract 原文" in page.text and "舊報告沒有這個欄位" in page.text
