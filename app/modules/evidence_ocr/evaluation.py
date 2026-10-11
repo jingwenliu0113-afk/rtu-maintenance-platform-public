@@ -277,6 +277,27 @@ def call_runner(runner: MethodRunner, pixels: np.ndarray, row: dict[str, Any]) -
     return runner(pixels)
 
 
+def manual_screen_fallbacks(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]) -> list[str]:
+    """
+    人工框選那一欄裡，「標註有螢幕、但沒有用人工框」的照片（標註的框被座標檢查擋下，改用自動找螢幕）。
+    組長 10/11：這些要明確標示，不能當成人工框選成功；標註本來就沒有螢幕的（非設備畫面）不算，那種本來就不框。
+    """
+    return [row["image_id"] for row in rows
+            if (row.get("ground_truth") or {}).get("screen_region")
+            and outputs[row["image_id"]].data.get("screen_source") != "manual"]
+
+
+def manual_fallback_note(report: dict[str, Any]) -> str:
+    """報告上「人工框選失敗、改用自動找螢幕」的說明（沒有人工框選那一欄就回空字串）。"""
+    result = report["methods"].get("improved_manual_screen")
+    if result is None:
+        return ""
+    fallbacks = result.get("manual_screen_fallbacks") or []
+    listed = "、".join(fallbacks) if fallbacks else "（沒有）"
+    return (f"- 人工框選那一欄裡，標註的框被座標檢查擋下、改用自動找螢幕的照片：{listed}。"
+            "這些照片的結果是自動找螢幕的，不算人工框選成功。")
+
+
 # 比較的設定（docs/02 第 7.2 節第 5 點：至少 raw baseline 和完整流程兩組；第三組是拿掉信心門檻的對照；
 # 第四組是人工框選螢幕（第 6 步，成績另外列，不是模型原始成績）
 METHODS: dict[str, MethodRunner] = {"baseline": run_baseline_method, "improved": run_improved_method,
@@ -480,7 +501,8 @@ def markdown_report(report: dict[str, Any]) -> str:
              "- 這是「本 PoC 測試結果」，不代表真實工廠的準確率（docs/02 第 9 節）。",
              "- 契約門檻只看 holdout 的正式結果；development、validation 的數字只供開發參考。",
              "- 人工框選螢幕的成績另外列：「改良版（人工框選螢幕）」用標註的螢幕四個角代替自動找螢幕，模擬使用者手動框選"
-             "（第 6 步）；用到了答案當輸入，不是模型原始成績，「改良版達標」只看自動找螢幕的改良版。", "",
+             "（第 6 步）；用到了答案當輸入，不是模型原始成績，「改良版達標」只看自動找螢幕的改良版。",
+             *([note] if (note := manual_fallback_note(report)) else []), "",
              "## 契約第 9 節指標", "",
              "| 指標 | 契約門檻 | " + " | ".join(labels) + " | 改良版達標 |",
              "|---|---|" + "---|" * len(names) + "---|"]
@@ -551,6 +573,9 @@ def evaluate(split: str, *, final_holdout: bool = False, labels_file: Path = LAB
             "warmup": warmup,
             "metrics": compute_metrics(rows, outputs),
             "failures": failure_cases(rows, outputs),
+            # 人工框選那一欄：框被擋下、改用自動找螢幕的照片（明確標示，不算人工框選成功）
+            **({"manual_screen_fallbacks": manual_screen_fallbacks(rows, outputs)}
+               if runner is run_improved_manual_screen else {}),
             "per_image": {image_id: {"status": o.status, "processing_ms": o.processing_ms, "warnings": o.warnings,
                                      "data": o.data} for image_id, o in outputs.items()},
         }

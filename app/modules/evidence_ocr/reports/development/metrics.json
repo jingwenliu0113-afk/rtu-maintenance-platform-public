@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+text-v1+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 206,
-        "wall_ms": 208
+        "processing_ms": 216,
+        "wall_ms": 218
       },
       "metrics": {
         "images": 70,
@@ -115,9 +115,9 @@
           "unrelated → readable": 3
         },
         "latency_ms": {
-          "median": 194.0,
-          "p95": 2787,
-          "max": 3229
+          "median": 215.0,
+          "p95": 2756,
+          "max": 3339
         }
       },
       "failures": [
@@ -955,8 +955,8 @@
       "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 718,
-        "wall_ms": 720
+        "processing_ms": 754,
+        "wall_ms": 756
       },
       "metrics": {
         "images": 70,
@@ -1066,9 +1066,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 704.0,
-          "p95": 1785,
-          "max": 3365
+          "median": 742.0,
+          "p95": 1946,
+          "max": 3646
         }
       },
       "failures": [
@@ -1102,8 +1102,8 @@
       "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 709,
-        "wall_ms": 712
+        "processing_ms": 752,
+        "wall_ms": 753
       },
       "metrics": {
         "images": 70,
@@ -1213,9 +1213,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 701.5,
-          "p95": 1807,
-          "max": 3394
+          "median": 731.0,
+          "p95": 1932,
+          "max": 3626
         }
       },
       "failures": [
@@ -1249,8 +1249,8 @@
       "model_version": "improved+screen-manual+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 451,
-        "wall_ms": 453
+        "processing_ms": 482,
+        "wall_ms": 484
       },
       "metrics": {
         "images": 70,
@@ -1267,19 +1267,19 @@
         },
         "alarm_wrong_outputs": 0,
         "cer_line": {
-          "errors": 223,
+          "errors": 224,
           "chars": 3919,
-          "rate": 0.0569
+          "rate": 0.0572
         },
         "cer_whole": {
-          "errors": 263,
+          "errors": 252,
           "chars": 4249,
-          "rate": 0.0619
+          "rate": 0.0593
         },
         "cer_tesseract": {
-          "errors": 447,
+          "errors": 439,
           "chars": 4249,
-          "rate": 0.1052
+          "rate": 0.1033
         },
         "reading_accuracy": {
           "successes": 153,
@@ -1353,18 +1353,18 @@
           "image_ids": []
         },
         "quality_matrix": {
-          "needs_recapture → needs_recapture": 9,
+          "needs_recapture → needs_recapture": 10,
           "needs_recapture → readable": 1,
-          "needs_recapture → unrelated": 2,
+          "needs_recapture → unrelated": 1,
           "readable → needs_recapture": 1,
           "readable → readable": 54,
           "unrelated → needs_recapture": 1,
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 443.5,
-          "p95": 1469,
-          "max": 1774
+          "median": 461.5,
+          "p95": 740,
+          "max": 1492
         }
       },
       "failures": [
@@ -1422,11 +1422,12 @@
             "讀到 OAD 但數值或單位讀不懂，未輸出，請人工對照原圖輸入。"
           ]
         }
-      ]
+      ],
+      "manual_screen_fallbacks": []
     }
   },
   "run": {
-    "finished_at": "2026-10-11T04:03:23+00:00",
+    "finished_at": "2026-10-11T06:22:48+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {

@@ -56,10 +56,80 @@ def test_bad_regions_are_refused_with_a_reason(points, reason):
     assert caught.value.message, "要有給人看的說明"
 
 
+def test_a_small_screen_in_a_big_phone_photo_can_be_framed():
+    """
+    手機照片裡螢幕可能只占整張的 0.6%～1%（開發組 PHONE-003、012 等，screen.py 開頭的限制）。
+    以前框的面積下限是照片的 1%，這種合法的框會被擋下，使用者在畫面上送不出、評估也悄悄改用自動找螢幕。
+    """
+    # 4032×3024 的照片裡 280×170 的螢幕：約占 0.4%
+    quad = screen.check_manual_region([[1800, 1400], [2080, 1400], [2080, 1570], [1800, 1570]], 4032, 3024)
+    assert quad.shape == (4, 2)
+
+
 def test_a_point_on_the_image_edge_is_allowed():
     """螢幕剛好貼到照片邊緣（近拍）時，點會在邊界上，要接受。"""
     quad = screen.check_manual_region([[0, 0], [1280, 0], [1280, 960], [0, 960]], 1280, 960)
     assert quad.shape == (4, 2)
+
+
+# ---------- 四點排序（組長 10/11：合法的凸四邊形不能被誤擋；沿外框排序，再決定起點和方向）----------
+
+# 組長測到的例子：1280×960 圖裡轉 45 度的菱形。以前用「x+y 最小是左上角」排，兩個角的 x+y 一樣，會挑到同一個點兩次
+DIAMOND = [[640, 180], [940, 480], [640, 780], [340, 480]]
+
+
+def rotated_rectangle(angle: float, center=(640, 480), size=(500, 300)) -> list[list[float]]:
+    """以 center 為中心、寬高 size 的長方形，轉 angle 度（圖片座標，y 往下）。回傳四個角（還沒排序）。"""
+    w, h = size
+    corners = np.array([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]])
+    theta = np.radians(angle)
+    rotation = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+    return (corners @ rotation.T + np.array(center)).round().tolist()
+
+
+def is_clockwise_and_starts_at_top_edge(quad: np.ndarray) -> bool:
+    """排好的四邊形：順時針（圖片座標）、嚴格凸，而且第一條邊（第 1 → 第 2 點）是最上面那條邊。"""
+    crosses = [np.cross(quad[(i + 1) % 4] - quad[i], quad[(i + 2) % 4] - quad[(i + 1) % 4]) for i in range(4)]
+    mids = [(quad[i][1] + quad[(i + 1) % 4][1]) / 2 for i in range(4)]
+    return all(c > 0 for c in crosses) and mids[0] == min(mids)
+
+
+def test_diamond_is_accepted():
+    quad = screen.check_manual_region(DIAMOND, 1280, 960)
+    # 最上面的邊有兩條一樣高（左上、右上）時，取中點比較左邊的那條：起點是左邊的角，順時針
+    assert quad.tolist() == [[340, 480], [640, 180], [940, 480], [640, 780]]
+
+
+@pytest.mark.parametrize("points", [
+    DIAMOND,
+    PANEL,
+    [[300, 250], [1000, 200], [950, 700], [350, 650]],          # 透視框（斜拍）
+    *[rotated_rectangle(angle) for angle in (0, 15, 30, 44, 45, 46, 60, 90, 120, 135, 170)],
+])
+def test_any_click_order_gives_the_same_clockwise_quad(points):
+    """24 種點擊順序（從哪個角開始、順時針或逆時針、連成交叉）都要排成同一個四邊形。"""
+    from itertools import permutations
+    results = {tuple(map(tuple, screen.check_manual_region(list(order), 1280, 960).tolist()))
+               for order in permutations(points)}
+    assert len(results) == 1
+    assert is_clockwise_and_starts_at_top_edge(np.array(next(iter(results)), dtype=float))
+
+
+def test_rectify_uses_the_same_order_as_the_check():
+    """檢查排好的順序，轉正時不能被重新排過（以前 screen_from_region 會再用舊的排法排一次）。"""
+    checked = screen.check_manual_region(DIAMOND, 1280, 960)
+    found = screen.screen_from_region(panel_photo()[0], checked)
+    assert found.quad.tolist() == checked.tolist()
+
+
+def test_rotated_panel_framed_by_hand_comes_out_upright():
+    """面板轉 45 度放進照片：框選後轉正，字要是正的（量得到排成一排的字）。"""
+    corners = [[340, 480], [640, 180], [940, 480], [640, 780]]       # 面板的左上、右上、右下、左下
+    photo = panel_photo(corners=corners)[0]
+    quad = screen.check_manual_region([corners[2], corners[0], corners[3], corners[1]], 1280, 960)
+    found = screen.screen_from_region(photo, quad)
+    assert found.quad.tolist() == corners
+    assert found.text_marks >= screen.MIN_TEXT_MARKS
 
 
 def test_manual_region_measures_the_text_inside_it():
@@ -294,19 +364,43 @@ def test_manual_screen_method_uses_the_labelled_screen_and_falls_back_to_auto(mo
 
 def test_manual_screen_method_uses_the_same_check_as_the_api(monkeypatch):
     """
-    標註的四個角如果 API 會擋下（例如螢幕轉超過 45 度，排序後連不成四邊形），使用者在畫面上也送不出這個框，
-    評估就照常自動找螢幕，不能直接拿去量（validation NEG-018 曾因此除以零當掉）。
+    標註的四個角如果 API 會擋下（例如三點在一直線上），使用者在畫面上也送不出這個框，評估就照常自動找螢幕。
+    （validation NEG-018 以前因為排序方法錯誤被誤擋、甚至除以零；排序修好後它是合法的框，見上面的四點排序測試。）
     """
     seen = []
-    monkeypatch.setattr(improved, "run_improved", lambda pixels, **kwargs: seen.append(kwargs.get("screen_region"))
-                        or improved.ImprovedResult(data={}, status="success", confidence=None, model_version="m",
-                                                   processing_ms=1))
-    rotated = [[2075, 55], [2650, 1225], [2452, 2831], [2072, 1167]]       # 轉超過 45 度的螢幕
-    evaluation.call_runner(evaluation.METHODS["improved_manual_screen"], np.zeros((3024, 4032, 3), np.uint8),
-                           {"ground_truth": {"screen_region": rotated}})
+
+    def fake_run(pixels, **kwargs):
+        seen.append(kwargs.get("screen_region"))
+        return improved.ImprovedResult(data={}, status="success", confidence=None, model_version="m", processing_ms=1)
+
+    monkeypatch.setattr(improved, "run_improved", fake_run)
+    collinear = [[320, 240], [640, 240], [960, 240], [640, 600]]
+    evaluation.call_runner(evaluation.METHODS["improved_manual_screen"], np.zeros((960, 1280, 3), np.uint8),
+                           {"ground_truth": {"screen_region": collinear}})
     assert seen == [None]
 
 
+def test_manual_screen_fallbacks_are_listed_not_counted_as_manual_success():
+    """
+    組長 10/11：人工框選失敗、改用自動找螢幕的照片要明確標示，不能當成人工框選成功。
+    標註有螢幕、但輸出的 screen_source 不是 manual 的，列進 manual_screen_fallbacks；標註沒有螢幕的不算（本來就不框）。
+    """
+    rows = [{"image_id": "A", "ground_truth": {"screen_region": PANEL}},
+            {"image_id": "B", "ground_truth": {"screen_region": PANEL}},
+            {"image_id": "C", "ground_truth": {"screen_region": None}}]
+    def output(source):
+        return evaluation.MethodOutput(data={"screen_source": source}, status="success", processing_ms=1,
+                                       model_version="m", warnings=[])
+    outputs = {"A": output("manual"), "B": output("auto"), "C": output("auto")}
+    assert evaluation.manual_screen_fallbacks(rows, outputs) == ["B"]
+
+
+def test_report_lists_the_manual_screen_fallbacks():
+    report = {"split": "development", "images": 0, "run": {"finished_at": "t", "platform": "p", "engine": "e",
+              "thresholds": {"alarm_code": 0, "reading": 0, "version": "v"}},
+              "methods": {"improved_manual_screen": {"metrics": None, "manual_screen_fallbacks": ["M2-NEG-018"]}}}
+    text = evaluation.manual_fallback_note(report)
+    assert "M2-NEG-018" in text and "不算人工框選成功" in text
 def test_report_lists_manual_screen_as_its_own_column_and_says_it_is_not_the_model_score():
     assert evaluation.METHOD_LABELS["improved_manual_screen"] == "改良版（人工框選螢幕）"
     report = {"split": "development", "images": 0, "run": {"finished_at": "t", "platform": "p", "engine": "e",
