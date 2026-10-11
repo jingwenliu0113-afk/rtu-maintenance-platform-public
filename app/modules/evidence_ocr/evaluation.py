@@ -241,10 +241,38 @@ def run_improved_without_thresholds(pixels: np.ndarray) -> MethodOutput:
     return MethodOutput(result.data, result.status, result.processing_ms, result.model_version, result.warnings)
 
 
-# 比較的設定（docs/02 第 7.2 節第 5 點：至少 raw baseline 和完整流程兩組；第三組是拿掉信心門檻的對照）
+def run_improved_manual_screen(pixels: np.ndarray, row: dict[str, Any]) -> MethodOutput:
+    """
+    改良版，但螢幕用「標註的螢幕四個角」當人工框（第 6 步人工框選螢幕；組長 10/10：人工框選的成績另外列）。
+
+    模擬「使用者在覆核頁手動框出螢幕、再重新辨識」：看螢幕框對了之後，品質檢查、轉正、OCR、門檻能讀到多少。
+    標註沒有螢幕（非設備畫面，screen_region 是 null）的照片，使用者也框不出螢幕，所以照常自動找。
+    這一欄用到了答案（標註的螢幕位置）當輸入，**不是模型自己的成績**，只能另外列、不能拿來宣稱達標。
+    """
+    region = (row.get("ground_truth") or {}).get("screen_region")
+    quad = np.array(region, dtype=np.float32) if region else None
+    result = improved.run_improved(pixels, evidence_id="(evaluation)", sha256="(evaluation)", screen_region=quad)
+    return MethodOutput(result.data, result.status, result.processing_ms, result.model_version, result.warnings)
+
+
+# 這個方法除了照片，還要那一張的標註（用標註的螢幕位置）；call_runner 看到這個標記就多傳一個 row
+run_improved_manual_screen.uses_label = True
+
+
+def call_runner(runner: MethodRunner, pixels: np.ndarray, row: dict[str, Any]) -> MethodOutput:
+    """跑一個方法：大部分只要照片；標了 uses_label 的（人工框選螢幕）另外給那一張的標註。"""
+    if getattr(runner, "uses_label", False):
+        return runner(pixels, row)
+    return runner(pixels)
+
+
+# 比較的設定（docs/02 第 7.2 節第 5 點：至少 raw baseline 和完整流程兩組；第三組是拿掉信心門檻的對照；
+# 第四組是人工框選螢幕（第 6 步，成績另外列，不是模型原始成績）
 METHODS: dict[str, MethodRunner] = {"baseline": run_baseline_method, "improved": run_improved_method,
-                                    "improved_no_threshold": run_improved_without_thresholds}
-METHOD_LABELS = {"baseline": "baseline", "improved": "改良版", "improved_no_threshold": "改良版（未套門檻）"}
+                                    "improved_no_threshold": run_improved_without_thresholds,
+                                    "improved_manual_screen": run_improved_manual_screen}
+METHOD_LABELS = {"baseline": "baseline", "improved": "改良版", "improved_no_threshold": "改良版（未套門檻）",
+                 "improved_manual_screen": "改良版（人工框選螢幕）"}
 
 
 def run_method(rows: list[dict[str, Any]], runner: MethodRunner,
@@ -257,11 +285,11 @@ def run_method(rows: list[dict[str, Any]], runner: MethodRunner,
     warmup: dict[str, Any] = {"image_id": None, "processing_ms": None}
     if rows:
         started = time.perf_counter()
-        first = runner(load(rows[0]))
+        first = call_runner(runner, load(rows[0]), rows[0])
         warmup = {"image_id": rows[0]["image_id"], "processing_ms": first.processing_ms,
                   "wall_ms": round((time.perf_counter() - started) * 1000)}
     for row in rows:
-        outputs[row["image_id"]] = runner(load(row))
+        outputs[row["image_id"]] = call_runner(runner, load(row), row)
     return outputs, warmup
 
 
@@ -419,7 +447,9 @@ def markdown_report(report: dict[str, Any]) -> str:
              f"- 信心門檻：警報碼 {report['run']['thresholds']['alarm_code']}、讀值 {report['run']['thresholds']['reading']}"
              f"（{report['run']['thresholds']['version']}，由驗證組選出）",
              "- 這是「本 PoC 測試結果」，不代表真實工廠的準確率（docs/02 第 9 節）。",
-             "- 契約門檻只看 holdout 的正式結果；development、validation 的數字只供開發參考。", "",
+             "- 契約門檻只看 holdout 的正式結果；development、validation 的數字只供開發參考。",
+             "- 人工框選螢幕的成績另外列：「改良版（人工框選螢幕）」用標註的螢幕四個角代替自動找螢幕，模擬使用者手動框選"
+             "（第 6 步）；用到了答案當輸入，不是模型原始成績，「改良版達標」只看自動找螢幕的改良版。", "",
              "## 契約第 9 節指標", "",
              "| 指標 | 契約門檻 | " + " | ".join(labels) + " | 改良版達標 |",
              "|---|---|" + "---|" * len(names) + "---|"]

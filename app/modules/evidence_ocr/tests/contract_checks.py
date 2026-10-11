@@ -11,8 +11,8 @@ baseline、改良版、Golden Case 假資料都要通過同一套檢查（組長
 
 from typing import Any
 
-# 契約第 4.2 節加上 10/5 新增的 alarm_box、text_blocks
-OCR_FIELDS = {"evidence_id", "sha256", "quality_status", "quality_issues", "screen_region", "raw_text",
+# 契約第 4.2 節加上 10/5 新增的 alarm_box、text_blocks，以及第 6 步（組長 10/10）新增的 screen_source
+OCR_FIELDS = {"evidence_id", "sha256", "quality_status", "quality_issues", "screen_region", "screen_source", "raw_text",
               "normalized_text", "alarm_code", "alarm_box", "readings", "text_blocks", "field_confidence",
               "review_status"}
 
@@ -53,6 +53,11 @@ def assert_ocr_data(data: dict[str, Any], width: int, height: int) -> None:
         assert isinstance(region, list) and len(region) == 4, f"screen_region 要 4 個點：{region}"
         for x, y in region:
             assert isinstance(x, int) and isinstance(y, int) and 0 <= x <= width and 0 <= y <= height,                 f"screen_region 的點超出圖片：{region}"
+
+    # 規則 6：螢幕範圍從哪來（auto 自動找、manual 人工框選；baseline 不找螢幕是 None）
+    assert data["screen_source"] in ("auto", "manual", None), data["screen_source"]
+    if data["screen_source"] is None:
+        assert data["screen_region"] is None, "沒有找螢幕，就不能有螢幕範圍"
 
     # 規則 4：文字區塊
     assert isinstance(data["text_blocks"], list)

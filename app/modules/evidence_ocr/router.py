@@ -15,6 +15,7 @@ M2 設備畫面與警報碼 OCR — API 路由（docs/02 第 5.1 節的 5 個端
 人工覆核真的存下來（review.py）。資料先存成檔案（runtime/evidence/），第 8 步再接資料庫。
 第 5 步：OCR 端點改用改良版（improved.py：品質檢查、找螢幕、轉正增強、信心門檻，docs/02 第 7.2 節）；
 baseline 保留給評估比較（evaluation.py）。要換回 baseline，把 OCR_METHOD 改成 "baseline"。
+第 6 步：OCR 端點可以選填 screen_region（人工框的螢幕四個角，組長 10/10）；找不到或找錯螢幕時，用人工框的範圍重新辨識。
 
 假資料（mock）那一筆還保留：evidence_id 是 22222222-…，內容取自 Golden Case 圖片
 fixtures/golden_case_001/inputs/m2_panel_alarm_E23.png（golden_case.json 步驟 3），
@@ -27,13 +28,13 @@ import json
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Body, Depends, File, Form, Header, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.evidence_ocr import access, evidence_store, improved, review
+from app.modules.evidence_ocr import access, evidence_store, improved, review, screen
 from app.modules.evidence_ocr.baseline import run_baseline
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image, decode_image
 from app.modules.evidence_ocr.ocr_engine import OcrEngineError
@@ -73,6 +74,21 @@ IdempotencyKey = Annotated[str | None, Header(
     alias="Idempotency-Key", min_length=1, max_length=200,
     description="選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，"
                 "不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。")]
+
+
+class EvidenceOcrRequest(BaseModel):
+    """
+    辨識請求（選填；不送 body 就跟原本一樣自動找螢幕）。第 6 步人工框選螢幕（docs/02 第 7.2 節第 1 點、第 10 節；組長 10/10）。
+
+    screen_region：使用者手動框的螢幕四個角，原圖座標（依拍攝方向轉正後的照片，跟回應的 screen_region、bbox 同一個座標），
+    格式 [[x, y], [x, y], [x, y], [x, y]]，從哪個角開始、什麼順序都可以，存下來一律排成左上、右上、右下、左下。
+    點數或格式不對回 400 INVALID_REQUEST；超出照片、連不成四邊形、框太小回 400 INVALID_SCREEN_REGION。
+    """
+    model_config = ConfigDict(json_schema_extra={"examples": [{"screen_region": [[120, 80], [920, 85], [900, 620], [130, 610]]}]})
+
+    screen_region: list[Annotated[list[float], Field(min_length=2, max_length=2)]] | None = Field(
+        default=None, min_length=4, max_length=4,
+        description="選填。人工框的螢幕四個角（原圖座標 [x, y]）；不給就自動找螢幕。")
 
 
 class EvidenceReviewRequest(BaseModel):
@@ -152,7 +168,7 @@ def _image_evidence(evidence_id: str, sha256: str) -> list[dict[str, Any]]:
 
 # 還沒跑過 OCR 時，契約第 4.2 節的辨識欄位先給空值，讓回應格式固定
 EMPTY_OCR_FIELDS: dict[str, Any] = {
-    "quality_status": None, "quality_issues": [], "screen_region": None, "raw_text": "",
+    "quality_status": None, "quality_issues": [], "screen_region": None, "screen_source": None, "raw_text": "",
     "normalized_text": "", "alarm_code": None, "alarm_box": None, "readings": [], "text_blocks": [],
     "field_confidence": {},
     "review_status": "unreviewed",
@@ -259,6 +275,7 @@ def _mock_ocr_data(review_status: ReviewStatus = "unreviewed") -> dict[str, Any]
         "quality_status": "readable",
         "quality_issues": [],
         "screen_region": [[22, 20], [618, 20], [618, 340], [22, 340]],
+        "screen_source": "auto",        # 螢幕範圍從哪來：auto（自動找）、manual（人工框選，第 6 步）；baseline 是 null
         "raw_text": "RTU CONTROL  UNIT RTU-02  ALARM E23  SAT 13.9 C  OAD 100 %  RAT 20.2 C  STATUS FAULT",
         "normalized_text": "RTU CONTROL UNIT RTU-02 ALARM E23 SAT 13.9 C OAD 100 % RAT 20.2 C STATUS FAULT",
         "alarm_code": "E23",
@@ -404,7 +421,8 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
 
 # OCR 是對既有證據的動作，回 200（docs/02 第 5.1 節）
 @router.post("/evidence/{evidence_id}/ocr", response_model=SuccessEnvelope, status_code=200, responses=OCR_RESPONSES)
-def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+def run_evidence_ocr(evidence_id: str, body: EvidenceOcrRequest | None = Body(default=None),
+                     actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     對一張已上傳的圖片做辨識，輸出格式照 docs/02 第 4.2 節。用的是改良版（docs/02 第 7.2 節）：
     先檢查品質（模糊、過曝、反光、傾斜、裁切、非設備畫面），再找出螢幕、轉正、增強對比後 OCR，
@@ -418,9 +436,19 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     OCR 引擎找不到或逾時回 503、retryable=true；原圖和 evidence_id 不受影響，可以直接重試（docs/02 第 10 節）。
     每次辨識的結果都會留下來，不覆蓋前一次；重新辨識之後，新的結果要重新覆核。
     案件已結案或已拒絕回 409 CASE_CLOSED（不能再重新辨識）。
+
+    人工框選螢幕（第 6 步，組長 10/10）：body 帶 screen_region（螢幕四個角）時不自動找螢幕，改用這個範圍；
+    品質檢查、轉正、OCR、信心門檻照常做（框了還是模糊，照樣回 needs_recapture）。回應 data.screen_source 是
+    "manual"（自動找是 "auto"，baseline 是 null），model_version 裡寫 screen-manual。
+    檢查順序：權限（跟辨識一樣，沒權限的人不會知道座標對不對）→ 座標（點數格式 400 INVALID_REQUEST；
+    超出照片、連不成四邊形、框太小 400 INVALID_SCREEN_REGION，details 有 reason、照片寬高）。被擋下的請求不留紀錄。
+    Golden Case 假資料、baseline 不能框選（400 SCREEN_REGION_NOT_SUPPORTED）。
     """
+    region_points = body.screen_region if body is not None else None
     if evidence_id == MOCK_EVIDENCE_ID:
         _ensure_role(actor, access.OCR_ROLES, "執行照片辨識")
+        if region_points is not None:       # 假資料是固定的結果，不能讓它看起來像真的用人工框重新辨識過
+            raise ApiError(400, "SCREEN_REGION_NOT_SUPPORTED", "Golden Case 假資料不能手動框選螢幕", module=MODULE)
         return _mock_envelope(_mock_ocr_data(), extra_warnings=("畫面已做透視校正，請人工確認警報碼。",),
                               processing_ms=1650)
 
@@ -429,13 +457,17 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
     pixels = decode_image(evidence_store.image_path(record).read_bytes())
     if pixels is None:                      # 上傳時檢查過，正常不會發生；檔案在電腦上被弄壞才會
         raise ApiError(409, "IMAGE_DECODE_FAILED", "存下來的原圖讀不出來，請重新上傳", module=MODULE)
+    manual_quad = _check_screen_region(region_points, pixels) if region_points is not None else None
     try:
         if OCR_METHOD == "baseline":
             result = run_baseline(pixels, evidence_id=evidence_id, sha256=record["sha256"])
             status, details = "success", {}
         else:
-            result = improved.run_improved(pixels, evidence_id=evidence_id, sha256=record["sha256"])
+            result = improved.run_improved(pixels, evidence_id=evidence_id, sha256=record["sha256"],
+                                           screen_region=manual_quad)
             status, details = result.status, result.details
+            if manual_quad is not None:     # 追溯用：誰框的、原本點的座標（只存在紀錄裡，不放進 API 回應）
+                details["manual_region"] = {"requested_by": actor.actor_id, "points": region_points}
     except OcrEngineError as error:
         raise ApiError(503, error.code, error.message, module=MODULE, retryable=True)
 
@@ -448,6 +480,21 @@ def run_evidence_ocr(evidence_id: str, actor: Actor = Depends(current_actor)) ->
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再辨識一次", module=MODULE,
                        retryable=True) from None
     return _ocr_envelope(record, ocr_result, include_metadata=False)
+
+
+def _check_screen_region(points: list[list[float]], pixels: Any) -> Any:
+    """
+    人工框的螢幕四個角：檢查後回傳排好順序的四邊形（screen.check_manual_region）。不合格回 400。
+    baseline 不找螢幕，框了也用不到，直接擋下，不要讓人以為框選有作用。
+    """
+    if OCR_METHOD == "baseline":
+        raise ApiError(400, "SCREEN_REGION_NOT_SUPPORTED", "目前的辨識方法（baseline）不找螢幕，不能手動框選", module=MODULE)
+    height, width = pixels.shape[:2]
+    try:
+        return screen.check_manual_region(points, width, height)
+    except screen.ManualRegionError as error:
+        raise ApiError(400, "INVALID_SCREEN_REGION", error.message, module=MODULE,
+                       details={"reason": error.reason, "width": width, "height": height}) from None
 
 
 @router.get("/evidence/{evidence_id}", response_model=SuccessEnvelope)

@@ -37,11 +37,13 @@ M2 改良版第一段：在照片裡找出設備螢幕、轉正（透視校正�
 
 限制（誠實說明）：
     - 螢幕在照片裡很小（開發組 003、012、015 只占整張的 0.6%～1%）時，挑到的四邊形可能只框到螢幕的一部分或多框一圈。
-    - 這是「找四邊形」的方法，曲面螢幕或螢幕被手指擋住一角時會不準。找不到時，人工框選螢幕是第 6 步的人工降級。
+    - 這是「找四邊形」的方法，曲面螢幕或螢幕被手指擋住一角時會不準。找不到或找錯時，用人工框選螢幕
+      （check_manual_region、screen_from_region；第 6 步的人工降級）。
     - 參數（門檻間隔、3%～15%、95%）是看開發組（development）調的；驗證組和鎖定測試組沒有拿來調。
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import cv2
 import numpy as np
@@ -278,6 +280,75 @@ def find_screen(pixels: np.ndarray) -> ScreenResult:
     return ScreenResult(quad=order_corners(quad), text_marks=count, char_height=char_height, candidates=len(quads))
 
 
+# ---------------------------------------------------------------------------
+# 人工框選螢幕（docs/02 第 7.2 節第 1 點「螢幕區域定位／人工框選備援」、第 10 節；組長 10/10）
+# 自動找不到螢幕（或找錯）時，使用者在覆核頁點出螢幕四個角，辨識改用這個範圍。
+# ---------------------------------------------------------------------------
+
+# 框太小就不可能是讀得出字的螢幕：面積至少占照片 1%，而且每一邊至少 20 像素
+MANUAL_MIN_AREA_RATIO = 0.01
+MANUAL_MIN_SIDE = 20
+
+MANUAL_REGION_MESSAGES = {
+    "bad_shape": "螢幕範圍要剛好 4 個點，每個點是 [x, y] 兩個數字",
+    "outside_image": "螢幕範圍的點超出照片範圍，請在照片裡面點",
+    "not_convex": "四個點連不成正常的四邊形（有點重疊、三點在一直線上或凹進去），請重新點螢幕的四個角",
+    "too_small": "框的範圍太小，請框出整個螢幕",
+}
+
+
+class ManualRegionError(ValueError):
+    """人工框的四個角不合格。reason 是代號（MANUAL_REGION_MESSAGES 的 key），message 是給使用者看的說明。"""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        self.message = MANUAL_REGION_MESSAGES[reason]
+        super().__init__(self.message)
+
+
+def check_manual_region(points: Any, width: int, height: int) -> np.ndarray:
+    """
+    檢查使用者框的四個角，回傳排好順序（左上、右上、右下、左下）的四邊形。不合格丟 ManualRegionError。
+
+    檢查順序：
+      1. 剛好 4 個 [x, y]，都是正常的數字
+      2. 每個點都在照片裡（0 ≤ x ≤ 寬、0 ≤ y ≤ 高；剛好在邊上可以，近拍時螢幕會貼到照片邊緣）
+      3. 照順序重排（order_corners）：使用者從哪個角開始、照什麼順序點都可以。
+         重排後四個點要都不一樣、而且是凸四邊形（cv2.isContourConvex）；
+         有點重疊、三點在一直線上、凹四邊形，重排時會挑到同一個點兩次，或不是凸的 → 擋下
+      4. 面積至少占照片 MANUAL_MIN_AREA_RATIO、每一邊至少 MANUAL_MIN_SIDE 像素
+    """
+    pts = np.asarray(points, dtype=np.float64)
+    if pts.shape != (4, 2) or not np.all(np.isfinite(pts)):
+        raise ManualRegionError("bad_shape")
+    if (pts[:, 0] < 0).any() or (pts[:, 0] > width).any() or (pts[:, 1] < 0).any() or (pts[:, 1] > height).any():
+        raise ManualRegionError("outside_image")
+    quad = order_corners(pts)
+    if len({(float(x), float(y)) for x, y in quad}) < 4 or not cv2.isContourConvex(quad):
+        raise ManualRegionError("not_convex")
+    sides = [np.linalg.norm(quad[(i + 1) % 4] - quad[i]) for i in range(4)]
+    if cv2.contourArea(quad) < MANUAL_MIN_AREA_RATIO * width * height or min(sides) < MANUAL_MIN_SIDE:
+        raise ManualRegionError("too_small")
+    return quad
+
+
+def screen_from_region(pixels: np.ndarray, quad: np.ndarray) -> ScreenResult:
+    """
+    用人工框的四個角（原圖座標，已經過 check_manual_region）組成跟 find_screen 一樣的結果，後面的流程才能共用。
+
+    字高的量法跟 find_screen 挑候選時完全一樣：把框轉正成計分用的小圖，數裡面像一排排字的區塊、取高度中位數，
+    再換算回原圖像素。框裡面找不到字（例如框到牆壁）時字高是 0，之後品質檢查會判不能用。
+    candidates 是 0：沒有自動產生任何候選。
+    """
+    quad = order_corners(quad)
+    score_image, score_scale = _resize_long_side(pixels, SCORE_LONG_SIDE)
+    score_gray = cv2.cvtColor(score_image, cv2.COLOR_BGR2GRAY)
+    warped = warp_quad(score_gray, quad * score_scale, SCORE_WARP_WIDTH)
+    marks = count_text_marks(warped) if warped is not None else TextMarks()
+    char_height = marks.median_height * quad_size(quad)[0] / SCORE_WARP_WIDTH
+    return ScreenResult(quad=quad, text_marks=marks.count, char_height=char_height, candidates=0)
+
+
 def clip_quad(quad: np.ndarray, width: int, height: int) -> list[list[int]]:
     """
     四邊形轉成契約的 screen_region 格式 [[x, y], …]（整數），每個點限制在圖片裡（TODO.md：screen_region 不能超出圖片）。
@@ -307,3 +378,16 @@ def map_box_to_original(box: list[int], inverse: np.ndarray, width: int, height:
         clipped[3] = min(clipped[1] + 1, height)
         clipped[1] = clipped[3] - 1
     return clipped
+
+
+def map_quad_to_original(box: list[int], inverse: np.ndarray, width: int, height: int) -> list[list[int]]:
+    """
+    把「轉正後的圖」上的框，四個角各自映回原圖，回傳斜四邊形 [[x, y] × 4]（左上、右上、右下、左下），點限制在圖片裡。
+
+    跟 map_box_to_original 的差別：那個取外框變成直立長方形（契約的 bbox 格式），斜拍時會被斜度撐大；
+    這個保留斜度，覆核頁畫框用（跟標註頁「自動換算的斜四邊形」同一套透視換算），框才貼得住斜拍的字。
+    """
+    x0, y0, x1, y1 = box
+    corners = np.array([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], dtype=np.float32)
+    mapped = cv2.perspectiveTransform(corners, inverse)[0]
+    return [[int(round(min(max(x, 0), width))), int(round(min(max(y, 0), height)))] for x, y in mapped]

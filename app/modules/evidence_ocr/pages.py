@@ -421,6 +421,8 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
             "actorName": actor.display_name,
             "reviewUrl": f"/api/v1/evidence/{record['evidence_id']}/review",
             "ocrUrl": f"/api/v1/evidence/{record['evidence_id']}/ocr",
+            # 手動框選螢幕（第 6 步）：同一支辨識 API，body 多帶 screen_region；能辨識的人才有這個功能
+            "manualScreenUrl": f"/api/v1/evidence/{record['evidence_id']}/ocr" if can_ocr else None,
             "pageUrl": detail_url,
             "nextUrl": next_after_submit,
             "imageUrl": f"{detail_url}/image",
@@ -433,7 +435,9 @@ def _detail_context(record: dict[str, Any], actor: Actor, case: dict[str, Any], 
             "fields": [{"key": f["key"], "label": f["label"], "kind": f["kind"], "value": f["model_value"],
                         "unit": f["unit"], "currentValue": f["final_value"],
                         "currentUnit": f.get("final_unit") or f["unit"], "box": f["box"],
-                        "boxIsHint": f.get("box_is_hint", False), "needsCheck": f["needs_check"]}
+                        "boxIsHint": f.get("box_is_hint", False), "needsCheck": f["needs_check"],
+                        # 斜框（跟著螢幕斜度；畫面優先畫這個，沒有才畫直立長方形 box）
+                        "outline": f.get("outline")}
                        for f in view["fields"]],
             "defaultReason": views.REASON_OPTIONS["confirm"][0],
             "screenRegion": view["overlays"]["screen_region"],

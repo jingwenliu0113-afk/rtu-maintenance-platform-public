@@ -91,6 +91,7 @@ def run_baseline(pixels: np.ndarray, *, evidence_id: str, sha256: str,
         "quality_issues": [],
         # baseline 不找螢幕
         "screen_region": None,
+        "screen_source": None,          # baseline 不找螢幕（人工框選也不適用；第 6 步）
         "raw_text": output.raw_text,
         "normalized_text": parsed.normalized_text,
         "alarm_code": parsed.alarm_code,

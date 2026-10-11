@@ -12,6 +12,7 @@ M2 頁面要顯示的內容：把存檔裡的證據紀錄，整理成畫面直�
   - 收件匣：分組（待覆核、需重拍、已完成）、要核對幾格、等了多久
 """
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -64,7 +65,7 @@ RECAPTURE_STEPS = [
     {"key": "glare", "title": "避開反光", "how": "換個角度，避開燈光、窗戶或陽光照在螢幕上的反光。",
      "issues": ["glare", "overexposed"]},
     {"key": "frame", "title": "完整框入", "how": "正對螢幕，把整個螢幕（四個角）都拍進照片，不要切到邊。",
-     "issues": ["cropped", "skew"]},
+     "issues": ["cropped", "skew", "screen_not_found"]},
 ]
 # 有畫面但讀不出字、又沒有單一原因（quality_issues 是空的，例如 unreadable）：先請他靠近、對焦
 RECAPTURE_STEPS_WHEN_UNCLEAR = ("closer", "focus")
@@ -181,7 +182,8 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
     status = current["review_status"] if current else "unreviewed"
     data = latest["data"] if latest else {}
     reviewed = current["reviewed_result"] if current else None
-    fields = _fields(data, current, reviewed) if latest else []
+    word_positions = ((latest or {}).get("details") or {}).get("word_boxes")
+    fields = _fields(data, current, reviewed, word_positions) if latest else []
 
     return {
         "record": record,
@@ -213,6 +215,11 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
                                      data.get("quality_issues", [])),
         # 系統沒有填的欄位和原因（信心不夠、格式不對）；人工對照原圖輸入
         "withheld": withheld_fields(latest),
+        # 螢幕範圍從哪來（第 6 步）："auto" 自動找、"manual" 人工框選（screen_framed_by 是誰框的）、None baseline 或還沒辨識
+        "screen_source": data.get("screen_source"),
+        "screen_framed_by": (((latest or {}).get("details") or {}).get("manual_region") or {}).get("requested_by"),
+        # 自動找不到螢幕（quality-v4 的 screen_not_found）：畫面主動提示可以手動框出螢幕
+        "screen_not_found": "screen_not_found" in data.get("quality_issues", []),
         "fields": fields,
         "fields_to_check": [field["key"] for field in fields if field["needs_check"]],
         "overlays": {
@@ -228,8 +235,11 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
 
 
 def _fields(data: dict[str, Any], current: dict[str, Any] | None,
-            reviewed: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """警報碼和每個讀值，一格一筆。值的來源：有人修正過就標「人工修正」，否則是「模型」。"""
+            reviewed: dict[str, Any] | None, words: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """
+    警報碼和每個讀值，一格一筆。值的來源：有人修正過就標「人工修正」，否則是「模型」。
+    words：改良版存的每個字的位置（details.word_boxes），推測沒讀出值的格子在哪裡時用；沒有就是 None。
+    """
     confidence = data.get("field_confidence") or {}
     to_check = set(review.fields_to_check(data))
     corrected_by = (web.account_name(current["reviewer_id"])
@@ -242,10 +252,11 @@ def _fields(data: dict[str, Any], current: dict[str, Any] | None,
         "model_value": data.get("alarm_code"),
         "unit": None,
         "confidence": confidence.get("alarm_code"),
-        "box": data.get("alarm_box") or _line_hint(data, "ALARM"),
-        "box_is_hint": data.get("alarm_box") is None and _line_hint(data, "ALARM") is not None,
+        "box": data.get("alarm_box") or _line_hint(data, "ALARM", words),
+        "box_is_hint": data.get("alarm_box") is None and _line_hint(data, "ALARM", words) is not None,
         "needs_check": "alarm_code" in to_check,
         "final_value": reviewed.get("alarm_code") if reviewed else data.get("alarm_code"),
+        "outline": _line_outline(words, "ALARM"),
     }]
     # 讀值：畫面上固定會有的 SAT、RAT、OAD 一定各有一格；模型沒讀到的顯示「讀不到」，一樣要核對
     model_readings = {r["name"]: r for r in data.get("readings", [])}
@@ -263,11 +274,12 @@ def _fields(data: dict[str, Any], current: dict[str, Any] | None,
             "unit": reading["unit"] if reading else DEFAULT_UNITS.get(name, "C"),
             "unit_label": UNIT_LABELS.get(reading["unit"] if reading else DEFAULT_UNITS.get(name, "C")),
             "confidence": reading.get("confidence") if reading else None,
-            "box": reading.get("bbox") if reading else _line_hint(data, name),
-            "box_is_hint": reading is None and _line_hint(data, name) is not None,
+            "box": reading.get("bbox") if reading else _line_hint(data, name, words),
+            "box_is_hint": reading is None and _line_hint(data, name, words) is not None,
             "needs_check": name in to_check,
             "final_value": _same_decimals(final["value"], model_value) if final else None,
             "final_unit": final["unit"] if final else None,
+            "outline": _line_outline(words, name),
         })
     for field in fields:
         changed = reviewed is not None and (
@@ -277,22 +289,106 @@ def _fields(data: dict[str, Any], current: dict[str, Any] | None,
         if changed and corrected_by:
             field["source"] = f"人工{'新增' if field['model_value'] is None else '修正'}（{corrected_by}）"
         else:
-            field["source"] = "模型" if field["model_value"] is not None or field["kind"] == "alarm" else "模型沒讀到"
+            field["source"] = "模型" if _model_answered(field, data) else "模型沒讀到"
         field["changed"] = changed
         field["tier"] = _confidence_tier(field["confidence"], field["needs_check"])
     return fields
 
 
-def _line_hint(data: dict[str, Any], keyword: str) -> list[int] | None:
+# 畫面明確寫著「ALARM NONE」：模型讀到的是「沒有警報」（跟 improved.ALARM_NONE_PATTERN 同一個規則）
+ALARM_NONE_PATTERN = re.compile(r"\bALARM\s+NONE\b")
+# 推測位置時，一行文字裡「下一格開始」的字：遇到就停，不把下一格框進來
+LINE_LABELS = frozenset({"ALARM", "STATUS", "UNIT", "RTU", *READING_NAMES})
+# 名稱後面最多帶幾個字（值、單位），例如「SAT 14.8 C」
+HINT_MAX_FOLLOWING = 2
+# 名稱後面只帶「像數值或單位」的字：有數字，或是面板上的單位。亂碼（例如 C 被讀成 ©）就停，不然框會被它撐歪
+HINT_UNIT_WORDS = frozenset({"C", "°C", "%", "F", "°F"})
+
+
+def _model_answered(field: dict[str, Any], data: dict[str, Any]) -> bool:
     """
-    模型沒讀出某一格時，從「所有讀到的文字」（text_blocks）找出可能是那一行的位置，給覆核的人一個方向。
-    例如警報碼讀不出來，但有一行讀成「ALARM HOME」（其實是 ALARM NONE）：那一行就是警報碼的位置。
-    只是畫面上的提示，不會寫回辨識結果，也不會拿來猜值。找不到就是 None。
+    這一格的值是不是模型給的答案（來源寫「模型」），還是模型沒讀到（寫「模型沒讀到」）。
+    警報碼是 null 有兩種：畫面明確寫 ALARM NONE（模型讀到「沒有警報」，是答案），或讀不懂、沒讀到（不是答案）。
     """
+    if field["model_value"] is not None:
+        return True
+    return field["kind"] == "alarm" and bool(ALARM_NONE_PATTERN.search(data.get("normalized_text") or ""))
+
+
+def _segment(tokens: list[str], keyword: str) -> tuple[int, int] | None:
+    """
+    一行的字裡，「名稱＋後面最多 HINT_MAX_FOLLOWING 個像數值或單位的字」那一段是第幾個到第幾個字。
+    遇到下一個名稱（LINE_LABELS）或不像數值、單位的字（亂碼）就停。沒有這個名稱回 None。
+    """
+    upper = [token.upper() for token in tokens]
+    if keyword not in upper:
+        return None
+    first = last = upper.index(keyword)
+    for following in range(first + 1, min(first + 1 + HINT_MAX_FOLLOWING, len(upper))):
+        token = upper[following]
+        if token in LINE_LABELS or not (any(char.isdigit() for char in token) or token in HINT_UNIT_WORDS):
+            break
+        last = following
+    return first, last
+
+
+def _line_outline(words: list[dict[str, Any]] | None, keyword: str) -> list[list[int]] | None:
+    """
+    一格在原圖上的斜框（覆核頁畫框用）：那一段字（_segment）的第一個字的左邊 → 最後一個字的右邊，
+    順序是左上、右上、右下、左下。每個字的斜四邊形是改良版存的（details.word_boxes 的 quad）。
+
+    為什麼畫斜框：斜拍時，直立的長方形一定包不準（照標註頁「自動換算的斜四邊形」的畫法，跟著螢幕的斜度）。
+    舊紀錄、baseline 沒有斜四邊形就回 None，畫面照舊畫長方形。
+    """
+    if not words or "quad" not in words[0]:
+        return None
+    lines: dict[int, list[dict[str, Any]]] = {}
+    for word in words:
+        lines.setdefault(word["line"], []).append(word)
+    for line_words in lines.values():
+        span = _segment([word["text"] for word in line_words], keyword)
+        if span is not None:
+            first, last = line_words[span[0]]["quad"], line_words[span[1]]["quad"]
+            return [first[0], last[1], last[2], first[3]]
+    return None
+
+
+def _line_hint(data: dict[str, Any], keyword: str, words: list[dict[str, Any]] | None = None) -> list[int] | None:
+    """
+    模型沒讀出某一格時，從「所有讀到的文字」（text_blocks）推測那一格的位置，給覆核的人一個方向。
+    只是畫面上的提示（標「位置是推測的」），不會寫回辨識結果，也不會拿來猜值。找不到就是 None。
+
+    做法：找到含這個名稱的那一行（例如警報碼讀不出來，但有一行讀成「ALARM £12」），
+    只取「名稱＋後面最多 HINT_MAX_FOLLOWING 個字」那一段，遇到下一個名稱（LINE_LABELS）就停；
+    再照這一段在整行文字裡的字元位置，按比例切出框的左右邊（上下照整行）。
+    為什麼要切：Tesseract 常把左右兩欄讀成同一行（「RAT 22.5 STATUS FAULT」），
+    整行當位置的話，框和裁切片段會橫跨兩欄（第 6 步實測 PHONE-007 發現）。
+    面板是等寬點陣字，按字元比例切大致準；兩欄中間的空白比 OCR 文字裡的一個空格寬，所以只是「大概的範圍」。
+
+    有每個字的位置（words，改良版存在 details.word_boxes）時更準：直接把那一段的字框合起來。
+    斜拍時整行映回原圖會被斜度撐得很高，每個字的框不會（第 6 步實測 PHONE-007 發現）。
+    """
+    if words:
+        lines: dict[int, list[dict[str, Any]]] = {}
+        for word in words:
+            lines.setdefault(word["line"], []).append(word)
+        for line_words in lines.values():
+            span = _segment([word["text"] for word in line_words], keyword)
+            if span is not None:
+                boxes = [word["bbox"] for word in line_words[span[0]:span[1] + 1]]
+                return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+        return None
     for block in data.get("text_blocks") or []:
-        words = block["text"].upper().split()
-        if keyword in words:
-            return block["bbox"]
+        text = block["text"]
+        matches = list(re.finditer(r"\S+", text))         # 每個字和它在整行文字裡的字元位置
+        span = _segment([match.group() for match in matches], keyword)
+        if span is None:
+            continue
+        x0, y0, x1, y1 = block["bbox"]
+        start, end = matches[span[0]].start(), matches[span[1]].end()
+        left = round(x0 + (x1 - x0) * start / len(text))
+        right = max(round(x0 + (x1 - x0) * end / len(text)), left + 1)
+        return [left, y0, right, y1]
     return None
 
 

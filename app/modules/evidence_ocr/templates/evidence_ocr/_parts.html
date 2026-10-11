@@ -170,6 +170,10 @@
   .m2-tab-card:hover { border-color: var(--bs-border-color); }
   .m2-tab-card.active { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
   .m2-tab-card:focus-visible { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
+  /* 手動框選螢幕（第 6 步）：透明的接收層用十字游標；點和連線用亮綠色，跟自動找的藍色虛線分得開 */
+  .m2-stage svg .m2-frame-catcher { fill: transparent; cursor: crosshair; }
+  .m2-stage svg .m2-frame-line { fill: rgba(25, 135, 84, .12); stroke: #20c997; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+  .m2-stage svg .m2-frame-dot { fill: #20c997; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
   /* 重拍的四個動作：這次要做的加底色；不用做的不顯示「這次要做」標籤 */
   [data-needed="true"] > .m2-step { border-color: var(--bs-warning) !important; background: var(--bs-warning-bg-subtle); }
   [data-needed="false"] .m2-step-badge { display: none; }
