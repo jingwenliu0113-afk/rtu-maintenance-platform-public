@@ -161,6 +161,14 @@ def test_photo_needing_recapture_is_not_used():
     assert "1 張要重拍，沒有採用" in result["description"]
 
 
+def test_photo_a_person_asked_to_recapture_says_recapture():
+    """機器判讀得出來，但覆核的人要求重拍（review_status 是 rejected）：交接寫「要重拍」，不是「沒有人工確認」。"""
+    result = with_photos(photo_data("rejected", decision="request_recapture"))
+    assert "evidence_recapture" in result["warning_codes"]
+    assert "evidence_unreviewed" not in result["warning_codes"]
+    assert "1 張要重拍，沒有採用" in result["description"]
+
+
 def test_photos_do_not_change_the_priority_or_actions():
     """照片只補說明和警告；優先級、檢查清單照舊由故障分析和報修決定。"""
     for photo in (photo_data("confirmed"), photo_data("unreviewed"), photo_data("unreviewed", quality="needs_recapture")):
