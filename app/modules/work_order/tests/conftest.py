@@ -176,3 +176,18 @@ def m2_reread(evidence_id, case_id):
                      "created_at) VALUES (%s, %s, %s, 'improved+test', 'unreviewed', %s, now() + interval '1 second')",
                      (str(uuid4()), evidence_id, case_id, Jsonb({**PHOTO_MODEL_RESULT, "quality_status": "readable"})))
 
+
+def m2_confirm_latest(evidence_id, case_id):
+    """M2 人工確認這張照片最新的那次辨識：多一筆覆核、更新那次辨識的 review_status，修訂版號加一（跟 evidence_db 一樣）。"""
+    with db.connect() as conn:
+        ocr_id = conn.execute("SELECT ocr_result_id FROM ocr_results WHERE evidence_id = %s ORDER BY created_at DESC "
+                              "LIMIT 1", (evidence_id,)).fetchone()[0]
+        revision = conn.execute("UPDATE evidence SET revision = revision + 1 WHERE evidence_id = %s RETURNING revision",
+                                (evidence_id,)).fetchone()[0]
+        conn.execute("INSERT INTO ocr_reviews (review_id, ocr_result_id, evidence_id, case_id, decision, review_status, "
+                     "reviewed_result, reason, reviewer_id, role, revision, data) "
+                     "VALUES (%s, %s, %s, %s, 'confirm', 'confirmed', %s, '測試', 'reporter_a', 'reporter', %s, %s)",
+                     (str(uuid4()), ocr_id, evidence_id, case_id, Jsonb(PHOTO_REVIEWED_RESULT), revision,
+                      Jsonb({"quality_status": "readable"})))
+        conn.execute("UPDATE ocr_results SET review_status = 'confirmed' WHERE ocr_result_id = %s", (ocr_id,))
+
