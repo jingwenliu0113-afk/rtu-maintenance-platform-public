@@ -106,7 +106,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 ### G4｜分工後第 3 週：第一次完整 E2E 與 Mac 驗證
 
-- [x] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。（10/11 `python -m app.common.golden_run`：真手冊索引、本機 Gemma、本機 Tesseract，五個模組同一個 case_id 走到 CLOSED，22 項全部通過、53 秒，結果 `reports/golden_case/liujingwendeMacBook-Pro.local-20261011T230030.json`；Golden 還是草稿，M2 第 3 步預期等閔暄確認）
+- [x] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。（10/11 `python -m app.common.golden_run`：真手冊索引、本機 Gemma、本機 Tesseract，五個模組同一個 case_id 走到 CLOSED，22 項全部通過、53 秒，結果 `reports/golden_case/liujingwendeMacBook-Pro.local-20261011T230030.json`；Golden 還是草稿，M2 第 3 步預期等閔暄確認）（→ 10/12：組長發現草稿漏傳說明和安全提醒、原本的檢查沒抓到；工具修正、新增兩項檢查後再跑一次 24 項全過 `reports/golden_case/liujingwendeMacBook-Pro.local-20261012T002119.json`）
 - [ ] 真實 LINE 入口跑通一次並交棒內部 Web；斷網後由本機 LINE 模擬器完成相同入口交棒，再由內部 Web 跑完整案件。
 - [x] `reporter`、`supervisor`、`technician` 的權限與畫面正確。（各模組 tests 的角色測試、`tests/e2e` 的 403／401 檢查、整合頁只給主管與稽核；10/10 Mac 瀏覽器走 Golden 第 2 步）
 - [x] 低品質圖片、缺欄位、低信心／未知故障、RAG 無證據皆安全 fallback。（10/11：M1 缺欄位 NEEDS_INFORMATION、M3 低信心 needs_human_review、M4 無證據拒答（10/11 Golden Q-041）、M2 低品質 needs_recapture（#63；10/11 Mac 讀 Golden 模糊照片要求重拍）；M2 寫進 evidence 表後，e2e 的反例要再跑一次）

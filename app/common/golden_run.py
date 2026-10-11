@@ -193,11 +193,19 @@ def walk(run: Run, app) -> str | None:
     draft = run.timed(6, "M5 建立草稿", lambda: supervisor.post(
         f"/api/v1/cases/{case_id}/work-order-drafts", headers=_key(),
         json={"decision_suggestion_id": suggested.get("decision_suggestion_id"), "title": suggested.get("suggested_title"),
-              "priority": suggested.get("suggested_priority"), "recommended_actions": suggested.get("suggested_actions")}))
+              "priority": suggested.get("suggested_priority"), "description": suggested.get("description"),
+              "recommended_actions": suggested.get("suggested_actions"), "safety_notes": suggested.get("safety_notes")}))
     if not run.check(6, "草稿 201、等主管核准", draft.status_code == 201
                      and draft.json()["data"].get("status", "PENDING_SUPERVISOR_APPROVAL") == "PENDING_SUPERVISOR_APPROVAL",
                      draft.status_code):
         return None
+    saved = draft.json()["data"]
+    photo_line = f"照片辨識：警報 {photo_expected['alarm_code']}"
+    # 照建議原樣建草稿：照片的有效值、安全提醒都要存進工單（組長 10/12：原本漏傳，草稿存成空白卻照樣判通過）
+    run.check(6, "草稿照建議原樣存下說明（含照片結果）和安全提醒", photo_line in (saved.get("description") or "")
+              and bool(saved.get("safety_notes")) and saved.get("safety_notes") == suggested.get("safety_notes")
+              and (saved.get("origin") or {}).get("changed_fields") == [],
+              {"safety_notes": saved.get("safety_notes"), "changed_fields": (saved.get("origin") or {}).get("changed_fields")})
     cited = {ref["record_type"]: ref["id"] for ref in draft.json()["evidence"]}
     run.check(6, "草稿引用的就是這個案件的四筆紀錄", cited == {"intake": intake_id, "evidence": evidence_id,
                                                          "fault_analysis": records["fault_analysis_id"],
@@ -228,6 +236,11 @@ def walk(run: Run, app) -> str | None:
                             (case_id,)).fetchall()
     run.check(9, "狀態照劇本的順序走到 CLOSED", [rows[0][0]] + [to for _, to in rows] == expected_states,
               [rows[0][0]] + [to for _, to in rows] if rows else [])
+    with db.connect() as conn:
+        closed = conn.execute("SELECT data FROM work_orders WHERE work_order_id = %s",
+                              (work_order["work_order_id"],)).fetchone()[0]
+    run.check(9, "結案後工單還有照片結果和安全提醒", photo_line in (closed.get("description") or "")
+              and bool(closed.get("safety_notes")))
     events = audit.list_with_module(case_id)
     modules = sorted({module for module, _ in events})
     run.check(9, "同一條稽核鏈、驗證沒被竄改", audit.verify_chain([event for _, event in events]), modules)
