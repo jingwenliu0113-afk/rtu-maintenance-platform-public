@@ -12,7 +12,9 @@ M2 設備畫面與警報碼 OCR — API 路由（docs/02 第 5.1 節的 5 個端
 
 第 3 步（baseline）：上傳真的存檔、算 SHA-256、建立 evidence_id；OCR 用整張原圖直接辨識（docs/02 第 7.1 節）。
 第 4 步：權限照 access.py（案件權限問共用的 cases.get_case_view；上傳、辨識、覆核、查看分開），
-人工覆核真的存下來（review.py）。資料先存成檔案（runtime/evidence/），第 8 步再接資料庫。
+人工覆核真的存下來（review.py）。
+第 8 步：照片資料、辨識結果、覆核都存在共用資料庫（evidence_store.py、evidence_db.py；原圖還是檔案）；
+寫失敗回 503 EVIDENCE_SAVE_FAILED、可以重試。
 第 5 步：OCR 端點改用改良版（improved.py：品質檢查、找螢幕、轉正增強、信心門檻，docs/02 第 7.2 節）；
 baseline 保留給評估比較（evaluation.py）。要換回 baseline，把 OCR_METHOD 改成 "baseline"。
 第 6 步：OCR 端點可以選填 screen_region（人工框的螢幕四個角，組長 10/10）；找不到或找錯螢幕時，用人工框的範圍重新辨識。
@@ -34,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.evidence_ocr import access, evidence_store, improved, review, screen
+from app.modules.evidence_ocr import access, evidence_db, evidence_store, improved, review, screen
 from app.modules.evidence_ocr.baseline import run_baseline
 from app.modules.evidence_ocr.image_files import ImageCheckError, check_image, decode_image
 from app.modules.evidence_ocr.ocr_engine import OcrEngineError
@@ -74,6 +76,9 @@ IdempotencyKey = Annotated[str | None, Header(
     alias="Idempotency-Key", min_length=1, max_length=200,
     description="選填。重送同一個覆核時用同一個值，只會記一次；中間有別人覆核過，也只回傳原本那一筆，"
                 "不會蓋掉別人後來的判斷（docs/06 第 5.1 節）。")]
+UploadIdempotencyKey = Annotated[str | None, Header(
+    alias="Idempotency-Key", min_length=1, max_length=200,
+    description="選填。重送同一張照片時用同一個值，只會建立一筆證據；同一個值換了檔案或欄位回 409（docs/06 第 5.1 節）。")]
 
 
 class EvidenceOcrRequest(BaseModel):
@@ -136,6 +141,11 @@ def _ensure_role(actor: Actor, roles: frozenset[str], action: str) -> None:
     """假資料那一筆用：只檢查角色（它的案件不在資料庫裡，沒辦法檢查案件權限）。"""
     if actor.role not in roles:
         raise ApiError(403, "FORBIDDEN", f"這個角色不能{action}", module=MODULE)
+
+
+def _save_failed(message: str) -> ApiError:
+    """寫共用資料庫失敗：什麼都沒存，可以重試（docs/02 第 10 節：不丟失原圖與 evidence_id）。"""
+    return ApiError(503, "EVIDENCE_SAVE_FAILED", message, module=MODULE, retryable=True)
 
 
 def _evidence_not_found() -> ApiError:
@@ -397,6 +407,7 @@ OCR_RESPONSES: dict[int | str, dict[str, Any]] = {
 @router.post("/cases/{case_id}/evidence/images", response_model=SuccessEnvelope, status_code=201)
 async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
                                 asset_id: str | None = Form(None),
+                                idempotency_key: UploadIdempotencyKey = None,
                                 actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。
@@ -410,6 +421,9 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
     技師上傳的是完工照片：只存檔，不需要辨識和覆核，給 M5 的完工附件引用。
     同一個案件已經有一模一樣的照片（SHA-256 相同）時，照樣存成新的一筆，並在 warnings 提醒（docs/02 第 10 節）。
     asset_id 只當關聯資料，辨識時完全不會用到。
+    重送：同一個人用同一個 Idempotency-Key、同樣的檔案和欄位重送，回傳原本那一筆（不多存原圖、不多寫稽核紀錄）；
+    同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
+    寫共用資料庫失敗回 503 EVIDENCE_SAVE_FAILED（什麼都沒存，可以重試）。
     """
     if actor.role not in access.UPLOAD_ROLES:      # 先看角色，不合的角色連案件都不用查
         raise ApiError(403, "FORBIDDEN", "這個角色不能上傳照片", module=MODULE)
@@ -423,16 +437,39 @@ async def upload_evidence_image(case_id: str, file: UploadFile = File(...),
     except ImageCheckError as error:
         raise ApiError(400, error.code, error.message, module=MODULE, details=error.details)
 
+    sha256 = hashlib.sha256(data).hexdigest()
+    idempotency = None
+    if idempotency_key is not None:
+        fingerprint = hashlib.sha256(json.dumps(
+            {"case_id": case_id, "sha256": sha256, "filename": file.filename, "content_type": image.content_type,
+             "asset_id": asset_id}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        try:
+            earlier_id = evidence_db.find_upload_repeat(actor, idempotency_key, fingerprint)
+        except evidence_db.SaveFailed:
+            raise _save_failed("暫時無法確認這張照片有沒有上傳過，請再上傳一次") from None
+        earlier = evidence_store.load_record(earlier_id) if earlier_id else None
+        if earlier is not None:
+            return _upload_envelope(earlier, [])
+        idempotency = (idempotency_key, fingerprint)
+
     # 存檔前先找同一個案件裡一模一樣的照片（存檔後再找，就會找到自己）
-    same_image = evidence_store.find_same_image(case_id, hashlib.sha256(data).hexdigest())
-    record = evidence_store.save_upload(
-        case_id, data, filename=file.filename, content_type=image.content_type, extension=image.extension,
-        width=image.width, height=image.height, created_by=actor.actor_id, asset_id=asset_id,
-        photo_kind=access.photo_kind_for(actor))
+    same_image = evidence_store.find_same_image(case_id, sha256)
+    try:
+        record = evidence_store.save_upload(
+            case_id, data, filename=file.filename, content_type=image.content_type, extension=image.extension,
+            width=image.width, height=image.height, actor=actor, asset_id=asset_id,
+            photo_kind=access.photo_kind_for(actor), idempotency=idempotency)
+    except evidence_db.SaveFailed:
+        raise _save_failed("照片沒有存進去，請再上傳一次") from None
     warnings = [f"這張照片已經上傳過（證據編號 {earlier['evidence_id']}）；如果不是要重新上傳，可以繼續使用原本那一筆"
                 for earlier in same_image[:1]]
+    return _upload_envelope(record, warnings)
+
+
+def _upload_envelope(record: dict[str, Any], warnings: list[str]) -> SuccessEnvelope:
+    """上傳的回應（新上傳和重送都一樣）。"""
     return SuccessEnvelope(
-        case_id=case_id,
+        case_id=record["case_id"],
         module=MODULE,
         status="success",
         data={**_public_metadata(record), "review_status": "unreviewed"},
@@ -499,11 +536,14 @@ def run_evidence_ocr(evidence_id: str, body: EvidenceOcrRequest | None = Body(de
     # 辨識比較久，不鎖；存結果時 add_ocr_result 會鎖住、重新讀出最新的紀錄再追加，同時辨識兩次兩筆都會留下
     try:
         ocr_result = evidence_store.add_ocr_result(
-            evidence_id, model_version=result.model_version, data=result.data, confidence=result.confidence,
-            processing_ms=result.processing_ms, warnings=result.warnings, status=status, details=details)
+            evidence_id, actor=actor, model_version=result.model_version, data=result.data,
+            confidence=result.confidence, processing_ms=result.processing_ms, warnings=result.warnings,
+            status=status, details=details)
     except evidence_store.RecordBusy:
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再辨識一次", module=MODULE,
                        retryable=True) from None
+    except evidence_db.SaveFailed:
+        raise _save_failed("辨識結果沒有存進去，請再辨識一次（照片沒有受影響）") from None
     return _ocr_envelope(record, ocr_result, include_metadata=False)
 
 
@@ -629,13 +669,17 @@ def review_evidence(evidence_id: str, body: EvidenceReviewRequest, idempotency_k
     if evidence_id == MOCK_EVIDENCE_ID:
         return _mock_review(body, actor)
 
-    _load_record_or_404(evidence_id)
+    # 權限在上鎖之前檢查：被擋下時共用的案件權限會另開交易寫安全紀錄、鎖案件，在鎖裡做會自己等自己。
+    # 鎖住之後寫入前，evidence_db 會再確認一次案件沒有結束。
+    access.check_review(_load_record_or_404(evidence_id), actor)
     try:
         with evidence_store.locked(evidence_id):
             record, saved = _save_review(evidence_id, body, idempotency_key, actor)
     except evidence_store.RecordBusy:
         raise ApiError(503, "EVIDENCE_BUSY", "這張照片正在被別人更新，請稍後再送一次", module=MODULE,
                        retryable=True) from None
+    except evidence_db.SaveFailed:
+        raise _save_failed("覆核沒有存進去，請再送一次") from None
     return SuccessEnvelope(
         request_id=saved["request_id"],
         case_id=record["case_id"],
@@ -664,12 +708,12 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
                  actor: Actor) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     覆核的「讀出 → 檢查 → 存」，要在 evidence_store.locked() 裡呼叫。回傳 (證據紀錄, 存下來或原本的那一筆覆核)。
-    順序：權限 → 有沒有辨識過 → 重送（有 key 看 key；沒 key 看是不是跟最新一筆一模一樣）→ 內容檢查 → 版本 → 存。
+    順序（權限已經在上鎖前檢查過）：有沒有辨識過 → 重送（有 key 看 key；沒 key 看是不是跟最新一筆一模一樣）
+    → 內容檢查 → 版本 → 存。
     重送放在內容檢查和版本檢查前面：第一次已經存好、只是回應沒收到的人重送，
     目前的值和版本都已經被第一次改掉了，要先認出是同一個請求、回原本那一筆，而不是 400 或 409。
     """
     record = _load_record_or_404(evidence_id)
-    access.check_review(record, actor)
     latest = evidence_store.latest_ocr_result(record)
     if latest is None:
         raise ApiError(409, "OCR_NOT_RUN", "這張照片還沒辨識，沒有結果可以覆核；請先執行辨識", module=MODULE)
@@ -700,7 +744,7 @@ def _save_review(evidence_id: str, body: EvidenceReviewRequest, idempotency_key:
         raise ApiError(409, "VERSION_CONFLICT", "有人剛剛重新辨識或覆核過這張照片，請重新載入看過最新的內容再覆核",
                        module=MODULE, details={"expected_version": body.expected_version,
                                                "current_version": current_version})
-    return record, evidence_store.add_review(evidence_id, new_review)
+    return record, evidence_store.add_review(evidence_id, new_review, actor)
 
 
 def _mock_review(body: EvidenceReviewRequest, actor: Actor) -> SuccessEnvelope:

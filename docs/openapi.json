@@ -1425,7 +1425,7 @@
     },
     "/api/v1/cases/{case_id}/evidence/images": {
       "post": {
-        "description": "上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。\n\n檢查順序：登入（沒登入 401）→ 角色（報修者、主管、技師，其他 403）→ case_id 格式 →\n案件存在而且這個人能存取（共用的案件權限：報修者只能傳自己報修的案件、技師只能傳指派給自己的案件；\n看不到一律 404）→ 案件還沒結束（已結案、已拒絕回 409）→ 宣稱的格式 → 大小 ≤ 10 MB →\n檔案開頭真的是 JPEG／PNG／WebP → 能解碼 → 短邊至少 200 px。\n不合格回 400，錯誤代碼見 image_files.py；不合格的檔案不會被存下來。\n\n技師上傳的是完工照片：只存檔，不需要辨識和覆核，給 M5 的完工附件引用。\n同一個案件已經有一模一樣的照片（SHA-256 相同）時，照樣存成新的一筆，並在 warnings 提醒（docs/02 第 10 節）。\nasset_id 只當關聯資料，辨識時完全不會用到。",
+        "description": "上傳設備畫面圖片：檢查格式、存下原檔、計算 SHA-256、建立新的 evidence_id（docs/02 第 4 節）。\n\n檢查順序：登入（沒登入 401）→ 角色（報修者、主管、技師，其他 403）→ case_id 格式 →\n案件存在而且這個人能存取（共用的案件權限：報修者只能傳自己報修的案件、技師只能傳指派給自己的案件；\n看不到一律 404）→ 案件還沒結束（已結案、已拒絕回 409）→ 宣稱的格式 → 大小 ≤ 10 MB →\n檔案開頭真的是 JPEG／PNG／WebP → 能解碼 → 短邊至少 200 px。\n不合格回 400，錯誤代碼見 image_files.py；不合格的檔案不會被存下來。\n\n技師上傳的是完工照片：只存檔，不需要辨識和覆核，給 M5 的完工附件引用。\n同一個案件已經有一模一樣的照片（SHA-256 相同）時，照樣存成新的一筆，並在 warnings 提醒（docs/02 第 10 節）。\nasset_id 只當關聯資料，辨識時完全不會用到。\n重送：同一個人用同一個 Idempotency-Key、同樣的檔案和欄位重送，回傳原本那一筆（不多存原圖、不多寫稽核紀錄）；\n同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。\n寫共用資料庫失敗回 503 EVIDENCE_SAVE_FAILED（什麼都沒存，可以重試）。",
         "operationId": "upload_evidence_image_api_v1_cases__case_id__evidence_images_post",
         "parameters": [
           {
@@ -1435,6 +1435,26 @@
             "schema": {
               "title": "Case Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "選填。重送同一張照片時用同一個值，只會建立一筆證據；同一個值換了檔案或欄位回 409（docs/06 第 5.1 節）。",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "選填。重送同一張照片時用同一個值，只會建立一筆證據；同一個值換了檔案或欄位回 409（docs/06 第 5.1 節）。",
+              "title": "Idempotency-Key"
             }
           }
         ],

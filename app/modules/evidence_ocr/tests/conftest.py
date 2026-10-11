@@ -8,13 +8,28 @@ M2 測試共用的設定（pytest 會自動讀這個檔案）。
     主管、稽核：全部案件；報修者：自己報修的案件；技師：工單指派給自己的案件；
     看不到 → 404 CASE_NOT_FOUND（跟不存在一樣）；Demo 管理 → 403。
 
-真的接資料庫的測試在 test_access_database.py（用 use_test_database，沒開資料庫時跳過，GitHub 自動檢查會跑）。
+案件權限真的問資料庫的測試在 test_access_database.py。
+
+第 8 步起照片資料存在共用資料庫，所以會上傳、辨識、覆核、讀照片的測試（PHOTO_TEST_MODULES）一律用測試資料庫
+（use_test_database）：每個測試開始前清空，再把上面的假案件真的放進 cases 表（evidence 有外鍵要對得上）。
+本機沒開資料庫時這些測試跳過；GitHub 的自動檢查一定會跑（組長 10/10：CI 的資料庫測試不能跳過）。
 """
+
+import json
+from uuid import uuid4
 
 import pytest
 
+from app.common import db
 from app.common.errors import ApiError
-from app.modules.evidence_ocr import access
+from app.modules.evidence_ocr import access, evidence_db
+
+# 會碰到照片資料（evidence_store）的測試檔
+PHOTO_TEST_MODULES = frozenset({
+    "test_access", "test_evaluation_page", "test_evidence_flow", "test_evidence_store", "test_fallbacks", "test_improved",
+    "test_manual_screen", "test_ocr_concurrency", "test_pages", "test_review", "test_review_concurrency",
+    "test_review_display", "test_router",
+})
 
 # 假案件：case_id → 狀態、報修者、被指派的技師
 CASE_OF_REPORTER_A = "11111111-1111-4111-8111-111111111111"     # 也是 Golden Case 假資料的案件
@@ -57,7 +72,34 @@ def fake_lookup_case(case_id, actor):
 
 @pytest.fixture(autouse=True)
 def fake_case_access(request, monkeypatch):
-    """M2 的每個測試都用假案件清單；用到 use_test_database 的測試（接真的資料庫）不換。"""
+    """
+    M2 的每個測試都用假案件清單判斷權限；自己用到 use_test_database 的測試（接真的案件權限）不換。
+    會碰到照片資料的測試，另外接上測試資料庫並放入假案件。
+    """
     if "use_test_database" in request.fixturenames:
         return
     monkeypatch.setattr(access, "lookup_case", fake_lookup_case)
+    module = request.module.__name__.rsplit(".", 1)[-1]
+    if module in PHOTO_TEST_MODULES:
+        insert_fake_cases(request.getfixturevalue("use_test_database"))
+    else:
+        # 不在清單裡的測試不准碰照片資料（不然會連到本機的展示資料庫，或在 CI 一片紅還看不出原因）
+        def not_allowed():
+            raise PhotoDataNeedsTestDatabase(f"{module} 碰到照片資料：請把它加進 conftest.py 的 PHOTO_TEST_MODULES")
+
+        monkeypatch.setattr(evidence_db, "connection", not_allowed)
+
+
+class PhotoDataNeedsTestDatabase(Exception):
+    """不在 PHOTO_TEST_MODULES 的測試碰到照片資料（故意不是資料庫錯誤，頁面不會把它當成「暫時連不上」吞掉）。"""
+
+
+def insert_fake_cases(url: str) -> None:
+    """把 FAKE_CASES 放進測試資料庫的 cases 表；有指派技師的另外建一張工單（模擬 M5）。"""
+    with db.connect(url) as conn:
+        for case_id, case in FAKE_CASES.items():
+            conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code) VALUES (%s, %s, %s, 'TY-PLANT-01')",
+                         (case_id, case["state"], case["reporter_id"]))
+            if case["assignee_id"]:
+                conn.execute("INSERT INTO work_orders (work_order_id, case_id, created_by, data) VALUES (%s, %s, %s, %s)",
+                             (str(uuid4()), case_id, "supervisor_a", json.dumps({"assignee_id": case["assignee_id"]})))

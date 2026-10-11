@@ -13,10 +13,11 @@ import io
 import re
 import json
 
+import psycopg
 import pytest
 from PIL import Image
 
-from app.modules.evidence_ocr import evaluation, evaluation_view, evidence_store
+from app.modules.evidence_ocr import evaluation, evaluation_view, evidence_db, evidence_store
 from app.modules.evidence_ocr.tests.test_pages import login
 
 PAGE = "/demo/evidence/evaluation"
@@ -54,6 +55,21 @@ def no_live_evaluation(monkeypatch):
 def test_supervisor_and_auditor_can_open(account):
     page = login(account).get(PAGE)
     assert page.status_code == 200
+    assert "評估結果" in page.text
+
+
+@pytest.mark.parametrize("account", ["supervisor_a", "auditor"])
+def test_page_opens_when_photo_database_is_down(account, monkeypatch):
+    """
+    評估頁只讀存好的報告，不需要照片資料庫。主管的選單會顯示「待覆核幾張」（要查資料庫）：
+    資料庫連不上時頁面照樣打得開，只是不顯示張數（組長 10/11 審 #85 第 2 點）。
+    """
+    def database_down():
+        raise psycopg.OperationalError("資料庫斷線（測試）")
+
+    monkeypatch.setattr(evidence_db, "connection", database_down)
+    page = login(account).get(PAGE)
+    assert page.status_code == 200, page.text[:300]
     assert "評估結果" in page.text
 
 
