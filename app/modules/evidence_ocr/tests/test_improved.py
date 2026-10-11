@@ -67,7 +67,7 @@ def test_readable_panel_outputs_contract_fields_with_boxes_on_the_original_photo
 def test_model_version_names_every_stage():
     result = run(ocr=fake_ocr(), thresholds=LOW)
     assert result.model_version == (f"improved+{screen.SCREEN_VERSION}+{quality.QUALITY_VERSION}+"
-                                    f"{preprocess.PREPROCESS_VERSION}+tesseract-5.5.0+psm6+regex-v2+thr-test")
+                                    f"{preprocess.PREPROCESS_VERSION}+tesseract-5.5.0+psm6+regex-v2+gate-v2+thr-test")
 
 
 # ---------- 信心門檻與讀不懂的欄位：不輸出、標示人工確認 ----------
@@ -106,6 +106,39 @@ def test_two_different_alarm_codes_are_a_conflict():
     result = run(ocr=fake_ocr([["ALARM", "E07"], ["ALARM", "E12"], ["SAT", "1", "C"]]), thresholds=LOW)
     assert result.data["alarm_code"] is None
     assert result.details["withheld"][0]["reason"] == "conflict"
+
+
+def test_alarm_none_together_with_an_alarm_code_is_a_conflict():
+    """
+    組長 10/11（ALARM NONE 與 E 碼衝突，回補 #63）：畫面同時讀到「ALARM NONE」和「ALARM E07」是互相矛盾，
+    不能輸出 E07、也不能當成沒有警報；警報碼不輸出、標 needs_review、交人工對照原圖（gate-v2）。
+    """
+    result = run(ocr=fake_ocr([["ALARM", "NONE"], ["ALARM", "E07"], ["SAT", "12.4", "C"]]), thresholds=LOW)
+    assert result.data["alarm_code"] is None and result.data["alarm_box"] is None
+    assert result.status == "needs_review"
+    withheld = next(item for item in result.details["withheld"] if item["field"] == "alarm_code")
+    assert withheld == {"field": "alarm_code", "reason": "conflict", "candidates": ["E07", "NONE"]}
+    assert any("ALARM NONE" in warning for warning in result.warnings)
+
+
+def test_alarm_none_together_with_an_unreadable_alarm_line_is_a_conflict():
+    """「ALARM NONE」加上讀不懂的「ALARM E0?」：不能因為有 NONE 就當成沒有警報（之前會 status=success）。"""
+    result = run(ocr=fake_ocr([["ALARM", "NONE"], ["ALARM", "E0?"], ["SAT", "12.4", "C"]]), thresholds=LOW)
+    assert result.data["alarm_code"] is None
+    assert result.status == "needs_review"
+    withheld = next(item for item in result.details["withheld"] if item["field"] == "alarm_code")
+    assert withheld["reason"] == "conflict" and "NONE" in withheld["candidates"]
+
+
+def test_alarm_none_conflict_is_withheld_even_with_threshold_zero():
+    """門檻 0 的回歸測試：衝突跟信心無關，門檻 0.00 時也不能輸出。"""
+    zero = improved.Thresholds(alarm_code=0.0, reading=0.0, version="thr-zero")
+    result = run(ocr=fake_ocr([["ALARM", "NONE"], ["ALARM", "E07"], ["SAT", "12.4", "C"]]), thresholds=zero)
+    assert result.data["alarm_code"] is None and result.status == "needs_review"
+
+
+def test_gate_version_records_the_alarm_none_conflict_rule():
+    assert improved.GATE_VERSION == "gate-v2"
 
 
 def test_low_confidence_reading_is_dropped_others_kept():
