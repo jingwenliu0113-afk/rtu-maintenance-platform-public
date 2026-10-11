@@ -114,7 +114,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 模型、索引、文件、seed 與 migration 可由 release manifest 定位。
 - [x] 整合頁顯示單一 `case_id`、時間線、各模組證據、人工核准與結案結果。（`/demo/cases/{case_id}`，`tests/common/test_integration_page.py`；10/10 加案件 AI 摘要 #67、#70）
 - [ ] 第一次完整 E2E 測試報告列出耗時、失敗點、trace ID 與 owner。
-- [ ] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。（10/11：M4 locked test 10/10 跑完、六項達標（#76）；M5 locked test、正式 Mac 連跑 10 次 Golden 還沒做）
+- [ ] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。（10/11：M4 locked test 10/10 跑完、六項達標（#76）；M5 locked test、正式 Mac 連跑 10 次 Golden 還沒做）（10/11 23:18：正式 Mac 斷網連跑 Golden 10 次，10／10 通過，M4、M5 每次都用 Gemma；剩 M5 的 locked test）
 
 證據連結／備註（10/10 核對）：沒勾的原因——正式 Mac 完整 Golden Case 只差 M2（10/10 整套測試在 Mac 1666 passed，但 M2 略過）；真實 LINE 與斷網備援沒實測；安全 fallback 四項裡 M1 缺欄位、M3 低信心、M4 無證據都有，M2 低品質圖片在 #63；release manifest 草稿 `releases/draft-20261007` 把 M2 記成 mock-v0（產生器讀舊常數），要等 M2 真版本；完整 E2E 測試報告還沒寫；M4、M5 的 locked test 與正式 Mac 連跑 10 次 Golden 還沒做（M3 的 mac_smoke 10/8 連跑 10 次通過）。
 
