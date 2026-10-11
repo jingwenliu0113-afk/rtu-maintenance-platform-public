@@ -22,7 +22,8 @@ from app.common.errors import ApiError, register_error_handlers
 from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
 from app.modules.work_order.baseline import WARNING_MESSAGES
-from app.modules.work_order.tests.conftest import M3_VERSION, M4_INDEX, m1_intake, m2_photo, m2_reread, m3_analysis, m4_answer
+from app.modules.work_order.tests.conftest import (M3_VERSION, M4_INDEX, m1_intake, m2_confirm_latest, m2_photo, m2_reread,
+                                                   m3_analysis, m4_answer)
 
 m5_app = FastAPI()
 register_error_handlers(m5_app)
@@ -259,3 +260,49 @@ def test_approval_with_an_outdated_photo_is_refused():
         else:
             assert approved.status_code == 200, approved.text
 
+
+def approve(work_order):
+    return client.post(f"/api/v1/work-orders/{work_order['work_order_id']}/actions",
+                       headers={"Idempotency-Key": str(uuid4())},
+                       json={"action": "approve", "expected_version": work_order["version"]})
+
+
+def photo_versions(refs, photo_id):
+    return [ref["version"] for ref in refs if ref["record_type"] == "evidence" and ref["id"] == photo_id]
+
+
+def test_redraft_with_the_new_photo_version_can_be_approved():
+    """
+    照片在草稿之後重新辨識、人工再確認（v2 → v4）：舊草稿核准要擋（409）；主管退回補件、重新產生建議、重建同一張工單後，
+    目前的草稿用 v4、可以核准。舊的 v2 不刪：證據引用照樣只追加，草稿歷史記著上一版用的是 v2。
+    （組長 10/12 複查 #86：原本重建草稿時同一張照片已經記過就不記，新版本被丟掉，核准一直被擋）
+    """
+    case_id = new_case()
+    photo_id = m2_photo(case_id, review="confirm")
+    draft = draft_from(case_id, suggest_with_photo(case_id, photo_id))
+    assert draft.status_code == 201, draft.text
+    assert photo_versions(draft.json()["data"]["current_evidence_refs"], photo_id) == ["evidence-v2"]
+    m2_reread(photo_id, case_id)
+    m2_confirm_latest(photo_id, case_id)
+    old = draft.json()["data"]
+    refused = approve(old)
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "EVIDENCE_OUTDATED", refused.text
+
+    sent_back = client.post(f"/api/v1/work-orders/{old['work_order_id']}/actions", headers={"Idempotency-Key": str(uuid4())},
+                            json={"action": "request_more_information", "expected_version": old["version"],
+                                  "note": "照片重新確認過，請重新產生建議"})
+    assert sent_back.status_code == 200, sent_back.text
+    store.set_case_state(case_id, "PENDING_ANALYSIS")  # 模擬 M1：報修者補交、再送出
+    suggestion = suggest_with_photo(case_id, photo_id)
+    assert photo_versions(suggestion.json()["evidence"], photo_id) == ["evidence-v4"]
+    redraft = draft_from(case_id, suggestion)
+    assert redraft.status_code == 200, redraft.text
+    data = redraft.json()["data"]
+    assert data["work_order_id"] == old["work_order_id"]
+    assert photo_versions(data["current_evidence_refs"], photo_id) == ["evidence-v4"]
+    assert photo_versions(redraft.json()["evidence"], photo_id) == ["evidence-v2", "evidence-v4"]
+    assert photo_versions(data["draft_history"][-1]["current_evidence_refs"], photo_id) == ["evidence-v2"]
+
+    approved = approve(data)
+    assert approved.status_code == 200, approved.text
+    assert store.require_case(case_id) == "APPROVED"
