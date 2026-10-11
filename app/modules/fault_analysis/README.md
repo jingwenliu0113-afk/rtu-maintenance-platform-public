@@ -3,15 +3,19 @@
 從 RTU 感測時序判斷四種狀態（正常、外氣風門卡住、Economizer 設定異常、送風溫度感測器偏移），
 證據不足時回 `unknown`，並附資料品質與判斷依據，讓主管複核。契約：`docs/03_RTU故障分析.md`。
 
-> **正式判斷是規則版（2026-10-07 起）**：locked test 上規則版 macro-F1 0.423 高於 AI 0.365，依 REPORT 6.1 第 5 條切換。
+> **正式判斷是規則版（2026-10-07 起）**：locked test 上規則版 macro-F1 0.423 高於 AI 0.365，依 REPORT 6.1 第 5 條切換；
+> **兩者都未達契約門檻 0.70**（組長核定「不改門檻、照實報告」，REPORT 6.2）。
 > 正式標籤用規則版的判斷（信心是 null）；AI 每次照算，四類機率、前兩名、判斷依據放在 `data.ai_comparison` 當第二意見。
 > 兩個方法判斷不一樣或 AI 沒把握時，`low_confidence` 與 `needs_human_review` 都是 true，原因寫在 `warnings`（REPORT 6.3）。
 
 > **PoC 聲明**：資料來自美國勞倫斯柏克萊國家實驗室（LBNL）公開、在 ORNL 實驗設施量測的 RTU 資料集。
 > 準確率只代表這份測試資料的結果，**未經真實現場驗證**，不代表任何品牌設備或實際場域的表現。
 > 模型輸出的依據只是「模型判斷依據」，不是故障的因果證明。
-> 資料授權：官方資料頁與 DataCite 都沒有列出授權條款；owner 已去信向 LBNL 官方詢問，回覆前
-> `data_manifest.csv` 的 `license` 欄照實寫「未標示」並附 DOI 引用（組長 2026-09-30 回覆第 13 點）。
+> 資料授權：**CC BY 4.0**（Creative Commons Attribution 4.0 International），標在 OpenEI 的資料頁
+> （https://data.openei.org/submissions/5763 ，data.gov 目錄同樣標示；2026-10-10 查證）；引用 DOI 10.25984/1881324
+> （Granderson, J., et al. *LBNL Fault Detection and Diagnostics Datasets*. LBNL, 2022, OEDI）。
+> 9/28 只查了 LBNL 資料頁與 DataCite，都沒有列出授權，所以 `data_manifest.csv` 的 `license` 欄當時照實寫「未標示」並附 DOI 引用
+> （組長 2026-09-30 回覆第 13 點），這次沒有改清冊。
 
 ## 檔案
 

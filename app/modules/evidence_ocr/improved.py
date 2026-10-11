@@ -423,6 +423,7 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds,
       2. 畫面有「ALARM」但後面不是格式正確的代碼、也不是 NONE（例如 "ALARM E@?"）→ 讀不懂，不能猜
       3. 根本沒讀到「ALARM」那一行 → 不知道有沒有警報，不能當成「沒有警報」
       4. 讀到兩個以上不同的警報碼 → 解析衝突（docs/02 第 7.2 節第 4 點）
+      5. 同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）→ 衝突（gate-v2）
     讀值不輸出的情況：信心低於門檻；或畫面有讀值名稱（例如 SAT）但數值、單位讀不懂。
     already_withheld：前面的把關規則（_withhold_failed_rereads）已經攔下的欄位，這裡不重複記成「讀不懂」。
     """

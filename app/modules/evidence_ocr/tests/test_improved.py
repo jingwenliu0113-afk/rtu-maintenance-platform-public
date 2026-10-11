@@ -276,6 +276,13 @@ def test_alarm_none_together_with_an_unreadable_alarm_line_is_a_conflict():
     assert withheld["reason"] == "conflict" and "NONE" in withheld["candidates"]
 
 
+def test_alarm_none_conflict_is_withheld_even_with_threshold_zero():
+    """門檻 0 的回歸測試：衝突跟信心無關，門檻 0.00 時也不能輸出。"""
+    zero = improved.Thresholds(alarm_code=0.0, reading=0.0, version="thr-zero")
+    result = run(ocr=fake_ocr([["ALARM", "NONE"], ["ALARM", "E07"], ["SAT", "12.4", "C"]]), thresholds=zero)
+    assert result.data["alarm_code"] is None and result.status == "needs_review"
+
+
 def test_gate_version_records_the_alarm_none_conflict_rule():
     assert improved.GATE_VERSION == "gate-v2"
 
