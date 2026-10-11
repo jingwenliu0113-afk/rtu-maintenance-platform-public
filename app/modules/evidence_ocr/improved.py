@@ -72,7 +72,9 @@ NO_REREAD = "reread-none"
 # 「不輸出沒把握的值」的把關規則版本（寫進 model_version）。
 # gate-v1（2026-10-11，組長 10/11 第 2 點）：點陣模板認不出來的欄位獨立攔下、不輸出，不再只靠信心門檻。
 #   之前（c44dbac 以前，沒有版本號）：認不出來只把信心設 0，門檻 0.00 時 0 ≥ 0 會照樣輸出成正式值、status 還是 success。
-GATE_VERSION = "gate-v1"
+# gate-v2（2026-10-11，組長 10/11「ALARM NONE 與 E 碼衝突」；#63 已先回補，這裡合併 main 時跟 gate-v1 合在一起）：
+#   畫面同時讀到「ALARM NONE」和其他警報列（有代碼，或讀不懂）時判成衝突，警報碼不輸出、標 needs_review。
+GATE_VERSION = "gate-v2"
 # 信心門檻檔（calibrate.py 產生；跟程式放在一起，版本跟著 git 走）
 THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds.json")
 # 設備畫面一定會有的關鍵字（parsing.py 抽欄位時用的名稱）。一個都讀不到，就不是能讀的設備畫面
@@ -384,6 +386,7 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds,
       2. 畫面有「ALARM」但後面不是格式正確的代碼、也不是 NONE（例如 "ALARM E@?"）→ 讀不懂，不能猜
       3. 根本沒讀到「ALARM」那一行 → 不知道有沒有警報，不能當成「沒有警報」
       4. 讀到兩個以上不同的警報碼 → 解析衝突（docs/02 第 7.2 節第 4 點）
+      5. 同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）→ 衝突（gate-v2）
     讀值不輸出的情況：信心低於門檻；或畫面有讀值名稱（例如 SAT）但數值、單位讀不懂。
     already_withheld：前面的把關規則（_withhold_failed_rereads）已經攔下的欄位，這裡不重複記成「讀不懂」。
     """
@@ -393,10 +396,15 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds,
 
     # ---- 警報碼 ----
     codes = set(re.findall(r"\bALARM\s+(E\d{2})\b", text))
+    # gate-v2：「ALARM NONE」跟其他警報列（有代碼、或讀不懂的字）同時出現 → 畫面互相矛盾，不輸出、交人工
+    has_none = bool(ALARM_NONE_PATTERN.search(text))
+    other_alarm_words = {word for word in re.findall(r"\bALARM\s+(\S+)", text) if word != "NONE"}
+    none_conflict = has_none and bool(other_alarm_words)
     if parsed.alarm_code is not None:
-        if len(codes) > 1:
-            withheld.append({"field": "alarm_code", "reason": "conflict", "candidates": sorted(codes)})
-            warnings.append(f"畫面上讀到不只一個警報碼（{'、'.join(sorted(codes))}），未輸出，請人工對照原圖確認。")
+        if len(codes) > 1 or none_conflict:
+            candidates = sorted(codes | other_alarm_words | ({"NONE"} if has_none else set()))
+            withheld.append({"field": "alarm_code", "reason": "conflict", "candidates": candidates})
+            warnings.append(_conflict_warning(candidates, none_conflict))
         elif parsed.alarm_confidence < thresholds.alarm_code:
             # 第 D 點：候選留給覆核頁顯示「需要人工確認」，不當正式值
             withheld.append({"field": "alarm_code", "reason": "low_confidence",
@@ -409,7 +417,11 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds,
             parsed.alarm_code, parsed.alarm_confidence, parsed.alarm_box = None, None, None
     elif "alarm_code" in already_withheld:
         pass                                    # 已經被把關規則攔下（原因、提醒都記過了）
-    elif ALARM_WORD_PATTERN.search(text) and not ALARM_NONE_PATTERN.search(text):
+    elif none_conflict:                         # 有「ALARM NONE」，但另一行的警報代碼讀不懂：不能當成沒有警報
+        candidates = sorted(other_alarm_words | {"NONE"})
+        withheld.append({"field": "alarm_code", "reason": "conflict", "candidates": candidates})
+        warnings.append(_conflict_warning(candidates, True))
+    elif ALARM_WORD_PATTERN.search(text) and not has_none:
         withheld.append({"field": "alarm_code", "reason": "unparseable"})
         warnings.append("讀到「ALARM」但後面的代碼讀不懂，未輸出警報碼（不以規則猜測），請人工對照原圖輸入。")
     elif not ALARM_WORD_PATTERN.search(text):
@@ -434,6 +446,14 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds,
         withheld.append({"field": name, "reason": "unparseable"})
         warnings.append(f"讀到 {name} 但數值或單位讀不懂，未輸出，請人工對照原圖輸入。")
     return warnings, withheld
+
+
+def _conflict_warning(candidates: list[str], none_conflict: bool) -> str:
+    """警報碼衝突時給人看的提醒（不輸出警報碼，請人工對照原圖）。"""
+    listed = "、".join(candidates)
+    if none_conflict:
+        return f"畫面上同時讀到「ALARM NONE」和其他警報列（{listed}），互相矛盾，未輸出警報碼，請人工對照原圖確認。"
+    return f"畫面上讀到不只一個警報碼（{listed}），未輸出，請人工對照原圖確認。"
 
 
 def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrFunction | None = None,

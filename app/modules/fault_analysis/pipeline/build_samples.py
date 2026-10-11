@@ -157,7 +157,7 @@ def main() -> None:
          "sha256": write_fixture_input(STUCK_INPUT, golden.window_id, samples[0]["observations"])},
         {"asset_id": "m3_sensor_fragment_unknown", "path": UNKNOWN_INPUT, "window": low.window_id,
          "row": validation_rows[low.archive_member],
-         "description": "反例：模型信心未達門檻，應標低信心並回 unknown",
+         "description": "反例：AI 信心未達門檻；正式判斷用規則版（判送風溫度感測器偏移），應標低信心並需人工確認（10/7 切換後不會回 unknown）",
          "sha256": write_fixture_input(UNKNOWN_INPUT, low.window_id, low_observations)},
     ])
 

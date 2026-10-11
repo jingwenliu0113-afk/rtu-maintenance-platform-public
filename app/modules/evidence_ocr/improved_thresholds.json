@@ -3,9 +3,9 @@
   "alarm_code": 0.0,
   "reading": 0.0,
   "selected_on": "validation",
-  "selected_at": "2026-10-11T03:00:18+00:00",
+  "selected_at": "2026-10-11T07:20:56+00:00",
   "rule": "信心 ≥ 門檻才輸出；選『輸出欄位錯誤率 ≤ 5%』的門檻中最小的（grid 0.05）",
-  "pipeline": "improved+screen-v2+quality-v4+pre-v4+(engine)+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1",
+  "pipeline": "improved+screen-v2+quality-v4+pre-v4+(engine)+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2",
   "images": 20,
   "data_fingerprint": "f2451a7d95567c75d782b044a1f05539aa4597c22f2f7646d22bf832611588fe",
   "tables": {
