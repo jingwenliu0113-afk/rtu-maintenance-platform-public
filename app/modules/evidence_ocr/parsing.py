@@ -32,6 +32,11 @@ from app.modules.evidence_ocr.ocr_engine import OcrWord
 # regex-v2（10/5）：新增 alarm_box、text_blocks
 PARSER_VERSION = "regex-v2"
 
+# 文字組合的版本（組長 10/10 第 E 點）：怎麼把字清單組成完整全文 recognized_text、text_blocks。
+# text-v1：照閱讀順序，同一行的字用一個空白接、不同行用換行接（跟 Tesseract 原文 raw_text 的組法一樣），
+# 改良版的重辨識只在「同一個字的位置」換字，字的數量、順序、行都不變。
+TEXT_VERSION = "text-v1"
+
 # 警報碼：畫面上寫成「ALARM E07」。E 加兩位數字，是資料集的自製代碼格式（generate_m2.py）。
 # 「ALARM NONE」不會被抽到，alarm_code 就是 None。
 ALARM_PATTERN = re.compile(r"\bALARM\s+(E\d{2})\b")
@@ -141,6 +146,14 @@ def build_text_blocks(words: list[OcrWord]) -> list[TextBlock]:
                       confidence=_lowest_confidence(line),
                       bbox=_union_box(line))
             for line in lines.values()]
+
+
+def compose_text(words: list[OcrWord]) -> str:
+    """
+    完整全文（recognized_text，TEXT_VERSION）：每一行的文字用換行接起來。
+    直接用 build_text_blocks 的行，所以 recognized_text 跟 text_blocks 一定一致（契約 docs/02 第 4.2 節）。
+    """
+    return "\n".join(block.text for block in build_text_blocks(words))
 
 
 def clip_box(box: list[int], width: int, height: int) -> list[int]:

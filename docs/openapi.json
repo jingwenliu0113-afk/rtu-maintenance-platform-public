@@ -2241,7 +2241,7 @@
                     "normalized_text": "RTU CONTROL UNIT RTU-02 ALARM E23 SAT 13.9 C OAD 100 % RAT 20.2 C STATUS FAULT",
                     "quality_issues": [],
                     "quality_status": "readable",
-                    "raw_text": "RTU CONTROL  UNIT RTU-02  ALARM E23  SAT 13.9 C  OAD 100 %  RAT 20.2 C  STATUS FAULT",
+                    "raw_text": "RTU CONTROL\nUNIT RTU-02\nALARM E23\nSAT 13.9 C\nOAD 100 %\nRAT 20.2 C\nSTATUS FAULT",
                     "readings": [
                       {
                         "bbox": [
@@ -2280,6 +2280,7 @@
                         "value": 20.2
                       }
                     ],
+                    "recognized_text": "RTU CONTROL\nUNIT RTU-02\nALARM E23\nSAT 13.9 C\nOAD 100 %\nRAT 20.2 C\nSTATUS FAULT",
                     "review_status": "unreviewed",
                     "screen_region": [
                       [
@@ -2371,7 +2372,11 @@
                         "confidence": 0.94,
                         "text": "STATUS FAULT"
                       }
-                    ]
+                    ],
+                    "text_rereads": [],
+                    "text_source": {
+                      "engine": "mock-v0"
+                    }
                   },
                   "evidence": [
                     {
@@ -2395,7 +2400,7 @@
                 }
               }
             },
-            "description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）"
+            "description": "辨識結果（docs/02 第 4.2 節；baseline 與改良版格式相同）。範例是固定假資料（mock-v0）：tesseract_text 為 null（沒跑 Tesseract），text_source 的 engine_mode、preprocess、reread、composer 為 null；規格檔產生時 null 欄位會被省略，完整欄位見 docs/02 第 4.2 節。"
           },
           "400": {
             "content": {

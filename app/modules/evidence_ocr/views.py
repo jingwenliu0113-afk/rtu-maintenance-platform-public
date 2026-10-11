@@ -122,7 +122,7 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
     status = current["review_status"] if current else "unreviewed"
     data = latest["data"] if latest else {}
     reviewed = current["reviewed_result"] if current else None
-    fields = _fields(data, current, reviewed) if latest else []
+    fields = _fields(data, current, reviewed, _low_confidence_candidates(latest)) if latest else []
 
     return {
         "record": record,
@@ -163,9 +163,25 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
     }
 
 
+def _low_confidence_candidates(latest: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """
+    信心低於門檻、沒放進正式欄位的候選（改良版存在 details.withheld；第 D 點）：{"alarm_code" 或讀值名稱: 候選}。
+    只給覆核頁顯示「需要人工確認」，不是正式值；baseline、沒有細節的紀錄就是空的。
+    """
+    withheld = ((latest or {}).get("details") or {}).get("withheld") or []
+    return {item["field"]: item["candidate"] for item in withheld
+            if item.get("reason") == "low_confidence" and item.get("candidate")}
+
+
 def _fields(data: dict[str, Any], current: dict[str, Any] | None,
-            reviewed: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """警報碼和每個讀值，一格一筆。值的來源：有人修正過就標「人工修正」，否則是「模型」。"""
+            reviewed: dict[str, Any] | None, candidates: dict[str, dict[str, Any]] | None = None
+            ) -> list[dict[str, Any]]:
+    """
+    警報碼和每個讀值，一格一筆。值的來源：有人修正過就標「人工修正」，否則是「模型」。
+    candidates：低信心沒輸出的候選（_low_confidence_candidates）。模型沒輸出、但有候選的格子，
+    顯示候選值＋「需要人工確認」，框用候選的位置（不是推測的）；正式值仍是「讀不到」，要人工輸入或確認。
+    """
+    candidates = candidates or {}
     confidence = data.get("field_confidence") or {}
     to_check = set(review.fields_to_check(data))
     corrected_by = (web.account_name(current["reviewer_id"])
@@ -182,6 +198,7 @@ def _fields(data: dict[str, Any], current: dict[str, Any] | None,
         "box_is_hint": data.get("alarm_box") is None and _line_hint(data, "ALARM") is not None,
         "needs_check": "alarm_code" in to_check,
         "final_value": reviewed.get("alarm_code") if reviewed else data.get("alarm_code"),
+        "candidate": candidates.get("alarm_code") if data.get("alarm_code") is None else None,
     }]
     # 讀值：畫面上固定會有的 SAT、RAT、OAD 一定各有一格；模型沒讀到的顯示「讀不到」，一樣要核對
     model_readings = {r["name"]: r for r in data.get("readings", [])}
@@ -204,8 +221,12 @@ def _fields(data: dict[str, Any], current: dict[str, Any] | None,
             "needs_check": name in to_check,
             "final_value": _same_decimals(final["value"], model_value) if final else None,
             "final_unit": final["unit"] if final else None,
+            "candidate": candidates.get(name) if reading is None else None,
         })
     for field in fields:
+        # 有低信心候選：框用候選自己的位置（模型實際讀到的地方），不用推測的
+        if field["candidate"] and field["candidate"].get("bbox"):
+            field["box"], field["box_is_hint"] = field["candidate"]["bbox"], False
         changed = reviewed is not None and (
             str(field["final_value"]) != str(field["model_value"])
             or (field["kind"] == "reading" and field["final_value"] is not None

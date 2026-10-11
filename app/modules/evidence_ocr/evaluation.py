@@ -22,6 +22,9 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
     alarm_accuracy        可讀、而且答案有警報碼的照片中，輸出的警報碼完全一樣的比例。輸出 null（不敢填）也算沒答對。
     cer_whole             字元錯誤率（主要，完整文字計分；組長 10/9 指示）：整段輸出文字跟整段答案直接算編輯距離
                           ÷ 答案字數（可讀照片加總）。多讀出來的雜字、漏讀、閱讀順序不同，都會被扣分。
+                          輸出文字是 recognized_text（完整全文，含點陣重辨識的貢獻；組長 10/10 第 E 點）。
+    cer_tesseract         Tesseract 原文 CER（對照）：算法、答案、正規化、分母都跟 cer_whole 一樣，只是輸出文字換成
+                          tesseract_text。可讀照片被誤拒時兩種都留在分母：讀字前被擋＝空字串、讀字後被擋＝保留的全文。
     cer_line              字元錯誤率（對照，10/9 以前是主要）：答案的每一行，到輸出文字裡找「最像的一段」，
                           算要改幾個字（子字串編輯距離），加總後 ÷ 答案總字數。不受左右兩欄閱讀順序影響，
                           但輸出多讀出來的雜字不扣分，所以會偏低；只留著對照。
@@ -274,6 +277,21 @@ def _ratio(successes: int, total: int) -> dict[str, Any]:
             "ci95": wilson_interval(successes, total)}
 
 
+def tesseract_text_of(data: dict[str, Any]) -> str:
+    """
+    Tesseract 原文 CER 用的文字（組長 10/10 第 E 點）：
+      - 有 tesseract_text 就用它
+      - 是 null 而且 text_source 也是 null：沒有保留任何文字（讀字前被擋、unrelated）→ 空字串（整段答案算錯）
+      - 是 null 但有讀字（主引擎不是 Tesseract，例如 Paddle）：要另外用同一批照片、同一套前處理跑 Tesseract 當對照。
+        這個分支的主引擎只有 Tesseract，還沒實作另外跑，所以直接報錯，不能當成空字串偷偷算。
+    """
+    if data["tesseract_text"] is not None:
+        return data["tesseract_text"]
+    if data["text_source"] is None:
+        return ""
+    raise ValueError(f"主引擎是 {data['text_source']['engine']}，沒有 tesseract_text：要另外跑 Tesseract 對照才能算原文 CER")
+
+
 def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]) -> dict[str, Any]:
     """算一個方法在這批照片上的指標（定義見檔案開頭）。"""
     readable = [r for r in rows if r["quality_status"] == "readable"]
@@ -291,17 +309,20 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
                         for r in with_alarm)
     unflagged_errors = [r["image_id"] for r in rows if alarm_wrong(r) and out(r).status == "success"]
 
-    line_errors = line_chars = whole_errors = whole_chars = 0
+    line_errors = line_chars = whole_errors = whole_chars = tesseract_errors = 0
     reading_counter: Counter = Counter()
     for r in readable:
         truth, data = r["ground_truth"], out(r).data
-        text = normalize(data["normalized_text"])
+        # 兩種 CER 用同一個 normalize、同一份答案、同一組照片（所有答案可讀的照片，誤拒的也在）
+        reference_text = normalize(truth["normalized_text"])
+        text = normalize(data["recognized_text"])
         for region in truth["text_regions"]:
             reference = normalize(region["text"])
             line_errors += substring_distance(reference, text)
             line_chars += len(reference)
-        whole_errors += edit_distance(normalize(truth["normalized_text"]), text)
-        whole_chars += len(normalize(truth["normalized_text"]))
+        whole_errors += edit_distance(reference_text, text)
+        whole_chars += len(reference_text)
+        tesseract_errors += edit_distance(reference_text, normalize(tesseract_text_of(data)))
         reading_counter.update(reading_outcomes(truth["readings"], data["readings"]))
     reading_total = sum(reading_counter.values())
 
@@ -321,6 +342,8 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
                      "rate": round(line_errors / line_chars, 4) if line_chars else None},
         "cer_whole": {"errors": whole_errors, "chars": whole_chars,
                       "rate": round(whole_errors / whole_chars, 4) if whole_chars else None},
+        "cer_tesseract": {"errors": tesseract_errors, "chars": whole_chars,
+                          "rate": round(tesseract_errors / whole_chars, 4) if whole_chars else None},
         "reading_accuracy": _ratio(reading_counter["correct"], reading_total),
         "reading_outcomes": {key: reading_counter[key] for key in ("correct", "wrong", "missed")},
         "output_rate": {"alarm_code": _ratio(alarm_outputs, len(with_alarm)),
@@ -430,6 +453,8 @@ def markdown_report(report: dict[str, Any]) -> str:
         cells = " | ".join(_fmt_rate(metrics[name][key]) for name in names)
         mark = _target_mark(key, main[key].get("rate")) if main else "—"
         lines.append(f"| {label} | {target} | {cells} | {mark} |")
+    lines.append("| CER（Tesseract 原文，對照） | — | "
+                 + " | ".join(_fmt_rate(metrics[n]["cer_tesseract"]) for n in names) + " | — |")
     lines.append("| CER（逐行，對照） | — | " + " | ".join(_fmt_rate(metrics[n]["cer_line"]) for n in names) + " | — |")
     lines.append("| 有輸出的比例（警報碼） | — | "
                  + " | ".join(_fmt_rate(metrics[n]["output_rate"]["alarm_code"]) for n in names) + " | — |")

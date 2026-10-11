@@ -109,8 +109,11 @@ def test_reread_fields_replaces_misread_tokens_and_keeps_a_log():
     reread, log = improved.reread_fields(line, words)
     assert [w.text for w in reread] == ["ALARM", "E07", "SAT", "12.0", "C"]
     assert words[1].text == "E@?", "原本的清單不會被改"
-    assert [(item["field"], item["tesseract"], item["dot_matrix"]) for item in log] == [
-        ("alarm_code", "E@?", "E07"), ("SAT.value", "12.8", "12.0"), ("SAT.unit", "C", "C")]
+    # 紀錄（組長 10/11）：第幾個字、原字、候選字、是否採用、位置（這裡傳進去的圖就是座標系，改良版再映回原圖）
+    assert [(item["field"], item["index"], item["engine_text"], item["candidate_text"], item["adopted"])
+            for item in log] == [("alarm_code", 1, "E@?", "E07", True), ("SAT.value", 3, "12.8", "12.0", True),
+                                 ("SAT.unit", 4, "C", "C", True)]
+    assert log[0]["bbox"] == words[1].bbox and log[0]["engine_confidence"] == 0.7
 
 
 def test_token_that_cannot_be_read_keeps_text_but_loses_confidence():
@@ -119,7 +122,7 @@ def test_token_that_cannot_be_read_keeps_text_but_loses_confidence():
     words = [OcrWord("ALARM", 0.9, [0, 0, 80, 50], (1, 1, 1)), OcrWord("E07", 0.95, [100, 0, 190, 50], (1, 1, 1))]
     reread, log = improved.reread_fields(blank, words)
     assert reread[1].text == "E07" and reread[1].confidence == 0.0
-    assert log[0]["dot_matrix"] is None
+    assert (log[0]["candidate_text"], log[0]["adopted"], log[0]["confidence"]) == (None, False, 0.0)
 
 
 def test_next_keyword_is_not_treated_as_a_unit():
@@ -165,7 +168,7 @@ def test_misread_name_is_recognised_and_its_value_is_reread():
              OcrWord("¥", 0.4, box(2), (1, 1, 1))]
     reread, log = improved.reread_fields(line, words)
     assert [w.text for w in reread] == ["OAD", "35", "%"]
-    assert log[0]["field"] == "name" and (log[0]["tesseract"], log[0]["dot_matrix"]) == ("0AD", "OAD")
+    assert log[0]["field"] == "OAD.name" and (log[0]["engine_text"], log[0]["candidate_text"]) == ("0AD", "OAD")
 
 
 def test_word_without_anything_after_it_is_not_checked_as_a_name():

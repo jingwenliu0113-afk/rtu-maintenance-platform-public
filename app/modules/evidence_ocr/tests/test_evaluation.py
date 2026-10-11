@@ -33,9 +33,16 @@ def labels_file(tmp_path):
     return path
 
 
-def output(alarm=None, status="success", quality="readable", readings=(), text="ALARM E07", ms=100):
+TESSERACT_SOURCE = {"engine": "tesseract-5.5.0", "engine_mode": "psm6", "preprocess": "pre-v4",
+                    "reread": None, "composer": "text-v1"}
+
+
+def output(alarm=None, status="success", quality="readable", readings=(), text="ALARM E07", ms=100,
+           tesseract=None, source=TESSERACT_SOURCE):
+    """一個方法的假輸出。text 是完整全文（recognized_text）；tesseract 不給就跟 text 一樣（沒有重辨識）。"""
     data = {"alarm_code": alarm, "quality_status": quality, "quality_issues": [], "readings": list(readings),
-            "normalized_text": text}
+            "recognized_text": text, "normalized_text": text,
+            "tesseract_text": text if tesseract is None else tesseract, "text_source": source}
     return MethodOutput(data=data, status=status, processing_ms=ms, model_version="m", warnings=[])
 
 
@@ -215,6 +222,45 @@ def test_main_cer_is_whole_text_and_extra_text_counts():
     metrics = evaluation.compute_metrics(rows, {"A": output("E07", text="ALARM E07 JUNK TEXT")})
     assert metrics["cer_whole"]["errors"] == len(" JUNK TEXT")
     assert metrics["cer_line"]["errors"] == 0, "逐行的對照算法不扣多讀的字（這就是改算法的原因）"
+
+
+# ---------- 組長 10/10 第 E 點、10/11：兩種 CER，同一套正規化、同一份答案、同一組分母 ----------
+
+def test_two_cers_share_reference_normalization_and_denominator():
+    """完整文字 CER 用 recognized_text（含點陣重辨識）；Tesseract 原文 CER 用 tesseract_text；答案、字數一樣。"""
+    rows = [label("A", "development", alarm="E07", text="ALARM E07 SAT 12.0 C")]
+    outputs = {"A": output("E07", text="alarm  e07 SAT 12.0 C", tesseract="ALARM E@? SAT 12.8 C")}
+    metrics = evaluation.compute_metrics(rows, outputs)
+    assert metrics["cer_whole"]["errors"] == 0, "大小寫、多的空白由同一個正規化處理"
+    assert metrics["cer_tesseract"]["errors"] == 3
+    assert metrics["cer_whole"]["chars"] == metrics["cer_tesseract"]["chars"] == len("ALARM E07 SAT 12.0 C")
+
+
+def test_rejected_readable_photo_stays_in_both_cer_denominators():
+    """可讀照片在讀字前被誤拒：兩種 CER 都算成空字串（整段答案都算錯），不能從分母拿掉。"""
+    rows = [label("A", "development", alarm="E07", text="ALARM E07"), label("B", "development", text="SAT 1 C")]
+    outputs = {"A": output("E07", text="ALARM E07"),
+               "B": output(None, status="needs_review", quality="needs_recapture", text="", tesseract="", source=None)}
+    outputs["B"].data["tesseract_text"] = None
+    metrics = evaluation.compute_metrics(rows, outputs)
+    for key in ("cer_whole", "cer_tesseract"):
+        assert (metrics[key]["errors"], metrics[key]["chars"]) == (len("SAT 1 C"), len("ALARM E07") + len("SAT 1 C"))
+
+
+def test_tesseract_cer_needs_a_separate_run_when_the_main_engine_is_not_tesseract():
+    """主引擎不是 Tesseract（例如 Paddle）時 tesseract_text 是 null，要另外跑 Tesseract 對照，不能當成空字串。"""
+    rows = [label("A", "development", alarm="E07")]
+    paddle = output("E07", source={**TESSERACT_SOURCE, "engine": "paddleocr-3.0"})
+    paddle.data["tesseract_text"] = None
+    with pytest.raises(ValueError, match="Tesseract"):
+        evaluation.compute_metrics(rows, {"A": paddle})
+
+
+def test_report_lists_both_cers(labels_file):
+    report = evaluation.evaluate("development", labels_file=labels_file,
+                                 load=lambda row: np.zeros((2, 2, 3), np.uint8),
+                                 methods={"improved": lambda pixels: output("E07")})
+    assert "| CER（Tesseract 原文，對照） | — |" in evaluation.markdown_report(report)
 
 
 def test_relative_improvement_uses_whole_text_cer():

@@ -74,10 +74,98 @@ def test_readable_panel_outputs_contract_fields_with_boxes_on_the_original_photo
 
 
 def test_model_version_names_every_stage():
+    """這張沒有任何字被重辨識：版本照實際寫 reread-none，不能寫 dotmatrix-v4（組長 10/10 第 B 點）。"""
     result = run(ocr=fake_ocr(), thresholds=LOW)
     assert result.model_version == (f"improved+{screen.SCREEN_VERSION}+{quality.QUALITY_VERSION}+"
                                     f"{preprocess.PREPROCESS_VERSION}+tesseract-5.5.0+psm6+"
-                                    f"{dot_matrix.DOT_MATRIX_VERSION}+regex-v2+thr-test")
+                                    f"reread-none+{improved.TEXT_VERSION}+regex-v2+thr-test")
+    assert result.data["text_source"]["reread"] is None
+
+
+# ---------- 文字欄位（組長 10/10 第 E 點、10/11 定案）----------
+
+def fake_reread(changes):
+    """
+    假的點陣重辨識：changes 是 {第幾個字: (欄位, 候選字或 None, 信心)}。
+    候選字是 None 代表模板認不出來：原字保留、信心變 0、記成「沒採用」（跟 reread_fields 一樣）。
+    """
+    def reread(image, words):
+        result, log = list(words), []
+        for index, (field_name, candidate, confidence) in changes.items():
+            word = words[index]
+            adopted = candidate is not None
+            result[index] = OcrWord(text=candidate if adopted else word.text,
+                                    confidence=confidence if adopted else 0.0, bbox=word.bbox, line_id=word.line_id)
+            log.append({"field": field_name, "index": index, "engine_text": word.text,
+                        "engine_confidence": word.confidence, "candidate_text": candidate,
+                        "confidence": confidence if adopted else 0.0, "bbox": word.bbox, "adopted": adopted})
+        return result, log
+    return reread
+
+
+MISREAD_PANEL = [["RTU", "CONTROL"], ["ALARM", "E@?"], ["SAT", "12.8", "C"], ["RAT", "22.0", "C"]]
+
+
+def test_text_fields_keep_engine_text_and_record_every_reread(monkeypatch):
+    """
+    主引擎讀成 E@?、12.8；點陣認回 E07、12.0；22.0 那個字模板認不出來（沒採用）。
+    raw_text、tesseract_text 保留引擎原文；recognized_text 只在同一個位置換字；每個重辨識的字都有紀錄。
+    """
+    monkeypatch.setattr(improved, "reread_fields", fake_reread({
+        3: ("alarm_code", "E07", 0.93), 5: ("SAT.value", "12.0", 0.91), 8: ("RAT.value", None, 0.0)}))
+    result = run(ocr=fake_ocr(MISREAD_PANEL), thresholds=LOW)
+    data = result.data
+    assert_ocr_data(data, 1280, 960)
+    assert data["raw_text"] == "RTU CONTROL\nALARM E@?\nSAT 12.8 C\nRAT 22.0 C", "主引擎原文不改"
+    assert data["tesseract_text"] == data["raw_text"]
+    assert data["recognized_text"] == "RTU CONTROL\nALARM E07\nSAT 12.0 C\nRAT 22.0 C"
+    assert data["normalized_text"] == "RTU CONTROL ALARM E07 SAT 12.0 C RAT 22.0 C"
+    assert [block["text"] for block in data["text_blocks"]] == ["RTU CONTROL", "ALARM E07", "SAT 12.0 C", "RAT 22.0 C"]
+    assert data["text_blocks"][1]["confidence"] == 0.93, "行的信心用重辨識採用的字的信心"
+    assert data["alarm_code"] == "E07" and data["readings"][0]["value"] == 12.0
+    assert data["text_source"] == {"engine": "tesseract-5.5.0", "engine_mode": "psm6",
+                                   "preprocess": preprocess.PREPROCESS_VERSION,
+                                   "reread": dot_matrix.DOT_MATRIX_VERSION, "composer": improved.TEXT_VERSION}
+    rereads = data["text_rereads"]
+    assert [(r["field"], r["engine_text"], r["candidate_text"], r["adopted"], r["position"]) for r in rereads] == [
+        ("alarm_code", "E@?", "E07", True, {"line": 1, "word": 1}),
+        ("SAT.value", "12.8", "12.0", True, {"line": 2, "word": 1}),
+        ("RAT.value", "22.0", None, False, {"line": 3, "word": 1})]
+    assert all(r["method"] == dot_matrix.DOT_MATRIX_VERSION for r in rereads)
+    # 框映回原圖：面板在原圖 (320, 240)～(960, 600)
+    for r in rereads:
+        x0, y0, x1, y1 = r["bbox"]
+        assert 320 <= x0 < x1 <= 960 and 240 <= y0 < y1 <= 600
+    assert rereads[0]["bbox"] == data["alarm_box"]
+    assert f"+psm6+{dot_matrix.DOT_MATRIX_VERSION}+{improved.TEXT_VERSION}+" in result.model_version
+    assert "reread" not in result.details, "重辨識紀錄改放 data.text_rereads，不再另存一份"
+
+
+def test_low_confidence_candidates_are_kept_for_the_review_page(monkeypatch):
+    """
+    第 D 點：低信心的讀值、警報碼不進正式欄位，但候選值（值、單位、信心、位置）留在追溯細節，
+    覆核頁顯示成「需要人工確認」；不放進 API 的 data。
+    """
+    confidence = {"12.4": 0.5, "E07": 0.5}.get
+    result = run(ocr=fake_ocr(confidence=lambda text: confidence(text, 0.95)),
+                 thresholds=improved.Thresholds(alarm_code=0.8, reading=0.8))
+    withheld = {item["field"]: item for item in result.details["withheld"]}
+    assert withheld["SAT"]["candidate"] == {"name": "SAT", "value": 12.4, "unit": "C", "confidence": 0.5,
+                                            "bbox": withheld["SAT"]["candidate"]["bbox"]}
+    assert withheld["alarm_code"]["candidate"]["value"] == "E07"
+    assert result.data["alarm_code"] is None and "SAT" not in {r["name"] for r in result.data["readings"]}
+
+
+def test_text_after_reading_is_kept_when_recapture_is_needed(monkeypatch):
+    """讀完字才判定要重拍（例如反光）：保留讀到的全文與重辨識紀錄，但不輸出警報碼和讀值。"""
+    monkeypatch.setattr(improved, "reread_fields", fake_reread({3: ("alarm_code", "E07", 0.93)}))
+    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors: quality.QualityReport(
+        status="needs_recapture", issues=["glare"], advice=["避開反光"], metrics=metrics))
+    data = run(ocr=fake_ocr(MISREAD_PANEL), thresholds=LOW).data
+    assert_ocr_data(data, 1280, 960)
+    assert data["alarm_code"] is None and data["readings"] == []
+    assert data["raw_text"].startswith("RTU CONTROL\nALARM E@?") and "ALARM E07" in data["recognized_text"]
+    assert data["tesseract_text"] == data["raw_text"] and len(data["text_rereads"]) == 1
 
 
 # ---------- 信心門檻與讀不懂的欄位：不輸出、標示人工確認 ----------
@@ -139,6 +227,10 @@ def test_blank_photo_is_rejected_without_running_ocr():
     assert result.warnings[0] == improved.NEEDS_RECAPTURE_WARNING
     assert quality.ADVICE["blank"] in result.warnings
     assert_ocr_data(data, 640, 360)
+    # 讀字前被擋：文字全空、沒跑 Tesseract（docs/02 第 5.3 節）
+    assert (data["raw_text"], data["recognized_text"], data["normalized_text"]) == ("", "", "")
+    assert (data["tesseract_text"], data["text_source"], data["text_rereads"]) == (None, None, [])
+    assert "+reread-none+" in result.model_version
 
 
 def test_panel_without_equipment_words_keeps_no_text():
@@ -147,6 +239,8 @@ def test_panel_without_equipment_words_keeps_no_text():
     result = run(photo, ocr=fake_ocr([["MEETING"], ["ROOM"]]), thresholds=LOW)
     assert result.data["quality_status"] == "unrelated"
     assert result.data["raw_text"] == "" and result.data["text_blocks"] == []
+    assert result.data["recognized_text"] == "" and result.data["tesseract_text"] is None
+    assert result.data["text_source"] is None and result.data["text_rereads"] == []
     assert result.warnings[0] == improved.UNRELATED_WARNING
 
 
