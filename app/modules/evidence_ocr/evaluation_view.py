@@ -51,11 +51,17 @@ LOWER_IS_BETTER = {"cer_whole", "high_confidence_error_rate"}
 
 # 輔助指標（沒有契約門檻，用來看「拒答了多少」「擋錯了多少」）：(名稱, 從 metrics 取值的路徑)
 EXTRA_ROWS = [
+    # E 點（組長 10/11）：Tesseract 原文 CER，跟完整文字 CER 同一套正規化、同一份答案、同一組照片分母，
+    # 用來看點陣模板重辨識前後差多少。E 點之前產生的舊報告沒有這個欄位（見 OPTIONAL_KEYS）
+    ("CER（Tesseract 原文，對照）", ("cer_tesseract",)),
     ("CER（逐行，對照）", ("cer_line",)),
     ("有輸出的比例（警報碼）", ("output_rate", "alarm_code")),
     ("有輸出的比例（讀值）", ("output_rate", "readings")),
     ("可讀照片被誤拒的比例", ("readable_false_reject_rate",)),
 ]
+
+# 後來才加進評估報告的指標：舊報告沒有這個鍵時，格子寫「—」並說明原因，不當成算不出來
+OPTIONAL_KEYS = {"cer_tesseract": "舊報告沒有這個欄位"}
 
 # 品質狀態的顯示順序和中文
 QUALITY_STATUSES = ("readable", "needs_recapture", "unrelated")
@@ -142,6 +148,13 @@ def _dig(metrics: dict[str, Any], path: tuple[str, ...]) -> Any:
     return metrics
 
 
+def _extra_cell(metrics: dict[str, Any], path: tuple[str, ...]) -> dict[str, str]:
+    """輔助指標的一格；舊報告沒有這個指標時，說明是「舊報告沒有」，跟「算不出來」分開。"""
+    if path[0] in OPTIONAL_KEYS and path[0] not in metrics:
+        return {"rate": "—", "detail": OPTIONAL_KEYS[path[0]]}
+    return format_rate(_dig(metrics, path))
+
+
 def metric_rows(saved: dict[str, Any], names: list[str]) -> dict[str, list[dict[str, Any]]]:
     """
     指標表：每一列是一個指標，每一欄是一個方法。
@@ -153,7 +166,7 @@ def metric_rows(saved: dict[str, Any], names: list[str]) -> dict[str, list[dict[
         "cells": [format_rate(metrics[name].get(key)) for name in names],
         "meets": meets_target(key, metrics[names[0]].get(key)),
     } for key, label, target in CONTRACT_ROWS]
-    extra = [{"label": label, "cells": [format_rate(_dig(metrics[name], path)) for name in names]}
+    extra = [{"label": label, "cells": [_extra_cell(metrics[name], path) for name in names]}
              for label, path in EXTRA_ROWS]
     latency = [{"label": "單張處理時間 p95（毫秒）", "target": "≤ 5000（Mac）",
                 "cells": [{"rate": str(metrics[name]["latency_ms"]["p95"]), "detail": "非 Mac，只供參考"}

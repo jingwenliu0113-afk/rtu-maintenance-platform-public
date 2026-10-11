@@ -106,6 +106,29 @@ def test_quality_matrix_is_shown():
         assert f">{count}<" in page
 
 
+def test_tesseract_cer_row_is_shown_when_saved(monkeypatch, tmp_path):
+    """
+    E 點（組長 10/11）之後，metrics.json 多一個 cer_tesseract（Tesseract 原文 CER，跟完整文字 CER 同一套正規化與分母）。
+    評估頁要多一列顯示它。
+    """
+    report = saved("validation")
+    report["methods"]["improved"]["metrics"]["cer_tesseract"] = {"errors": 123, "chars": 1159, "rate": 0.1061}
+    (tmp_path / "validation").mkdir()
+    (tmp_path / "validation" / "metrics.json").write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setattr(evaluation_view, "REPORTS_DIR", tmp_path)
+    page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved"}).text
+    assert "Tesseract 原文" in page
+    assert "10.6%" in page and "123/1159 字" in page
+
+
+def test_old_report_without_tesseract_cer_still_shows():
+    """E 點之前產生的舊報告沒有 cer_tesseract：頁面照樣打得開，那一格寫「—」並說明舊報告沒有這個欄位。"""
+    assert "cer_tesseract" not in saved("validation")["methods"]["improved"]["metrics"]
+    page = login("supervisor_a").get(PAGE, params={"split": "validation", "method": "improved"})
+    assert page.status_code == 200
+    assert "Tesseract 原文" in page.text and "舊報告沒有這個欄位" in page.text
+
+
 def test_missing_results_show_how_to_produce_them(monkeypatch, tmp_path):
     monkeypatch.setattr(evaluation_view, "REPORTS_DIR", tmp_path)
     page = login("supervisor_a").get(PAGE, params={"split": "validation"})
