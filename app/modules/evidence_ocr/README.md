@@ -36,6 +36,9 @@ python -m app.modules.evidence_ocr.evaluation --split validation
 - holdout 只在最後由組長正式評分時跑（`--split holdout --final-holdout`），跑過就不能再調任何規則或門檻。
 - 評估報告：逐張輸出存在 `runtime\m2_evaluation\`（只留自己電腦）；加 `--publish` 另存要提交的版本到 `reports\<split>\`。
 - 第 5 步評估報告：[REPORT.md](REPORT.md)
-- 點陣模板抄自產生器的字型定義，換廠牌、換字型要換字型表（見 `dot_matrix.py`、TODO.md）。
+- 點陣模板是新增的辨識方法，抄自產生器的字型定義，換廠牌、換字型要換字型表（見 `dot_matrix.py`、TODO.md）。
+- 文字欄位（docs/02 第 4.2 節）：`raw_text`／`tesseract_text` 是 Tesseract 原文；`recognized_text` 是點陣模板在同一個位置換字後的完整全文；
+  每個重辨識的字記在 `text_rereads`。評估報兩種 CER：完整文字（`recognized_text`，主要）和 Tesseract 原文（對照），
+  同一個正規化、同一份答案、同一組照片分母。
 
 安裝、啟動、測試與限制的完整說明，第 8 步再補齊。

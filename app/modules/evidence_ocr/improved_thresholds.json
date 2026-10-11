@@ -1,12 +1,11 @@
 {
-  "version": "thr-dm-v3",
-  "note": "點陣分支 2026-10-09 選的，原名 thr-v3，跟 PR #63 的 thr-v3（0.00／0.85）撞名，2026-10-11 合併時改名。合併 quality-v4 後管線已變，要在 E／D 點固定後用 validation 重選 thr-v4。",
+  "version": "thr-v4",
   "alarm_code": 0.0,
   "reading": 0.0,
   "selected_on": "validation",
-  "selected_at": "2026-10-09T12:40:49+00:00",
+  "selected_at": "2026-10-11T00:25:48+00:00",
   "rule": "信心 ≥ 門檻才輸出；選『輸出欄位錯誤率 ≤ 5%』的門檻中最小的（grid 0.05）",
-  "pipeline": "improved+screen-v2+quality-v3+pre-v3+(engine)+psm6+dotmatrix-v4+regex-v2",
+  "pipeline": "improved+screen-v2+quality-v4+pre-v4+(engine)+psm6+dotmatrix-v4+text-v1+regex-v2",
   "images": 20,
   "data_fingerprint": "f2451a7d95567c75d782b044a1f05539aa4597c22f2f7646d22bf832611588fe",
   "tables": {
