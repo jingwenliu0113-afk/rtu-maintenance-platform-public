@@ -126,7 +126,8 @@ def create_decision_suggestion(case_id: str, body: DecisionSuggestionRequest,
         for record in (intake, *photos, fault_analysis, knowledge_answer)
     ]
 
-    suggestion = agent.suggest(intake, fault_analysis, knowledge_answer, method=body.method)
+    suggestion = agent.suggest(intake, fault_analysis, knowledge_answer, method=body.method,
+                               photos=[photo["data"] for photo in photos])
     record = store.save_suggestion(case_id, suggestion, evidence_refs, suggestion["model_version"], actor, request_id)
     return SuccessEnvelope(
         request_id=request_id,

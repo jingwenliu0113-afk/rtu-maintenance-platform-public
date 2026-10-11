@@ -266,14 +266,16 @@ def _citations_of(action: str, actions: list[dict[str, Any]]) -> list[str]:
 
 
 def suggest(intake: dict[str, Any], fault_analysis: dict[str, Any], knowledge_answer: dict[str, Any],
-            method: str = "llm") -> dict[str, Any]:
+            method: str = "llm", photos: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """
     產生工單建議。三個參數是上游紀錄（有 id、version、data）。
+    photos：M2 照片的 data（view evidence_current）。只交給規則版寫進說明、加警告（只用人工確認過的值），
+    不放進模型的輸入：模型輸入維持選型時的格式。
     method="llm"：AI 版；模型不能用或輸出不合格時，自動改用規則版的固定模板（fallback_used=True）。
     method="rule_baseline"：只用規則版（比較用），不叫模型。
     回傳的建議一定有 method、fallback_used、model_version；AI 版另外有 agent_trace（每次呼叫的原始輸出與問題）。
     """
-    rule = baseline.suggest(intake["data"], fault_analysis["data"], knowledge_answer["data"])
+    rule = baseline.suggest(intake["data"], fault_analysis["data"], knowledge_answer["data"], photos)
     rule = {**rule, "fallback_used": False, "model_version": baseline.RULES_VERSION}
     if method == "rule_baseline":
         return rule

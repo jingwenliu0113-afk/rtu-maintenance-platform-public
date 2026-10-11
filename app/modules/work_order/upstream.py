@@ -2,7 +2,7 @@
 M5 工單流程 — 讀取上游結果（M1 報修、M2 證據、M3 故障分析、M4 查手冊）
 
 先找記憶體裡登記的紀錄（第 4 步起給測試和展示用）；沒有登記的，到共用資料表找真的（第 8 步）：
-M1 case_inputs、M3 fault_analyses、M4 knowledge_answers。M2 的照片還沒寫進共用資料表 evidence，等 M2 接上資料庫再加。
+M1 case_inputs、M2 照片的 view evidence_current（#85）、M3 fault_analyses、M4 knowledge_answers。
 引用的紀錄必須屬於同一個案件；找不到、或是別的案件的，一律回 404，
 也不透露那個 ID 到底存不存在（docs/06 第 5.2 節）。
 """
@@ -18,10 +18,12 @@ from app.modules.work_order.state_machine import MODULE
 
 RECORD_TYPES = ("intake", "evidence", "fault_analysis", "knowledge_answer")
 
-# 真的紀錄在共用資料表的哪裡：(資料表, ID 欄位, 版本, 內容)。版本：M1 用報修的版本號、M3 用模型版本、M4 用索引版本。
+# 真的紀錄在共用資料表的哪裡：(資料表, ID 欄位, 版本, 內容)。版本：M1 用報修的版本號、M3 用模型版本、M4 用索引版本、
+# M2 用照片的修訂版號（重新辨識、人工覆核都會加一，組長 10/11）；evidence_current 的 data 分開放模型原始結果和人工有效值。
 # M4 的回答、回答狀態和拒答原因存在欄位裡，一起放進內容（M5 的規則版和 AI 版都看 answer_status）。
 _TABLES = {
     "intake": ("case_inputs", "case_input_id", "'intake-v' || version", "data"),
+    "evidence": ("evidence_current", "evidence_id", "'evidence-v' || revision", "data"),
     "fault_analysis": ("fault_analyses", "fault_analysis_id", "model_version", "data"),
     "knowledge_answer": ("knowledge_answers", "knowledge_answer_id", "coalesce(index_version, model_version)",
                          "data || jsonb_build_object('query', query, 'answer', answer, "

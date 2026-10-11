@@ -78,6 +78,8 @@ WARNING_MESSAGES = {
     "low_confidence": "故障分析信心不足：需要主管確認，不能當成已確認的故障",
     "missing_upstream_data": "上游資料不完整：已標出要補的欄位，沒有自行補值",
     "knowledge_insufficient": "查手冊沒有足夠依據：只列通用檢查項目，不可自行編寫維修步驟",
+    "evidence_unreviewed": "照片辨識結果還沒有人工確認：工單沒有採用照片上的警報碼和讀數，請先完成覆核",
+    "evidence_recapture": "照片品質不足、要重拍：工單沒有採用照片內容，請報修人重拍",
 }
 
 MISSING = "（缺，待補）"
@@ -100,9 +102,44 @@ def _missing_intake_fields(intake: dict[str, Any]) -> list[str]:
     return missing
 
 
+def _number(value: Any) -> str:
+    """讀數照原值寫：13.9 → "13.9"、100.0 → "100"；不是數字就原樣轉成文字（不因為格式怪就讓建議失敗）。"""
+    return f"{value:g}" if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+
+
+def _photo_summary(photos: list[dict[str, Any]]) -> tuple[str | None, list[str]]:
+    """
+    M2 照片（view evidence_current 的 data）寫進說明的那一行，和要加的警告（組長 10/10：M5 用有效值，不能冒充確認）。
+    只有人工確認或修正過的照片才採用，而且用人工的有效值（effective_result）；機器讀的值（model_result）一律不寫，
+    免得被當成已確認。要重拍的、還沒確認（或被駁回）的只算張數、加警告。
+    """
+    if not photos:
+        return None, []
+    parts: list[str] = []
+    recapture = [photo for photo in photos if photo.get("quality_status") == "needs_recapture"]
+    usable = [photo for photo in photos if photo not in recapture]
+    reviewed = [photo for photo in usable if not photo.get("needs_human_review") and photo.get("effective_result")]
+    unreviewed = [photo for photo in usable if photo not in reviewed]
+    for photo in reviewed:
+        result = photo["effective_result"]
+        values = [f"警報 {result['alarm_code']}" if result.get("alarm_code") else "沒有警報碼"]
+        values += [f"{item.get('name')} {_number(item.get('value'))} {item.get('unit') or ''}".strip()
+                   for item in result.get("readings") or []]
+        parts.append(f"{'、'.join(values)}（人工確認過）")
+    if unreviewed:
+        parts.append(f"{len(unreviewed)} 張沒有人工確認，沒有採用")
+    if recapture:
+        parts.append(f"{len(recapture)} 張要重拍，沒有採用")
+    codes = (["evidence_unreviewed"] if unreviewed else []) + (["evidence_recapture"] if recapture else [])
+    return f"照片辨識：{'；'.join(parts)}", codes
+
+
 def suggest(intake: dict[str, Any] | None, fault_analysis: dict[str, Any] | None,
-            knowledge_answer: dict[str, Any] | None) -> dict[str, Any]:
-    """依規則表產生工單建議。上游缺的東西只標出來，不猜。"""
+            knowledge_answer: dict[str, Any] | None, photos: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """
+    依規則表產生工單建議。上游缺的東西只標出來，不猜。
+    photos：M2 照片（view evidence_current 的 data）；只補說明和警告，不改優先級和檢查清單。沒有照片時跟原本一模一樣。
+    """
     intake = intake or {}
     fault_analysis = fault_analysis or {}
     knowledge_answer = knowledge_answer or {}
@@ -130,6 +167,8 @@ def suggest(intake: dict[str, Any] | None, fault_analysis: dict[str, Any] | None
     grounded = knowledge_answer.get("answer_status") == "grounded"
     if not grounded:
         warning_codes.append("knowledge_insufficient")
+    photo_line, photo_codes = _photo_summary(photos or [])
+    warning_codes += photo_codes
 
     # 固定表單：上游欄位直接帶入，缺的就寫「缺，待補」，不自己補值
     confidence = fault_analysis.get("confidence")
@@ -141,6 +180,7 @@ def suggest(intake: dict[str, Any] | None, fault_analysis: dict[str, Any] | None
         f"設備：{intake.get('asset_id') or intake.get('asset_description') or MISSING}",
         f"故障分析：{fault_text}",
         f"手冊查證：{knowledge_answer.get('answer') if grounded else '沒有足夠依據，請主管確認'}",
+        *([photo_line] if photo_line else []),
     ])
 
     return {
