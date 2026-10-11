@@ -27,11 +27,54 @@ def test_refuses_the_demo_database(monkeypatch, capsys):
 
 
 def test_saved_mac_runs_passed_every_check():
-    """提交進 repo 的正式 Mac 結果：每一份都寫明 commit、索引、模型，而且 22 項檢查都通過（沒過的不能假裝通過）。"""
+    """提交進 repo 的正式 Mac 結果：每一份都寫明 commit、索引、模型，而且每一項檢查都通過（沒過的不能假裝通過）。
+    連跑的結果（runs）每一次都要算：一次沒過，整份就是沒過。"""
     reports = sorted((ROOT / "reports" / "golden_case").glob("*.json"))
     assert reports, "至少要有一份正式 Mac 的結果"
     for path in reports:
         report = json.loads(path.read_text(encoding="utf-8"))
         assert report["git_commit"] and report["index_version"] and report["llm"]["digest"], path.name
-        assert report["passed"] == all(check["passed"] for check in report["checks"]), path.name
+        runs = report.get("runs") or [report]
+        for run in runs:
+            assert run["passed"] == (all(check["passed"] for check in run["checks"]) and not run.get("error")), path.name
+        assert report["passed"] == all(run["passed"] for run in runs), path.name
         assert report["passed"], f"{path.name} 有沒過的項目"
+
+
+# ---------- 斷網連跑（docs/09：正式 Mac 斷網連跑 10 次 Golden Case，沒有外部依賴） ----------
+
+def test_external_network_check(monkeypatch):
+    """每次跑之前、之後都試連外面（DNS 和 1.1.1.1:443）：都連不上算斷網，連得上任何一個就算有網路。"""
+    def refuse(*args, **kwargs):
+        raise OSError("network is unreachable")
+
+    monkeypatch.setattr(golden_run.socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(golden_run.socket, "create_connection", refuse)
+    assert golden_run.external_network() == "offline"
+
+    class Connected:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(golden_run.socket, "create_connection", lambda *args, **kwargs: Connected())
+    assert golden_run.external_network() == "online"
+
+
+def test_repeat_options():
+    args = golden_run.parse_args(["--repeat", "10", "--start-delay", "180", "--require-offline"])
+    assert (args.repeat, args.start_delay, args.require_offline) == (10, 180, True)
+    default = golden_run.parse_args([])
+    assert (default.repeat, default.start_delay, default.require_offline) == (1, 0, False)
+
+
+def test_require_offline_fails_a_run_that_had_network():
+    """要求斷網時，跑的前後只要連得上外面，這次就算沒過（才能證明真的是斷網跑的）。"""
+    run = golden_run.Run()
+    golden_run.check_network(run, "online", "offline", require_offline=True)
+    assert [check["passed"] for check in run.checks] == [False]
+    run = golden_run.Run()
+    golden_run.check_network(run, "offline", "offline", require_offline=True)
+    assert [check["passed"] for check in run.checks] == [True]
+    run = golden_run.Run()
+    golden_run.check_network(run, "online", "online", require_offline=False)
+    assert run.checks == []
