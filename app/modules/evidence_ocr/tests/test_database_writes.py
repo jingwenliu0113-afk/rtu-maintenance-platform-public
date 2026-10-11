@@ -19,6 +19,7 @@ import pytest
 from app.common import audit, db
 from app.common.auth import DEMO_ACCOUNTS
 from app.common.cases import get_case_view
+from app.common.errors import ApiError
 from app.modules.evidence_ocr import evidence_store, ocr_engine, router
 from app.modules.evidence_ocr.tests.m2_images import png_bytes
 from app.modules.evidence_ocr.tests.test_access_database import new_case
@@ -340,3 +341,25 @@ def test_current_view_gives_corrected_value_with_source():
     assert data["effective_result"]["alarm_code"] == "E08" and data["model_result"]["alarm_code"] == "E07"
     assert (data["value_source"], data["reviewed_by"]) == ("human_review", "supervisor_a")
     assert data["review_id"] is not None and data["ocr_result_id"] is not None
+
+
+def test_m5_reads_evidence_current_with_its_usual_query(monkeypatch):
+    """
+    PR 提案給 M5 的那一行接上 upstream._TABLES 之後，M5 照它平常的查法（單筆、同案件列表，
+    ORDER BY created_at DESC）讀得到；別的案件的照片一律 404（組長 10/11 審 #85 第 1 點）。
+    這裡只在測試裡暫時加上那一行，M5 的程式由組長改。
+    """
+    from app.modules.work_order import upstream
+
+    monkeypatch.setitem(upstream._TABLES, "evidence",
+                        ("evidence_current", "evidence_id", "'rev-' || revision", "data"))
+    case_id, other_case = new_case(), new_case()
+    supervisor, first = uploaded_and_read(case_id)
+    second = upload(supervisor, case_id)
+
+    record = upstream.get("evidence", first, case_id)
+    assert (record["id"], record["case_id"], record["version"]) == (first, case_id, "rev-1")
+    assert record["data"]["needs_human_review"] is True and record["data"]["effective_result"] is None
+    assert [item["id"] for item in upstream.list_for_case("evidence", case_id)] == [second, first], "新的在前"
+    with pytest.raises(ApiError):
+        upstream.get("evidence", first, other_case)

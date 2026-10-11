@@ -22,12 +22,13 @@ import pytest
 
 from app.common import db
 from app.common.errors import ApiError
-from app.modules.evidence_ocr import access
+from app.modules.evidence_ocr import access, evidence_db
 
 # 會碰到照片資料（evidence_store）的測試檔
 PHOTO_TEST_MODULES = frozenset({
-    "test_access", "test_evidence_flow", "test_evidence_store", "test_improved", "test_ocr_concurrency",
-    "test_pages", "test_review", "test_review_concurrency", "test_router",
+    "test_access", "test_evaluation_page", "test_evidence_flow", "test_evidence_store", "test_fallbacks", "test_improved",
+    "test_manual_screen", "test_ocr_concurrency", "test_pages", "test_review", "test_review_concurrency",
+    "test_review_display", "test_router",
 })
 
 # 假案件：case_id → 狀態、報修者、被指派的技師
@@ -78,8 +79,19 @@ def fake_case_access(request, monkeypatch):
     if "use_test_database" in request.fixturenames:
         return
     monkeypatch.setattr(access, "lookup_case", fake_lookup_case)
-    if request.module.__name__.rsplit(".", 1)[-1] in PHOTO_TEST_MODULES:
+    module = request.module.__name__.rsplit(".", 1)[-1]
+    if module in PHOTO_TEST_MODULES:
         insert_fake_cases(request.getfixturevalue("use_test_database"))
+    else:
+        # 不在清單裡的測試不准碰照片資料（不然會連到本機的展示資料庫，或在 CI 一片紅還看不出原因）
+        def not_allowed():
+            raise PhotoDataNeedsTestDatabase(f"{module} 碰到照片資料：請把它加進 conftest.py 的 PHOTO_TEST_MODULES")
+
+        monkeypatch.setattr(evidence_db, "connection", not_allowed)
+
+
+class PhotoDataNeedsTestDatabase(Exception):
+    """不在 PHOTO_TEST_MODULES 的測試碰到照片資料（故意不是資料庫錯誤，頁面不會把它當成「暫時連不上」吞掉）。"""
 
 
 def insert_fake_cases(url: str) -> None:

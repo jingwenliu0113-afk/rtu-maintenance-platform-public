@@ -5,7 +5,7 @@
 --   SHA-256 只代表原圖，看不出內容有沒有被修正；M5 引用照片時記 revision，才不會核准到舊的資料。
 -- - ocr_reviews：人工覆核，一次一列，連到被覆核的那次 OCR。模型的原始結果（ocr_results.data）不改，
 --   ocr_results.review_status 跟覆核紀錄、稽核紀錄、修訂版號在同一個交易一起更新。只能新增，不能修改或刪除。
--- - evidence_current：每張照片一列，給 M5 等後續模組讀「現在的有效值」。
+-- - evidence_current：每張照片一列（evidence_id、case_id、revision、data、created_at），給 M5 等後續模組讀「現在的有效值」。
 --   只有 confirmed、corrected 才有 effective_result；未覆核、駁回、要求重拍時是 null、needs_human_review 是 true，
 --   模型讀到的值只放在 model_result，不會冒充確認過的結果（docs/02 第 5.5 節）。
 
@@ -68,7 +68,8 @@ SELECT e.evidence_id,
            'review_id', r.review_id,
            'reviewed_by', r.reviewer_id,
            'reviewed_at', r.created_at
-       ) AS data
+       ) AS data,
+       e.created_at                    -- 照片上傳時間；M5 讀上游紀錄時用它排序（新的在前）
 FROM evidence e
 LEFT JOIN LATERAL (SELECT * FROM ocr_results WHERE evidence_id = e.evidence_id
                    ORDER BY created_at DESC LIMIT 1) o ON true

@@ -101,9 +101,15 @@ def menu_for(actor: Actor, active: str) -> list[dict[str, Any]]:
     return [{"name": name, "links": links} for name, links in groups.items()]
 
 
-def _pending_count(actor: Actor) -> int:
-    """主管看得到的待覆核張數（選單上的數字）。"""
-    return sum(1 for row in _visible_rows(actor)[0] if row["group"] == "pending")
+def _pending_count(actor: Actor) -> int | None:
+    """
+    主管看得到的待覆核張數（選單上的數字）。要查照片資料庫；連不上就不顯示張數（回 None），
+    頁面照樣打得開：不需要照片資料的頁面（例如評估頁）不能因為選單的數字整頁壞掉（組長 10/11 審 #85 第 2 點）。
+    """
+    try:
+        return sum(1 for row in _visible_rows(actor)[0] if row["group"] == "pending")
+    except Exception:                                   # 資料庫連不上（503）或其他讀取錯誤：只是少一個數字
+        return None
 
 
 def _page(request: Request, template: str, actor: Actor, active: str, context: dict[str, Any],
