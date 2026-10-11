@@ -251,7 +251,7 @@
       "input": {
         "sensor_fragment": "inputs/m3_sensor_fragment_unknown.json"
       },
-      "expected": "M3 標成低信心或 unknown；M5 的草稿加警告，不寫成已確認的故障"
+      "expected": "M3 正式判斷採規則版，這個反例判為送風溫度感測器偏移；AI 第二意見信心不足，應標示低信心並需人工確認；M5 的草稿加警告，不寫成已確認的故障"
     },
     {
       "kind": "rag_no_evidence",
