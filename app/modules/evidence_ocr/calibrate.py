@@ -48,7 +48,9 @@ SPLIT = "validation"                 # 寫死：信心門檻只能用驗證組�
 GRID = [round(step * 0.05, 2) for step in range(21)]       # 0.00、0.05、…、1.00
 MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限（契約第 9 節高信心錯誤率 ≤ 5%）
 # thr-v1：quality-v2 時選的；thr-v2：品質檢查換成 quality-v3 後重選（組長 10/10：母體不一樣了）；
-# thr-v3：品質檢查換成 quality-v4（找不到螢幕改 needs_recapture）後照同一條規則重選
+# thr-v3：品質檢查換成 quality-v4（找不到螢幕改 needs_recapture）後照同一條規則重選。
+# 2026-10-11 回補警報衝突處理（gate-v2，組長 10/11）後照同一條規則再跑一次：候選、統計表、數值（0.00／0.85）都相同，
+# 只更新記錄的 pipeline（多 gate-v2）和校準時間，名稱維持 thr-v3（validation 使用次數 +1）
 THRESHOLDS_VERSION = "thr-v3"
 
 
