@@ -84,11 +84,19 @@ class EvidenceOcrRequest(BaseModel):
     格式 [[x, y], [x, y], [x, y], [x, y]]，從哪個角開始、什麼順序都可以，存下來一律排成左上、右上、右下、左下。
     點數或格式不對回 400 INVALID_REQUEST；超出照片、連不成四邊形、框太小回 400 INVALID_SCREEN_REGION。
     """
+    # 為什麼 screen_region 先收成「任何值」（Any），格式在端點裡才檢查：FastAPI 會在進端點之前先驗證 body，
+    # 格式不對直接回 400，沒權限的人也會先拿到 400、知道座標哪裡錯。組長 10/11（#80 複查）：要先檢查角色、案件與
+    # 上傳者權限，再驗證座標，所以點數、數字的檢查放到權限之後（_check_screen_region）。
+    # OpenAPI 上照樣寫出正確的格式（json_schema_extra）。
     model_config = ConfigDict(json_schema_extra={"examples": [{"screen_region": [[120, 80], [920, 85], [900, 620], [130, 610]]}]})
 
-    screen_region: list[Annotated[list[float], Field(min_length=2, max_length=2)]] | None = Field(
-        default=None, min_length=4, max_length=4,
-        description="選填。人工框的螢幕四個角（原圖座標 [x, y]）；不給就自動找螢幕。")
+    screen_region: Any = Field(
+        default=None,
+        description="選填。人工框的螢幕四個角（原圖座標 [x, y]）；不給就自動找螢幕。權限檢查通過後才驗證格式。",
+        json_schema_extra={"anyOf": [{"type": "array", "minItems": 4, "maxItems": 4,
+                                      "items": {"type": "array", "minItems": 2, "maxItems": 2,
+                                                "items": {"type": "number"}}},
+                                     {"type": "null"}]})
 
 
 class EvidenceReviewRequest(BaseModel):
@@ -510,6 +518,9 @@ def _check_screen_region(points: list[list[float]], pixels: Any) -> Any:
     try:
         return screen.check_manual_region(points, width, height)
     except screen.ManualRegionError as error:
+        if error.reason == "bad_shape":         # 點數不對、不是數字：跟共用的格式錯誤一樣回 INVALID_REQUEST
+            raise ApiError(400, "INVALID_REQUEST", error.message, module=MODULE,
+                           details={"fields": [{"field": "body.screen_region", "problem": "bad_shape"}]}) from None
         raise ApiError(400, "INVALID_SCREEN_REGION", error.message, module=MODULE,
                        details={"reason": error.reason, "width": width, "height": height}) from None
 

@@ -12,6 +12,7 @@ fixtures/golden_case_001/golden_case.json 要符合：
 - 步驟 2 的預期欄位只用 M1 的輸出欄位（docs/01 第 4.2 節）：畫面才看得到的地點名稱寫在 must_see；影響程度的預期是 M1 負責人確認的 medium
 - 草稿（draft）要寫明還缺什麼（待補的素材，或 pending 裡待負責人確認的事）；定稿（final）時素材都要到齊、都有雜湊，pending 也要清空
 - 步驟 5 的問題和「手冊沒有依據」的反例，就是 M4 評估題裡開發用的題目；步驟 5 要引用的頁碼跟評估題一樣
+- M4 的 pending（定稿前在 Mac 用 Golden 流程帶 M3 標籤再確認）2026-10-11 已確認，從 pending 拿掉，README 記下結果
 - 步驟 3 的面板圖跟步驟 4 的感測片段說的是同一件事：讀數一樣（外氣風門卡在全開）
 - 面板的警報碼是 M2 開發用的示範代碼，而且手冊裡沒有（拿去查手冊不會查到不相干的真實故障）
 - 面板圖是程式畫的，重畫一次內容一模一樣；故障分析由主管執行
@@ -236,3 +237,13 @@ def test_m1_expected_fields_are_intake_output_fields():
     assert set(expected["fields"]) <= output_names, f"不是 M1 輸出欄位：{sorted(set(expected['fields']) - output_names)}"
     assert expected["fields"]["impact_level"] == "medium"
     assert any("桃園辦公室" in item for item in expected["must_see"]), "地點名稱要寫在 must_see（畫面顯示）"
+
+
+def test_m4_pending_confirmed_with_golden_flow():
+    """M4 的 pending：定稿前在正式 Mac 用 Golden 流程（帶 M3 故障標籤）再確認 M4-Q-001、M4-Q-041。
+    2026-10-11 確認：M3 規則版判 oa_damper_stuck；Q-001 grounded、引用第 64、144 頁；Q-041 拒答（insufficient_evidence）。
+    確認完就從 pending 拿掉，README 記下日期和結果，免得之後的人以為還沒確認。"""
+    case = load()
+    assert not [item for item in case.get("pending", []) if item["owner"] == "M4"], "M4 的 pending 10/11 已確認，要拿掉"
+    readme = (FIXTURE / "README.md").read_text(encoding="utf-8")
+    assert "10/11" in readme and "Golden 流程" in readme and "第 64、144 頁" in readme, "README 要記下 10/11 的確認結果"

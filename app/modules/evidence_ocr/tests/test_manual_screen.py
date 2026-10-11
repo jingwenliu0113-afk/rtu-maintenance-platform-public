@@ -290,6 +290,41 @@ def test_framing_needs_the_same_permission_as_ocr(monkeypatch, account_id, statu
     assert response.status_code == status
 
 
+BAD_FORMATS = [
+    [[320, 240], [960, 240], [960, 600]],                   # 點數不對
+    [[320, 240], ["x", 240], [960, 600], [320, 600]],       # 座標不是數字
+    [[320, 240, 1], [960, 240], [960, 600], [320, 600]],    # 一個點有 3 個數
+    "not-a-list",                                           # 根本不是點的清單
+]
+
+
+@pytest.mark.parametrize("account_id, status", [("technician_a", 403), ("auditor", 403), ("reporter_b", 404)])
+@pytest.mark.parametrize("region", BAD_FORMATS)
+def test_permission_is_checked_before_the_region_format(monkeypatch, account_id, status, region):
+    """
+    組長 10/11（#80 複查）：先檢查角色、案件與上傳者權限，再驗證框選座標。
+    沒權限的人傳錯誤點數或非數字座標，仍回 403（角色不能辨識）／404（看不到案件），不能先回 400，
+    也不能留下 OCR 紀錄。
+    """
+    use_ocr(monkeypatch, fake_ocr())
+    evidence_id, _ = upload_and_ocr(login("supervisor_a"), panel_photo()[0])
+    response = login(account_id).post(ocr_url(evidence_id), json={"screen_region": region})
+    assert response.status_code == status, response.text
+    assert len(evidence_store.load_record(evidence_id)["ocr_results"]) == 1
+
+
+@pytest.mark.parametrize("region", BAD_FORMATS)
+def test_bad_format_from_someone_allowed_is_still_400(monkeypatch, region):
+    """有權限但格式錯誤：維持 400 INVALID_REQUEST，不留紀錄。"""
+    use_ocr(monkeypatch, fake_ocr())
+    browser = login("supervisor_a")
+    evidence_id, _ = upload_and_ocr(browser, panel_photo()[0])
+    response = browser.post(ocr_url(evidence_id), json={"screen_region": region})
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "INVALID_REQUEST"
+    assert len(evidence_store.load_record(evidence_id)["ocr_results"]) == 1
+
+
 def test_uploader_can_frame_their_own_photo(monkeypatch):
     use_ocr(monkeypatch, fake_ocr())
     browser = login("reporter_a")

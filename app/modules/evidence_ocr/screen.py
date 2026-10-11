@@ -583,7 +583,10 @@ def check_manual_region(points: Any, width: int, height: int) -> np.ndarray:
          排好後要是嚴格凸四邊形（_is_strictly_convex）；有點重疊、三點在一直線上、凹四邊形 → 擋下
       4. 面積至少占照片 MANUAL_MIN_AREA_RATIO、每一邊至少 MANUAL_MIN_SIDE 像素
     """
-    pts = np.asarray(points, dtype=np.float64)
+    try:
+        pts = np.asarray(points, dtype=np.float64)
+    except (TypeError, ValueError):                 # 不是數字（例如 "x"）、每個點的數字個數不一樣、根本不是清單
+        raise ManualRegionError("bad_shape") from None
     if pts.shape != (4, 2) or not np.all(np.isfinite(pts)):
         raise ManualRegionError("bad_shape")
     if (pts[:, 0] < 0).any() or (pts[:, 0] > width).any() or (pts[:, 1] < 0).any() or (pts[:, 1] > height).any():

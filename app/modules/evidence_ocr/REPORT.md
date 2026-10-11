@@ -191,7 +191,8 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 
 **thr-v4（2026-10-11，E／D 點固定後）**：
 
-- 追溯（`improved_thresholds.json`）：最後一次校準 `2026-10-11T03:51:49+00:00`（gate-v2 修正後照規則重跑），
+- 追溯（`improved_thresholds.json`）：最後一次校準 `2026-10-11T07:20:56+00:00`（#79：m2-step5-accuracy 同步 main、
+  把關規則合成 gate-v2 後照規則重跑；第 6 步分支稍早 03:51:49 那次結果相同，門檻檔改用 #79 最新那份，避免退回較早的紀錄），
   管線 `improved+screen-v2+quality-v4+pre-v4+(engine)+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2`，
   validation 20 張，資料指紋 `f2451a7d…88fe`。數值跟前幾次相同，所以名稱保留 thr-v4（組長 10/11 同意）。
   人工框選螢幕不影響門檻（校準只跑自動找螢幕的改良版）。
