@@ -1,6 +1,6 @@
-# M2 設備畫面與警報碼 OCR｜第 5 步評估報告
+# M2 設備畫面與警報碼 OCR｜評估報告
 
-> **狀態：開發期報告，只含 development 和 validation。** 正式分數由組長用鎖定的 holdout 執行：
+> **狀態：第 8 步定稿中，只含 development 和 validation。** 正式分數由組長用鎖定的 holdout 執行：
 > `python -m app.modules.evidence_ocr.evaluation --split holdout --final-holdout`，
 > 跑完後把結果填進最下方「正式分數」一節。owner 開發期間沒有跑過 holdout。
 >
@@ -16,6 +16,35 @@
 - 重跑：`python -m app.modules.evidence_ocr.evaluation --split development --publish`（validation 同理；結果在 `reports/`）
 
 ## 1. 資料怎麼用
+
+### 資料數量
+
+**120 個獨立來源，另產生 0 張變化圖**（`data_factory/releases/draft-v001/m2/labels.jsonl`，120 筆的 `source_scene_id` 都不同，
+沒有任何一筆有 `augmentation`；評估和門檻都只用這 120 張，沒有用程式另外做模糊、旋轉、反光的變化圖）。
+
+| 種類 | 張數 | 來源 |
+|---|---:|---|
+| 乾淨畫面 | 60 | 自製合成（`data_factory/generators/generate_m2.py`），無第三方版權 |
+| 手機實拍畫面 | 30 | 把產生器做的拍攝目標全螢幕顯示，用手機實拍（拍攝說明見 `CAPTURE.md`） |
+| 負例（應重拍或無關） | 30 | 自製合成 12、手機實拍 18（自行拍攝，無第三方版權） |
+| 合計 | 120 | 合成 72、實拍 48 |
+
+資料以自製合成畫面和有限的手機實拍為主，不能代表其他廠牌、字型、面板或現場光線（docs/02 第 6.3 節）。
+
+### 切分方式與防止資料洩漏（docs/02 第 6.2 節）
+
+| 切分 | 乾淨 | 手機 | 負例 | 合計 | 畫面版面 | 警報碼 |
+|---|---:|---:|---:|---:|---|---|
+| development | 40 | 15 | 15 | 70 | A 版面（A0～A2 配色） | 無、E07、E12、E23 |
+| validation | 10 | 5 | 5 | 20 | A 版面（A0～A2 配色） | 無、E07、E12、E23 |
+| holdout | 10 | 10 | 10 | 30 | **B 版面（B3、B4 配色）** | **無、E05、E18、E31** |
+
+- 切分在產生資料時就固定（`generate_m2.py` 的 `_split_for`、`_template_for`），寫在每一筆的 `split`；之後沒有改過。
+- holdout 用**開發和驗證都沒出現過的畫面版面、配色和警報碼**，手機照片也是另一個拍攝批次（`capture_batch = holdout`）：
+  測得到方法換了沒見過的畫面還能不能用，而不是背下開發組的畫面。
+- 每張照片一個獨立來源，沒有衍生圖；如果之後加變化圖，要跟來源放在同一個切分（`data_factory/README.md`），不算新樣本。
+
+### 每個切分怎麼用
 
 | 切分 | 張數 | 用途 | 這次怎麼用 |
 |---|---:|---|---|
@@ -168,7 +197,7 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
   development 自動找螢幕本來就幾乎都對，人工框選反而稍差。人工框選的範圍跟自動找到的不同，而**模糊、反光的門檻是用
   自動找到的區域定的**，換成人工框的範圍，量出來的數字會變（development：PHONE-008 可讀卻被判模糊、NEG-001 模糊被判成非設備、
   NEG-008 反光被判成可讀；
-  validation 有 1 張應重拍的照片人工框選後判成可讀）。這次不重新校正這些門檻，列為限制（第 6 節）。
+  validation 有 1 張應重拍的照片人工框選後判成可讀）。這次不重新校正這些門檻，列為限制（第 8 節）。
 - **空白判斷**（組長 10/11 第 4 點）：自動找螢幕時，空白螢幕本來就找不到、在「找不到螢幕」那一步判 blank；
   人工框選跳過那一步，所以另外依**螢幕影像本身**判斷：影像裡沒有像字的形狀、亮度範圍很小（< 76），而且不是模糊
   （銳利度 ≥ 0.56，或幾乎同一個顏色）。不是看 OCR 有沒有讀到字，模糊或辨識失敗不會被當成空白。門檻只用 development 定
@@ -231,7 +260,56 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 
 安全面：兩組加起來，**讀錯的警報碼被輸出 0 次**；讀值讀錯還輸出，development 2 筆、validation 1 筆（baseline 是 44、10 筆）。
 
-## 5. 方法摘要
+## 5. 人工降級與覆核（第 6～8 步）
+
+系統沒把握時不猜，交給人處理；人處理的結果另外存，模型的原始結果不會被蓋掉（docs/02 第 5.5 節）。
+契約第 10 節的六種失敗情境都有實作，而且有測試：
+
+| 失敗情境（docs/02 第 10 節） | 系統怎麼做 | 人怎麼處理 | 測試 |
+|---|---|---|---|
+| 嚴重模糊、反光、過曝或裁切 | `needs_recapture`，不輸出警報碼和讀值 | 上傳頁、覆核頁列出四個重拍動作（靠近、對焦、避開反光、完整框入），這張照片需要的那幾個標出來 | `test_fallbacks.py`（情況 1） |
+| 找不到螢幕或找錯 | `needs_recapture`＋`screen_not_found`，不套錯的範圍 | 在覆核頁點出螢幕四個角重新辨識（OCR 選填 `screen_region`，回應 `screen_source = "manual"`）；框了還是糊照樣要重拍；成績另外列（第 2 節） | `test_manual_screen.py`（情況 2） |
+| OCR 信心低、警報碼格式不對 | 那一格不輸出（`alarm_code = null`），不用規則硬改 | 覆核頁說明哪一格沒填、為什麼；人工對照原圖輸入，修正前後的值都留著 | `test_fallbacks.py`（情況 3）、`test_review_display.py` |
+| OCR 引擎沒載入、逾時 | 回 503、可以重試；原圖和 `evidence_id` 都在 | 重試；仍失敗就在覆核頁人工輸入 | `test_evidence_flow.py`、`test_database_writes.py` |
+| 非設備畫面 | `unrelated`，不送後續模組 | 改傳正確的照片 | `test_screen_quality.py`、`test_improved.py` |
+| 重複上傳同一個檔案 | 用 `case_id + sha256` 偵測，照樣存成新的一筆並提醒 | 上傳頁選好照片時先比對，讓使用者選沿用原本那一筆或重新上傳 | `test_access.py`（伺服器端偵測；上傳頁的比對是頁面上的 JavaScript，沒有自動測試） |
+
+**人工覆核怎麼存**（第 8 步，PR #85）：照片、每次辨識、每次覆核都存在共用資料庫——
+
+- `ocr_results.data` 是模型原始結果，寫進去之後不改；覆核另外存在 `ocr_reviews`（一次一列，只能新增，資料庫擋下修改和刪除）。
+- 每一步都寫稽核紀錄（`evidence_upload`、`evidence_ocr`、`evidence_review_<決定>`），跟其他模組串在同一條防竄改的鏈上。
+- 修訂版號 `revision`：每次重新辨識或覆核加一。後續模組讀 `evidence_current`：只有確認或修正過的才有有效值，
+  未覆核、駁回、要求重拍一律沒有有效值並標需要人工覆核；重新辨識之後要重新覆核，不會沿用舊的人工值。
+- 人工修正後的值不算進第 2 節的模型指標（docs/02 第 9 節）。
+
+**評估頁**（第 7 步）：`/demo/evidence/evaluation`（主管、稽核），並排顯示 baseline、改良版、改良版（人工框選）的指標、品質拒絕矩陣、版本和失敗案例，
+內容來自 `reports/` 存好的評估結果，打開頁面不會重跑評估。
+
+## 6. 測試
+
+```
+python -m pytest app/modules/evidence_ocr -q
+```
+
+M2 共 613 個測試（10/11），分成：
+
+| 種類 | 測試檔 | 個數 |
+|---|---|---:|
+| API 契約（上傳、OCR、查詢、覆核、錯誤、冪等） | `test_router.py`、`test_evidence_flow.py`、`test_review.py`、`test_access.py`、`test_access_database.py` | 125 |
+| 共用資料庫（寫入、交易與失敗回復、修訂版號、覆核紀錄不能改、M3／M5 查得到） | `test_database_writes.py`、`test_evidence_store.py` | 27 |
+| 同時寫入（多執行緒、多程序） | `test_ocr_concurrency.py`、`test_review_concurrency.py` | 18 |
+| 失敗與人工降級 | `test_fallbacks.py`、`test_manual_screen.py`、`test_review_display.py` | 100 |
+| 辨識方法（品質、找螢幕、前處理、點陣模板、解析、baseline） | `test_improved.py`、`test_screen_quality.py`、`test_screen_lines.py`、`test_dot_matrix.py`、`test_parsing.py`、`test_baseline.py`、`test_ocr_engine.py`、`test_flat_field_speed.py`、`test_image_files.py` | 178 |
+| 頁面與評估 | `test_pages.py`、`test_evaluation_page.py`、`test_evaluation.py`、`test_overlay.py` | 103 |
+| 標註工具 | `test_labeling.py`、`test_label_sheet.py`、`test_label_app.py` | 62 |
+
+- 用到照片資料的測試接**測試資料庫**（名稱加 `_test`，每個測試前清空）；本機沒開資料庫時跳過，GitHub 自動檢查一定會跑。
+  不在名單（`tests/conftest.py` 的 `PHOTO_TEST_MODULES`）的測試碰到照片資料會直接失敗並說明原因。
+- 大部分測試把 Tesseract 換成固定結果的假引擎；真的 Tesseract 在 `test_ocr_engine.py`。
+- 組長複查 PR #85（10/11）：隔離資料庫跑 M2＋端到端 613 passed（另外 2 個真 OCR 測試排除）、契約 134 passed，0 skipped。
+- 整個專案（本機、10/11、合併 #80 之後）：2042 passed、17 skipped（別的模組要本機資料或 Ollama）、0 failed。
+
+## 7. 方法摘要
 
 | 步驟 | 檔案 | 方法 |
 |---|---|---|
@@ -245,7 +323,7 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
 
 每一步的對照實驗（為什麼選這個參數、試過但沒用的方法）寫在各檔案開頭的註解。
 
-## 6. 限制
+## 8. 限制
 
 - **點陣模板抄自資料產生器的字型**（第 2 節）：對本專題的合成畫面有優勢，換廠牌、換字型不一定有效；警報碼 100%、讀值 88.9%～97.0% 都含這個優勢。
 - 點陣模板只重認警報碼、讀值那幾個字，其他文字仍是 Tesseract 原文（第 4 節 ③）。
@@ -259,6 +337,6 @@ docs/02 第 9 節要求模型原始結果和人工覆核後分開報。上面全
   螢幕在照片裡轉超過 45 度時，「哪一邊是上邊」只能照畫面上最高的那條邊決定，轉正後的字可能是側的（四點排序本身已修正，見第 2 節）。
 - 只在 Windows、Tesseract 5.5.3 量過；Mac 的版本與速度要另外確認。
 
-## 7. 正式分數（holdout，由組長填）
+## 9. 正式分數（holdout，由組長填）
 
 （尚未執行）
