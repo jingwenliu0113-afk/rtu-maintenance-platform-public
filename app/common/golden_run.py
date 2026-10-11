@@ -2,6 +2,7 @@
 Golden Case 完整流程｜正式 Mac 用真的素材跑一次（docs/08 G4：正式 Mac 獨立跑完 Golden Case；docs/06 第 9 節；共用，組長）
 
     DATABASE_URL=postgresql://…/rtu_golden_run python -m app.common.golden_run
+    DATABASE_URL=… python -m app.common.golden_run --repeat 10 --start-delay 180 --require-offline   # 斷網連跑 10 次
 
 跟 tests/e2e/test_golden_case_flow.py 走同一條路、同一個 case_id，但全部用真的：
 - M2 用改良版辨識（本機 Tesseract）；M3 規則版正式判斷＋AI 第二意見；
@@ -9,12 +10,20 @@ Golden Case 完整流程｜正式 Mac 用真的素材跑一次（docs/08 G4：�
 - M5 用 Gemma 產生建議（AI 版，不能用時自動改模板，會記下來），再照建議建草稿、核准、指派、作業、送驗、結案。
 每一步記處理時間，結果寫進 reports/golden_case/<電腦>-<時間>.json；全部通過回 0，有沒過的回 1。
 
+斷網連跑（docs/09：正式 Mac 斷網連跑 10 次 Golden Case，無 OOM、crash、外部模型依賴或錯誤證據 ID）：
+- --repeat N 連跑 N 次，每次都是新的案件；中途哪一次出錯（例外）也記下來、接著跑下一次，不會整個停掉。
+- --start-delay 秒數：等一下才開始，讓人有時間關 Wi-Fi（AI 助手在雲端，斷網時不能操作，所以先在背景排好）。
+- 每次跑之前、之後都試連外面（DNS、1.1.1.1:443），記「online／offline」；--require-offline 時連得上就算那次沒過。
+- 每次記這個程式用到的最大記憶體；Gemma 記憶體不夠時 M4／M5 會退回規則版，「沒有退回」那兩項就會沒過。
+
 要先準備：一個空的資料庫（不能用展示資料庫 rtu_platform）、跑過 migration＋seed、建好 M4 正式索引、開 Ollama。
 這支程式會在那個資料庫建一個案件和它的紀錄；M2 的原圖存在暫存資料夾，跑完就刪。
 """
 
+import argparse
 import json
 import platform
+import resource
 import socket
 import subprocess
 import sys
@@ -227,12 +236,65 @@ def walk(run: Run, app) -> str | None:
     return case_id
 
 
+def external_network() -> str:
+    """外面的網路連不連得上：查 DNS、連 1.1.1.1:443，任何一個成功就是 online，都失敗是 offline（只看連不連得上，不送資料）。"""
+    try:
+        socket.getaddrinfo("github.com", 443)
+        return "online"
+    except OSError:
+        pass
+    try:
+        socket.create_connection(("1.1.1.1", 443), timeout=2).close()
+        return "online"
+    except OSError:
+        return "offline"
+
+
+def check_network(run: Run, before: str, after: str, require_offline: bool) -> None:
+    """要求斷網時，跑之前、之後都要連不上外面，這次才算數。"""
+    if require_offline:
+        run.check(0, "跑之前、之後都連不上外面（斷網中）", before == after == "offline", {"之前": before, "之後": after})
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Golden Case 正式 Mac 完整流程（全部用真的）")
+    parser.add_argument("--repeat", type=int, default=1, help="連跑幾次（每次都是新的案件）")
+    parser.add_argument("--start-delay", type=int, default=0, help="等幾秒才開始（給人關 Wi-Fi 的時間）")
+    parser.add_argument("--require-offline", action="store_true", help="跑的前後連得上外面就算沒過")
+    return parser.parse_args(argv)
+
+
+def _max_memory_mb() -> float:
+    """這個程式到目前為止用到的最大記憶體（MB；macOS 單位是 bytes、Linux 是 KB）。"""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(peak / (1024 * 1024) if sys.platform == "darwin" else peak / 1024, 1)
+
+
+def run_once(app, number: int, require_offline: bool) -> dict[str, Any]:
+    """跑一次：前後檢查網路，出錯（例外）也記下來，不讓連跑整個停掉。"""
+    run, started, error, case_id = Run(), time.perf_counter(), None, None
+    before = external_network()
+    print(f"第 {number} 次｜外面網路：{before}")
+    try:
+        case_id = walk(run, app)
+    except Exception as caught:  # 任何一步當掉都記下來，接著跑下一次（docs/09：不能 crash）
+        error = f"{type(caught).__name__}: {caught}"
+        print(f"  沒過｜第 {number} 次中途出錯：{error}")
+    after = external_network()
+    check_network(run, before, after, require_offline)
+    passed = case_id is not None and error is None and all(item["passed"] for item in run.checks)
+    return {"run": number, "case_id": case_id, "external_network": {"before": before, "after": after},
+            "total_seconds": round(time.perf_counter() - started, 3), "max_memory_mb": _max_memory_mb(),
+            "passed": passed, "error": error, "steps": run.steps, "checks": run.checks}
+
+
 def _git_commit() -> str:
     done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
     return done.stdout.strip() or "待補（讀不到 git）"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     url = db.database_url()
     name = urlsplit(url).path.lstrip("/") if url else None
     if not name:
@@ -247,26 +309,37 @@ def main() -> int:
 
     with db.connect() as conn:
         index_version = index.active_version(conn)
-    print(f"Golden Case 完整流程｜資料庫 {name}｜索引 {index_version or '（沒有）'}｜模型 {llm.ACTIVE_MODEL}")
-    run, started = Run(), time.perf_counter()
+    print(f"Golden Case 完整流程｜資料庫 {name}｜索引 {index_version or '（沒有）'}｜模型 {llm.ACTIVE_MODEL}｜"
+          f"連跑 {args.repeat} 次" + ("｜要求斷網" if args.require_offline else ""))
+    if args.start_delay > 0:
+        print(f"等 {args.start_delay} 秒才開始（{datetime.now(TAIPEI).strftime('%H:%M:%S')} 起算），可以關 Wi-Fi 了", flush=True)
+        time.sleep(args.start_delay)
+    started_at, started = datetime.now(TAIPEI), time.perf_counter()
+    runs = []
     with tempfile.TemporaryDirectory() as photos:
         evidence_store.EVIDENCE_DIR = Path(photos) / "evidence"   # 原圖不寫進真的 runtime/evidence/
-        case_id = walk(run, app)
+        for number in range(1, args.repeat + 1):
+            runs.append(run_once(app, number, args.require_offline))
     total = round(time.perf_counter() - started, 3)
-    passed = case_id is not None and all(item["passed"] for item in run.checks)
-    now = datetime.now(TAIPEI)
-    report = {"run_at": now.isoformat(timespec="seconds"), "host": socket.gethostname(),
+    common = {"run_at": started_at.isoformat(timespec="seconds"), "host": socket.gethostname(),
               "platform": f"{platform.system()} {platform.mac_ver()[0] or platform.release()} {platform.machine()}",
               "git_commit": _git_commit(), "database": name, "index_version": index_version,
-              "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST}, "case_id": case_id,
-              "total_seconds": total, "passed": passed, "steps": run.steps, "checks": run.checks}
+              "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST}}
+    if args.repeat == 1:
+        report = {**common, **runs[0]}
+        report.pop("run")
+        suffix = ""
+    else:
+        report = {**common, "repeat": args.repeat, "require_offline": args.require_offline, "total_seconds": total,
+                  "passed": all(run["passed"] for run in runs), "runs": runs}
+        suffix = f"-x{args.repeat}"
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    path = REPORT_DIR / f"{socket.gethostname()}-{now.strftime('%Y%m%dT%H%M%S')}.json"
+    path = REPORT_DIR / f"{socket.gethostname()}-{started_at.strftime('%Y%m%dT%H%M%S')}{suffix}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    failed = [item for item in run.checks if not item["passed"]]
-    print(f"{'全部通過' if passed else f'有 {len(failed)} 項沒過'}｜總共 {total} 秒｜結果 {path.relative_to(ROOT)}")
-    return 0 if passed else 1
-
+    passed_runs = sum(run["passed"] for run in runs)
+    print(f"{'全部通過' if passed_runs == len(runs) else f'{len(runs) - passed_runs} 次沒過'}｜{passed_runs}／{len(runs)} 次通過｜"
+          f"總共 {total} 秒｜結果 {path.relative_to(ROOT)}")
+    return 0 if passed_runs == len(runs) else 1
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -80,6 +80,7 @@
 2. 指到那個資料庫，建 M4 正式索引：`python -m app.modules.knowledge.index`。
 3. 開 Ollama（`sh evaluation/llm_bakeoff/serve_ollama_local.sh`），電腦不要跑別的吃 CPU／GPU 的程式。
 4. `python -m app.common.golden_run`：22 項檢查、每一步的秒數，結果寫進 `reports/golden_case/`。
+5. 斷網連跑：`python -m app.common.golden_run --repeat 10 --start-delay 180 --require-offline`。先在背景開始（AI 助手在雲端，斷網時不能操作），等的 3 分鐘內關 Wi-Fi，跑完再打開；每次跑之前、之後都試連外面，連得上那次就算沒過；結果檔名後面加 `-x10`。
 
 - **2026-10-11 第一次**：22 項全部通過、總共 53 秒（commit `d7d58be`）。M2 改良版讀對 E23 和三個讀數、不用修正；M4 AI 版有依據、引用第 64、144 頁；M5 AI 版沒有改用模板。M4 27.2 秒（這個程序第一次查，含載入 embedding／reranker）、M5 產生建議 24.6 秒。
 

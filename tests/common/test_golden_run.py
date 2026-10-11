@@ -16,13 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_refuses_without_a_database(monkeypatch, capsys):
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert golden_run.main() == 1
+    assert golden_run.main([]) == 1
     assert "DATABASE_URL" in capsys.readouterr().err
 
 
 def test_refuses_the_demo_database(monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", "postgresql://rtu:pw@127.0.0.1:5432/rtu_platform")
-    assert golden_run.main() == 1
+    assert golden_run.main([]) == 1
     assert "展示資料庫" in capsys.readouterr().err
 
 
