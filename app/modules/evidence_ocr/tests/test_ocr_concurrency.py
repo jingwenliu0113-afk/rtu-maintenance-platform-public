@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from app.modules.evidence_ocr import evidence_store, ocr_engine
+
+from app.modules.evidence_ocr import evidence_store, ocr_engine, router
 from app.modules.evidence_ocr.tests.test_evidence_flow import fake_tesseract, upload
 from app.modules.evidence_ocr.tests.test_router import login
 
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[4]
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(ocr_engine, "run_tesseract", fake_tesseract)
+    monkeypatch.setattr(router, "OCR_METHOD", "baseline")   # 這裡測流程，固定用 baseline（改良版另外在 test_improved.py 測）
 
 
 @pytest.fixture

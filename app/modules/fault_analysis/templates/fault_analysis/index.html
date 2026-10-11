@@ -97,7 +97,7 @@
         </div>
         {% if data.method in ("rule_based", "fallback_rule_based") %}
         <div class="small mb-1">正式判斷：規則版（{{ analysis.model_version }}）；規則版沒有機率，不虛構信心分數。
-          依 REPORT 6.1，locked test 上規則版 macro-F1 0.423 高於 AI 0.365，所以正式判斷用規則版。</div>
+          依 REPORT 6.1，locked test 上規則版 macro-F1 0.423 高於 AI 0.365，所以正式判斷用規則版；兩者都未達契約門檻 0.70。</div>
         {% endif %}
         <div class="small text-muted">
           方法：<span class="font-monospace">{{ data.method }}</span>

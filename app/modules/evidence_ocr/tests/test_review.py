@@ -7,7 +7,8 @@
 
 import pytest
 
-from app.modules.evidence_ocr import evidence_store, ocr_engine, review
+
+from app.modules.evidence_ocr import evidence_store, ocr_engine, review, router
 from app.modules.evidence_ocr.tests.test_access import uploaded
 from app.modules.evidence_ocr.tests.test_evidence_flow import fake_tesseract
 from app.modules.evidence_ocr.tests.test_router import assert_error, login
@@ -17,6 +18,7 @@ from app.modules.evidence_ocr.tests.test_router import assert_error, login
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(ocr_engine, "run_tesseract", fake_tesseract)     # 讀到 ALARM E07、SAT 12.4 C
+    monkeypatch.setattr(router, "OCR_METHOD", "baseline")   # 這裡測流程，固定用 baseline（改良版另外在 test_improved.py 測）
 
 
 @pytest.fixture

@@ -1,7 +1,8 @@
 """
 M3 RTU 故障分析 — API 路由（docs/03 第 4 節）
 
-流程：資料品質檢查 → AI 模型（Random Forest）→ 模型不可用時退回規則版 → 低信心拒答（實際判斷在 service.py）。
+流程：資料品質檢查 → 正式判斷用規則版（2026-10-07 起）＋AI（Random Forest）當第二意見 →
+兩者不一致或 AI 沒把握時標「需要人工確認」（實際判斷在 service.py，REPORT 6.3）。
 
 權限（docs/06 第 3 節；「誰在操作」一律取自登入 session，不相信 request 裡自己填的身分）：
 - 建立分析：主管（會寫入資料；報修者不可修改故障分析、稽核只能看）
@@ -95,7 +96,13 @@ def _envelope(record: dict[str, Any]) -> SuccessEnvelope:
 @router.post("/cases/{case_id}/fault-analyses", response_model=SuccessEnvelope, status_code=201)
 def create_fault_analysis(case_id: str, body: FaultAnalysisRequest, idempotency_key: IdempotencyKey = None,
                           actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
-    """依感測資料判斷 RTU 故障類別；資料品質不合格或信心不足時回 unknown（status=needs_review）。"""
+    """依感測資料判斷 RTU 故障類別。正式判斷用規則版，AI 當第二意見（`data.ai_comparison`）。
+
+    - 資料品質不足、風機沒運轉、規則版不能用，或規則版判正常／Economizer 但這段時間物理上看不出來
+      → 回 `unknown`（status=needs_review）。
+    - AI 第二意見信心不足、類別接近、認為看不出來，或與規則版判斷不一樣 → **不回 unknown**，照樣給規則版的判斷，
+      但 `low_confidence` 與 `needs_human_review` 都是 true（status=partial），原因寫在 `warnings`，需要人工確認。
+    """
     if actor.role not in WRITE_ROLES:
         raise _forbid(actor, case_id, store.CREATE_ACTION, "只有主管可以執行故障分析")
     if not store.case_exists(case_id):

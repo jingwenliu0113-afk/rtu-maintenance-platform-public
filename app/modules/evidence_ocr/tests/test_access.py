@@ -9,7 +9,8 @@ M2 權限的測試（docs/06 第 3 節；組長 10/5 第 5～7 點）：上傳�
 
 import pytest
 
-from app.modules.evidence_ocr import evidence_store, ocr_engine
+
+from app.modules.evidence_ocr import evidence_store, ocr_engine, router
 from app.modules.evidence_ocr.tests.conftest import (
     CASE_ASSIGNED_TO_TECH_A,
     CASE_CLOSED,
@@ -27,6 +28,7 @@ def isolated(tmp_path, monkeypatch):
     """上傳的圖存到暫存資料夾；OCR 換成假的（固定讀到 ALARM E07、SAT 12.4 C）。"""
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(ocr_engine, "run_tesseract", fake_tesseract)
+    monkeypatch.setattr(router, "OCR_METHOD", "baseline")   # 這裡測流程，固定用 baseline（改良版另外在 test_improved.py 測）
 
 
 def upload(browser, case_id=CASE_OF_REPORTER_A, asset_id=None):

@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.common.schemas import ErrorEnvelope, SuccessEnvelope
-from app.modules.evidence_ocr import evidence_store, ocr_engine
+from app.modules.evidence_ocr import evidence_store, ocr_engine, router
 from app.modules.evidence_ocr.ocr_engine import OcrEngineError, OcrOutput, OcrWord
 from app.modules.evidence_ocr.tests.contract_checks import assert_ocr_data
 from app.modules.evidence_ocr.tests.m2_images import png_bytes
@@ -32,6 +32,7 @@ def fake_tesseract(_pixels):
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
     monkeypatch.setattr(ocr_engine, "run_tesseract", fake_tesseract)
+    monkeypatch.setattr(router, "OCR_METHOD", "baseline")   # 這裡測流程，固定用 baseline（改良版另外在 test_improved.py 測）
 
 
 @pytest.fixture
