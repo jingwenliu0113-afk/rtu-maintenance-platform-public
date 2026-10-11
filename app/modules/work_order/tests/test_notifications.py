@@ -23,6 +23,7 @@ from app.common.auth import DEMO_ACCOUNTS, current_actor, install_demo_login
 from app.common.errors import register_error_handlers
 from app.modules.work_order import notifications, state_machine, upstream
 from app.modules.work_order.router import router
+from app.modules.work_order.tests.conftest import own_record
 
 m5_app = FastAPI()
 register_error_handlers(m5_app)
@@ -84,8 +85,10 @@ def new_case(case_code=CASE_CODE):
 
 
 def create_draft(case_id, key=None):
+    """建立草稿，引用這個案件自己的一筆紀錄（引用的紀錄要查得到、屬於這個案件）。"""
     act_as("supervisor_a")
-    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts", json=DRAFT,
+    return client.post(f"/api/v1/cases/{case_id}/work-order-drafts",
+                       json={**DRAFT, "evidence_refs": [own_record(case_id)]},
                        headers={"Idempotency-Key": key or str(uuid4())})
 
 

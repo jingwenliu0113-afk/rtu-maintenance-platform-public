@@ -106,6 +106,7 @@ class IntakeDraftData(_Strict):
     safety_alert: SafetyAlert | None
     rejected_values: list[Flagged]
     security_flags: list[Flagged]
+    extraction_failures: list[Flagged]
     exhausted_fields: list[FieldName]
     submit_blockers: list[str]
     notices: list[str]

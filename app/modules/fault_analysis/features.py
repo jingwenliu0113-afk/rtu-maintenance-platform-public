@@ -78,11 +78,12 @@ SENTINEL_FEATURES = {
     "damper_open_when_should_close",
 }
 
-MIN_POSITION_PCT = 10.0      # 資料中正常運轉的最小外氣開度
+MIN_POSITION_PCT = 10.0      # 正常運轉的最小外氣開度；LBNL 說明文件 E1.2：OA 風門最小開度永遠 10%（資料也一致）
 OA_RA_MIN_DELTA_C = 1.5      # 外氣與回風溫差太小時無法推算外氣比例
 FAVORABLE_DELTA_C = 1.0      # 外氣比回風冷超過此值，視為適合引外氣
-# 正常運轉時 Economizer 開風門的外氣溫度切換點：由 train 的兩個正常檔估計
-# （外氣 9–10°C 區間風門打開比例由 88% 降到 21%，11°C 以上為 0%）。只用 train 決定。
+# 正常運轉時 Economizer 開風門的外氣溫度切換點：當初由 train 的兩個正常檔估計
+# （外氣 9–10°C 區間風門打開比例由 88% 降到 21%，11°C 以上為 0%），只用 train 決定。
+# 10/6 核對：LBNL 說明文件 E1.2 寫明這台 RTU 的設定值預設 50°F＝10°C（且混合空氣 > 45°F 才啟用），與估計一致。
 ECONOMIZER_CHANGEOVER_C = 10.0
 CHANGEOVER_MARGIN_C = 1.5
 

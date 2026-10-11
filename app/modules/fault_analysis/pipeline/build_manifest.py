@@ -43,9 +43,11 @@ def describe(stem: str) -> dict[str, str]:
     if match["stuck"]:
         original, intensity = "OA_damper_stuck", f"damper stuck at {int(match['stuck'])}%"
     elif match["eco"]:
-        original, intensity = "Inc_Eco_SP", f"economizer setpoint offset {match['eco']} degF"
+        # LBNL 說明文件 Table E2／E3：強度單位是 °C（不是 °F）。資料顯示 Economizer 檔名的正負號與設定值實際改變的方向相反
+        # （Inc_Eco_SP_-4 風門開到約 14°C、Inc_Eco_SP_4 在 6°C 以上不開），文字照實註明。
+        original, intensity = "Inc_Eco_SP", f"economizer setpoint offset {match['eco']} degC (LBNL file name; data show the actual setpoint moved the opposite way)"
     elif match["bias"]:
-        original, intensity = "SA_temp_bias", f"supply air temperature sensor bias {match['bias']} degF"
+        original, intensity = "SA_temp_bias", f"supply air temperature sensor bias {match['bias']} degC"
     else:
         original, intensity = "ERTU", "none (unfaulted baseline)"
     return {

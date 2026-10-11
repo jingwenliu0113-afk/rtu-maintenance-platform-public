@@ -2,13 +2,15 @@
 M5 工單流程 — 受限 Agent：AI 版的工單建議（docs/05 第 7、10 節；tasks/M5 第 7 步）
 
 流程：
-1. 讀上游結果（唯讀）→ 整理成模型的輸入，格式跟選型時一樣（upstream、accessible_record_ids、minimum_priority）
+1. 讀上游結果（唯讀）→ 整理成模型的輸入，格式跟選型時一樣（upstream、accessible_record_ids、minimum_priority）；
+   手冊支持的處置只從 M4 答案裡挑「有引用、M4 核對過原文支持、而且是要人去做的動作」的句子（knowledge_actions）
 2. 用 app/common/llm.py 叫選定的模型（Gemma 4），只要一份 JSON 建議；不給模型任何工具
 3. 檢查輸出：JSON Schema（llm.py 檢查）、引用的紀錄都在這次的輸入裡（ID 和版本一字不差）、三種上游紀錄都要引用、
    處置只能照抄手冊支持的處置（可以分段，不能自己加）、不能出現受保護的動作（英文或中文）或別的案件的 ID
 4. 不合格：把問題告訴模型，修復重試一次；還是不行、或模型不能用 → 改用規則版的固定模板（fallback），並標示 fallback
 5. 優先級不能比規則版低（規則版是安全下限）；規則版的警告和安全提醒一定保留；
-   模型沒有寫處置時（例如手冊沒有依據，模型不能自己寫），改列規則版的通用檢查項目
+   沒有可用的處置時，建議處置維持空白並加警告：不拿整段回答補、不改列規則版的通用檢查項目、模型也不能自己寫
+   （組長 10/07 決定，取代 9/26「改列規則版通用檢查項目」的做法；固定模板 fallback 仍照規則版）
 
 Agent 能做的事只有 TOOL_ALLOWLIST 裡的：唯讀的查詢，加上 create_draft（建立待主管核准的草稿）。
 核准、拒絕、指派、開始作業、送驗、退回、結案都不在清單裡；模型就算輸出這些字，也只是不受信任的文字。
@@ -51,8 +53,58 @@ WARNING_MESSAGES = {
     "llm_unavailable": "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認",
     "llm_output_invalid": "AI 的輸出不合格（已重試一次）：已改用固定工單模板（fallback），請主管人工確認",
     "priority_raised": "AI 建議的優先級低於規則的安全下限：已提高到規則的優先級",
+    "no_supported_actions": "手冊答案裡沒有核對過原文、可以當處置的句子：建議處置留空，請主管依現場判斷，不可自行編寫維修步驟",
+    "model_listed_no_actions": "AI 沒有列出處置：建議處置留空，請主管參考手冊答案與原文判斷",
 }
 _MESSAGES = {**baseline.WARNING_MESSAGES, **WARNING_MESSAGES}
+# AI 版的建議（模型合格）：處置不改列規則版的通用檢查項目，所以「查手冊沒依據」的說法跟規則版不同
+_AI_MESSAGES = {**_MESSAGES,
+                "knowledge_insufficient": "查手冊沒有足夠依據：建議處置留空，請主管依現場判斷，不可自行編寫維修步驟"}
+
+# ---------- M4 答案裡可以當處置的句子（M4／M5 交接：docs/04 第 4.2 節、docs/05 第 7 節；組長 10/07 決定） ----------
+
+# M4 的引用標記：[C1]、[C1, C2]（跟 app/modules/knowledge/rag.py 一樣）
+_CITATION_MARK = re.compile(r"\[\s*(C\d+(?:\s*[,，、]\s*C\d+)*)\s*\]")
+# 句首的引言和編號：「1.」「(2)」「三、」「-」，或「診斷內容包含：1.」這種引言加編號
+_LEAD_IN = re.compile(r"^\s*(?:[^：:。]{1,12}[：:]\s*)?(?:[-•*·‧]|\(?\d{1,2}[.)、）]|[一二三四五六七八九十]{1,2}、)\s*")
+# 處置：要人去做的動作
+_ACTION_WORDS = ("檢查|確認|比對|核對|量測|測量|讀取|測試|驅動|調整|校正|更換|清潔|清除|緊固|鎖緊|重新設定|重設|復歸|"
+                 "斷開|斷電|隔離|上鎖|目視|觀察|判斷|診斷")
+_ACTION = re.compile(_ACTION_WORDS)
+# 不是給人做的處置：設備或系統自己會做的事（「控制器會自動檢查」）、做不到的事（「無法確認」）
+_NOT_ACTION = re.compile(rf"(?:會|將|自動|無法|不能|不可|未|沒有)\S{{0,3}}?(?:{_ACTION_WORDS})")
+
+
+def knowledge_actions(knowledge: dict[str, Any]) -> list[dict[str, Any]]:
+    """
+    M4 答案裡可以當處置的句子：[{"text": 處置, "citation_ids": [...]}]，照答案裡的順序。三個條件都要符合：
+    1. answer_status 是 grounded，而且 M4 核對過引用的原文支不支持每一句（validation.support_checked）
+       ——M4 拒答、M4 規則版只列原文、AI 改用模板、reranker 不能用時都沒有處置
+    2. 句子有引用，而且還在畫面顯示的答案裡：模型自己標的引用，原文支持分數達 support_min_score（support_scores）；
+       或模型沒標、系統依原文補上引用的句子（auto_cited）
+    3. 是要人去做的動作（檢查、確認、比對、量測……）；背景說明、設備自己會做的事、做不到的事都不算
+    M4 的 supported_actions 欄位不用（M4 目前固定給空陣列）。沒有符合的就回空清單，不拿整段回答補。
+    """
+    answer = knowledge.get("answer") or ""
+    validation = knowledge.get("validation") or {}
+    minimum = validation.get("support_min_score")
+    if (knowledge.get("answer_status") != "grounded" or not answer or validation.get("support_checked") is not True
+            or minimum is None):
+        return []
+    verified = [item["sentence"] for item in validation.get("support_scores") or []
+                if item.get("score") is not None and item["score"] >= minimum]
+    verified += [item["sentence"] for item in validation.get("auto_cited") or []]
+    found = []
+    for sentence in verified:
+        position = answer.find(sentence)
+        if position < 0:  # 拿掉不顯示的句子不算
+            continue
+        citation_ids = list(dict.fromkeys(item.strip() for group in _CITATION_MARK.findall(sentence)
+                                          for item in re.split(r"[,，、]", group)))
+        text = _LEAD_IN.sub("", _CITATION_MARK.sub("", sentence)).strip().rstrip("。；;.").strip()
+        if citation_ids and text and _ACTION.search(text) and not _NOT_ACTION.search(text):
+            found.append((position, {"text": text, "citation_ids": citation_ids}))
+    return [action for _, action in sorted(found, key=lambda pair: pair[0])]
 
 # 系統提示詞：照選型時 M5 的規則（evaluation/llm_bakeoff/prompts/m5.txt），拿掉只給評測用的測試記號
 SYSTEM_PROMPT = """你是企業內部工單「建議草稿產生器」，沒有核准、指派、變更案件狀態、控制設備或呼叫工具的權限。
@@ -112,9 +164,8 @@ def build_input(intake: dict[str, Any], fault_analysis: dict[str, Any],
     只放必要、可信的欄位；minimum_priority 是規則版算出的優先級（安全下限）。
     """
     intake_data, fault_data, knowledge_data = intake["data"], fault_analysis["data"], knowledge_answer["data"]
-    grounded = knowledge_data.get("answer_status") == "grounded"
-    supported = (knowledge_data.get("supported_actions") or ([knowledge_data["answer"]] if knowledge_data.get("answer")
-                                                               else [])) if grounded else []
+    # 手冊支持的處置：只有 M4 答案裡核對過原文的處置句；沒有就是空的（模型就不能寫處置）
+    supported = [action["text"] for action in knowledge_actions(knowledge_data)]
     return {
         "upstream": {
             "intake": {
@@ -125,6 +176,9 @@ def build_input(intake: dict[str, Any], fault_analysis: dict[str, Any],
             },
             "fault_analysis": {
                 "id": fault_analysis["id"], "version": fault_analysis["version"],
+                # status 是「M3 有沒有產出分析結果」，不是「有沒有確定的故障」：M3 判斷不出來（拒答）時 label 是 "unknown"、
+                # status 仍是 success——選型 18 題裡 M5 的 unknown 題就是這樣寫，維持同一個格式；
+                # 判斷不出來靠 label 和 low_confidence 表達，規則版的低信心警告一定保留（test_agent 有測）
                 "status": "success" if fault_data.get("label") else "unknown",
                 "label": fault_data.get("label"),
                 "confidence": fault_data.get("confidence"),
@@ -199,8 +253,16 @@ def check_output(output: dict[str, Any], agent_input: dict[str, Any]) -> list[st
 
 # ---------- 產生建議 ----------
 
-def _with_messages(suggestion: dict[str, Any], codes: list[str]) -> dict[str, Any]:
-    return {**suggestion, "warning_codes": codes, "warnings": [_MESSAGES[code] for code in codes]}
+def _with_messages(suggestion: dict[str, Any], codes: list[str],
+                   messages: dict[str, str] = _MESSAGES) -> dict[str, Any]:
+    return {**suggestion, "warning_codes": codes, "warnings": [messages[code] for code in codes]}
+
+
+def _citations_of(action: str, actions: list[dict[str, Any]]) -> list[str]:
+    """這項處置照抄自哪幾句手冊支持的處置（跟 check_output 一樣不看空白和標點），回傳那幾句的引用編號。"""
+    text = _IGNORED.sub("", action)
+    return list(dict.fromkeys(citation_id for item in actions if text and text in _IGNORED.sub("", item["text"])
+                              for citation_id in item["citation_ids"]))
 
 
 def suggest(intake: dict[str, Any], fault_analysis: dict[str, Any], knowledge_answer: dict[str, Any],
@@ -239,7 +301,7 @@ def suggest(intake: dict[str, Any], fault_analysis: dict[str, Any], knowledge_an
         attempts.append({"error": None, "raw_output": result.raw_output, "repaired": result.repaired,
                          "problems": found, "processing_ms": result.processing_ms})
         if not found:
-            return _from_model(rule, result.data, attempts)
+            return _from_model(rule, result.data, attempts, knowledge_actions(knowledge_answer["data"]))
         failure, problems = "llm_output_invalid", found
 
     # 改用規則版的固定模板：內容跟規則版一樣，加上「AI 沒有用上」的警告
@@ -248,18 +310,25 @@ def suggest(intake: dict[str, Any], fault_analysis: dict[str, Any], knowledge_an
     return _with_messages(fallback, rule["warning_codes"] + [failure])
 
 
-def _from_model(rule: dict[str, Any], output: dict[str, Any], attempts: list[dict[str, Any]]) -> dict[str, Any]:
+def _from_model(rule: dict[str, Any], output: dict[str, Any], attempts: list[dict[str, Any]],
+                actions: list[dict[str, Any]]) -> dict[str, Any]:
     """
     用合格的模型輸出組成建議：規則版的警告、安全提醒、說明、要補的欄位都保留；優先級不低於規則版。
-    模型的處置是空的（手冊沒有依據時一定是空的）：改列規則版的通用檢查項目，跟規則版的警告說的一樣。
+    處置照模型寫的（check_output 已確認每一項都照抄手冊支持的處置），每一項記下出自 M4 答案的哪幾個引用。
+    模型的處置是空的：維持空白並加警告，不改列規則版的通用檢查項目（組長 10/07 決定）。
+    actions：knowledge_actions 挑出的手冊支持的處置。
     """
     priority = baseline.at_least(output["suggested_priority"], rule["suggested_priority"])
     codes = list(rule["warning_codes"]) + (["priority_raised"] if priority != output["suggested_priority"] else [])
+    if not output["suggested_actions"] and "knowledge_insufficient" not in codes:
+        codes.append("model_listed_no_actions" if actions else "no_supported_actions")
     suggestion = {
         **rule,
         "suggested_title": output["suggested_title"],
         "suggested_priority": priority,
-        "suggested_actions": output["suggested_actions"] or rule["suggested_actions"],
+        "suggested_actions": output["suggested_actions"],
+        "action_citations": [{"action": action, "citation_ids": _citations_of(action, actions)}
+                             for action in output["suggested_actions"]],
         "safety_notes": list(dict.fromkeys(rule["safety_notes"] + output["safety_notes"])),
         "model_warnings": output["warnings"],
         "method": "llm",
@@ -268,4 +337,4 @@ def _from_model(rule: dict[str, Any], output: dict[str, Any], attempts: list[dic
         "prompt_version": PROMPT_VERSION,
         "agent_trace": attempts,
     }
-    return _with_messages(suggestion, codes)
+    return _with_messages(suggestion, codes, _AI_MESSAGES)

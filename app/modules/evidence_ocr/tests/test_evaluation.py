@@ -71,6 +71,33 @@ def test_p95_uses_nearest_rank():
     assert evaluation.percentile_nearest_rank(list(range(1, 21)), 95) == 19
 
 
+# ---------- 組長 10/10：metrics.json 不能有 NaN（不是合法 JSON，評估頁讀不了） ----------
+
+def test_values_that_cannot_be_computed_are_none_not_nan():
+    """沒有資料時算不出 p95、分母是 0 時算不出信賴區間：用 None（JSON 的 null），不用 NaN。"""
+    assert evaluation.percentile_nearest_rank([], 95) is None
+    assert evaluation.wilson_interval(0, 0) == [None, None]
+
+
+def test_published_metrics_json_is_strict_json(tmp_path, labels_file):
+    """這組資料沒有任何照片被拒絕 → 不可讀精確率的分母是 0，以前會寫出 NaN。"""
+    report = evaluation.evaluate("development", labels_file=labels_file,
+                                 load=lambda row: np.zeros((2, 2, 3), np.uint8),
+                                 methods={"improved": lambda pixels: output("E07")})
+    out_dir = evaluation.publish(report, tmp_path)
+
+    def refuse(constant):
+        raise AssertionError(f"metrics.json 出現 {constant}，不是合法 JSON")
+    metrics = json.loads((out_dir / "metrics.json").read_text(encoding="utf-8"), parse_constant=refuse)
+    assert metrics["methods"]["improved"]["metrics"]["unreadable_precision"]["ci95"] == [None, None]
+
+
+def test_json_output_refuses_nan_as_a_guard():
+    """護欄：之後如果又有地方算出 NaN，寫檔時直接報錯，不會安靜寫出不合法的 JSON。"""
+    with pytest.raises(ValueError):
+        evaluation.to_json({"rate": float("nan")})
+
+
 # ---------- 契約第 9 節指標 ----------
 
 def test_metrics_follow_the_contract_definitions():
@@ -218,4 +245,17 @@ def test_published_files_use_lf_line_endings_on_every_platform(tmp_path, labels_
     out_dir = evaluation.publish(report, tmp_path)
     for name in ("report.md", "metrics.json"):
         assert b"\r\n" not in (out_dir / name).read_bytes(), name
+
+
+# ---------- 組長 10/10：門檻要用「現在的管線」選（換了品質規則，母體就不一樣） ----------
+
+def test_committed_thresholds_were_selected_on_the_current_pipeline():
+    """
+    improved_thresholds.json 記的 pipeline 要跟程式現在組出來的一樣（不含引擎版本和門檻版本）。
+    改了品質檢查、找螢幕、前處理、解析任何一段卻沒重跑 calibrate，這個測試會失敗，提醒要用 validation 重選。
+    """
+    content = json.loads(improved.THRESHOLDS_FILE.read_text(encoding="utf-8"))
+    current = improved.build_model_version("(engine)", improved.NO_THRESHOLDS).rsplit("+", 1)[0]
+    assert content["pipeline"] == current
+    assert content["version"] == calibrate.THRESHOLDS_VERSION
 

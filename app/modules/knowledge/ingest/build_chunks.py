@@ -13,7 +13,8 @@
    - data_factory/releases/draft-v001/m4/chunk_manifest.csv：每段的 ID、頁碼、章節、字數、雜湊（沒有原文），上 GitHub。
      在 Mac 重建後比對這份，就知道兩台電腦切出來的段落是不是一模一樣。
    - data_factory/releases/draft-v001/m4/rag_manifest.yaml：切法的參數、poppler 版本、每份文件的雜湊（docs/04 第 5 節）。
-     index_version 由整組段落的雜湊決定（見 app/modules/knowledge/index.py）；embedding、reranker 第 6 步再補。
+     index_version 由整組段落的雜湊和 embedding 模型決定（見 app/modules/knowledge/index.py）；
+     embedding、reranker 記 Hugging Face 的 commit 和每個檔的 SHA-256（見 app/modules/knowledge/models.py）。
 
 只比對、不寫檔（2026-09-30 起正式的段落清單以 Mac 為準；別台電腦的 poppler 版本不同，切出來會有小差異）：
 
@@ -32,6 +33,7 @@ from pathlib import Path
 
 import yaml
 
+from app.modules.knowledge import models
 from app.modules.knowledge.index import index_version_for
 from app.modules.knowledge.ingest import chunker, poppler
 from app.modules.knowledge.ingest.extract import LAYOUTS, extract_document
@@ -103,9 +105,9 @@ def cut(source_dir: Path, manifest_csv: Path) -> tuple[list[chunker.Chunk], dict
                      "min_words": chunker.MIN_WORDS, "rule": "不跨頁（Precedent 不跨格）；碰到標題換段；小節太長時在行與行之間切開"},
         "page_numbering": "page 是 PDF 實際頁碼；printed_page 是手冊上印的頁碼",
         "documents": documents,
-        "embedding": None,       # 第 6 步補
-        "reranker": None,        # 第 6 步補
-        "index_version": index_version_for(chunk_set_sha256(all_chunks)),
+        "embedding": {**models.EMBEDDING.manifest(), "dim": models.EMBEDDING_DIM},
+        "reranker": models.RERANKER.manifest(),
+        "index_version": index_version_for(chunk_set_sha256(all_chunks), models.EMBEDDING.manifest()),
     }
     return all_chunks, rag_manifest
 

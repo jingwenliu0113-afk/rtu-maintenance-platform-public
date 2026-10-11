@@ -11,13 +11,12 @@ Golden Case 整條流程｜測試骨架（docs/06 第 9 節；docs/08 G2：同�
 
 import json
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.common import audit, case_state, db
-from app.common.auth import DEMO_ACCOUNTS
+from app.common import audit, db
 from app.main import app
 from app.modules.knowledge import index
 from app.modules.knowledge.tests.synthetic_corpus import write_corpus
@@ -27,8 +26,9 @@ GOLDEN = json.loads((ROOT / "fixtures/golden_case_001/golden_case.json").read_te
 
 # 劇本的每一步現在怎麼跑：(模組, 方式, 說明)。方式：API（真的網址）、共用介面、替身、略過
 HOW = {
-    1: ("M1", "替身", "直接在資料庫建立案件；M1 的 POST /api/v1/cases 接上資料庫後（M1 第 8 步），改呼叫它"),
-    2: ("M1", "共用介面", "報修者用 case_state 送出報修；M1 的 intake/submit 做好後，改呼叫它"),
+    1: ("M1", "API", "報修者呼叫 POST /api/v1/cases 建立案件（M1 第 8 步已接上資料庫）"),
+    2: ("M1", "API", "報修者照追問一題一題回答 POST /api/v1/cases/{case_id}/intake/messages，"
+                     "再確認草稿 POST /api/v1/cases/{case_id}/intake/submit"),
     3: ("M2", "略過", "M2 還沒接上主程式；接上後上傳 inputs/m2_panel_alarm_E23.png，檢查警報碼和讀數"),
     4: ("M3", "API", "主管把 Golden Case 的感測片段 inputs/m3_sensor_fragment_oa_damper_stuck.json "
                      "送給 POST /api/v1/cases/{case_id}/fault-analyses"),
@@ -40,13 +40,18 @@ HOW = {
     9: ("M5", "API", "主管驗證結案；整合頁看得到完整時間線"),
 }
 
+# 步驟 2 的回答（golden_case.json 用中文標題）對應 M1 追問的欄位（next_question_field）
+ANSWER_LABELS = {"site_code": "地點", "asset_id": "設備", "symptom_summary": "症狀", "observed_at": "什麼時候開始",
+                 "impact_level": "影響", "safety_concern": "安全"}
+
 COMPLETION = {"work_summary": "調整外氣風門致動器連桿並測試開關", "checklist_results": [{"item": "隔離電源後才施工", "passed": True}],
               "attachments": [], "technician_note": "風門可以正常開到 100%"}
 
 
 @pytest.fixture(autouse=True)
 def clean_start(use_test_database):
-    """每個測試都從空的測試資料庫開始。"""
+    """每個測試都從空的測試資料庫開始，再跟正式 Mac 一樣放入展示資料（db/seed.sql：地點、設備名冊）。"""
+    db.seed(use_test_database)
 
 
 def step(number):
@@ -63,6 +68,12 @@ def key():
     return {"Idempotency-Key": str(uuid4())}
 
 
+def intake_message(text, number):
+    """docs/01 第 5.2 節格式的一則報修訊息（報修者 A 從內部頁面送出）。"""
+    return {"schema_version": "1.0", "message_id": f"golden-msg-{number:02d}", "reporter_id": "reporter_a",
+            "text": text, "sent_at": "2026-10-10T09:00:00+08:00", "channel": "internal_web"}
+
+
 def golden_sensor_fragment():
     """Golden Case 步驟 4 的感測片段：LBNL 外氣風門卡在全開的 2 小時資料（M3 validation，可直接送給 M3 的 API）。"""
     path = ROOT / "fixtures/golden_case_001" / step(4)["input"]["sensor_fragment"]
@@ -76,17 +87,44 @@ def test_every_golden_case_step_is_covered():
 
 def test_golden_case_walks_to_closed(tmp_path):
     """同一個 case_id 照劇本的狀態順序走到結案；M1 和 M5 的紀錄在同一條稽核鏈上；整合頁看得到。"""
-    intake = step(2)["expected"]["fields"]
+    expected_fields = step(2)["expected"]["fields"]
 
-    # 步驟 1（替身）：建立案件
-    case_id = str(uuid4())
-    with db.connect() as conn:
-        conn.execute("INSERT INTO cases (case_id, state, reporter_id, site_code, case_code) "
-                     "VALUES (%s, 'INTAKE_DRAFT', 'reporter_a', %s, 'GC0001')", (case_id, intake["site_code"]))
+    # 步驟 1（API）：報修者建立案件，拿到 case_id、intake_id、case_code
+    reporter = login("reporter_a")
+    created = reporter.post("/api/v1/cases", headers=key())
+    assert created.status_code == 201, created.text
+    case_id, intake_id = created.json()["data"]["case_id"], created.json()["data"]["intake_id"]
+    assert UUID(case_id).version == 4 and UUID(intake_id).version == 4
+    assert created.json()["data"]["case_state"] == "INTAKE_DRAFT"
 
-    # 步驟 2（共用介面）：報修者送出報修
-    case_state.transition(case_id, "submit_intake", DEMO_ACCOUNTS["reporter_a"], str(uuid4()), module="intake",
-                          idempotency_key=str(uuid4()))
+    # 步驟 2（API）：照追問一題一題回答；已經講過的不再問，最後確認草稿送出分析
+    golden_input = step(2)["input"]
+    reply = reporter.post(f"/api/v1/cases/{case_id}/intake/messages",
+                          json=intake_message(golden_input["first_message"], 1))
+    assert reply.status_code == 200, reply.text
+    asked = []
+    while reply.json()["data"]["next_question_field"]:
+        field = reply.json()["data"]["next_question_field"]
+        assert field not in asked, f"{field} 已經回答過，不應該再問"
+        asked.append(field)
+        reply = reporter.post(f"/api/v1/cases/{case_id}/intake/messages",
+                              json=intake_message(golden_input["answers_to_follow_up"][ANSWER_LABELS[field]],
+                                                  len(asked) + 1))
+        assert reply.status_code == 200, reply.text
+    assert "symptom_summary" not in asked, "症狀第一句就講了，不用再問"
+    fields = reply.json()["data"]["fields"]
+    assert {name: fields[name] for name in ("site_code", "asset_id", "impact_level", "safety_concern")} == {
+        name: expected_fields[name] for name in ("site_code", "asset_id", "impact_level", "safety_concern")}
+    assert (fields["observed_at"] is None) == expected_fields["observed_at_unknown"]
+    assert any(mention in fields["symptom_summary"] for mention in step(2)["expected"]["symptom_mentions"])
+
+    submitted = reporter.post(f"/api/v1/cases/{case_id}/intake/submit", headers=key(), json={"confirmed": True})
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["data"]["case_state"] == "PENDING_ANALYSIS"
+    with db.connect() as conn:   # M5 用 intake_id 讀共用的 case_inputs
+        saved = conn.execute("SELECT data FROM case_inputs WHERE case_input_id = %s AND case_id = %s",
+                             (intake_id, case_id)).fetchone()
+    assert saved and saved[0]["site_code"] == expected_fields["site_code"]
 
     # 步驟 3（略過）：M2 還沒接上主程式
 
@@ -139,3 +177,4 @@ def test_golden_case_walks_to_closed(tmp_path):
     assert audit.verify_chain([event for _, event in events])
     page = supervisor.get(f"/demo/cases/{case_id}")
     assert page.status_code == 200 and case_id in page.text
+    assert f"報修資料 <code>{intake_id[:8]}</code>" in page.text, "整合頁的 M1 區塊要顯示這個案件的報修資料"

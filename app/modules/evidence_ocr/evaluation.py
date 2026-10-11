@@ -185,20 +185,24 @@ def reading_outcomes(truth_readings: list[dict[str, Any]], output_readings: list
     return results
 
 
-def percentile_nearest_rank(values: list[float], percent: float) -> float:
-    """最近排名法的百分位數（p95：排序後第 ceil(0.95 × n) 個）。不內插，小樣本時結果是真的量到的某一張。"""
+def percentile_nearest_rank(values: list[float], percent: float) -> float | None:
+    """
+    最近排名法的百分位數（p95：排序後第 ceil(0.95 × n) 個）。不內插，小樣本時結果是真的量到的某一張。
+    沒有資料時回傳 None（寫成 JSON 是 null）：NaN 不是合法 JSON，評估頁讀不了（組長 10/10）。
+    """
     if not values:
-        return math.nan
+        return None
     ordered = sorted(values)
     return ordered[max(1, math.ceil(percent / 100 * len(ordered))) - 1]
 
 
-def wilson_interval(successes: int, total: int, z: float = 1.959964) -> list[float]:
+def wilson_interval(successes: int, total: int, z: float = 1.959964) -> list[float | None]:
     """
     比例的 Wilson 95% 信賴區間。樣本少（例如 5 張裡對 4 張）時，一般的「p ± 1.96×標準誤」會超出 0～1，Wilson 不會。
+    分母是 0（例如沒有任何照片被拒絕時的「不可讀精確率」）算不出區間，回傳 [None, None]（JSON 的 null），不用 NaN。
     """
     if total == 0:
-        return [math.nan, math.nan]
+        return [None, None]
     p = successes / total
     denominator = 1 + z * z / total
     center = (p + z * z / (2 * total)) / denominator
@@ -512,6 +516,14 @@ def publishable(report: dict[str, Any]) -> dict[str, Any]:
     return {**report, "methods": methods}
 
 
+def to_json(data: Any) -> str:
+    """
+    報告寫成 JSON 文字。allow_nan=False 是護欄：資料裡如果還有 NaN、Infinity（不是合法 JSON），直接丟 ValueError，
+    不會安靜寫出評估頁讀不了的檔案（組長 10/10）。default=str：日期之類的物件轉成文字。
+    """
+    return json.dumps(data, ensure_ascii=False, indent=2, default=str, allow_nan=False)
+
+
 def publish(report: dict[str, Any], publish_dir: Path = PUBLISH_DIR) -> Path:
     """把開發組或驗證組的報告存到 reports/<split>/（report.md、metrics.json）。holdout 一律拒絕。"""
     if report["split"] not in ("development", "validation"):
@@ -520,7 +532,7 @@ def publish(report: dict[str, Any], publish_dir: Path = PUBLISH_DIR) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     # newline="\n"：Windows 上 write_text 預設會把換行轉成 CRLF，指定 LF 才跟 Mac 產生的一樣（.gitattributes 也規定 LF）
     (out_dir / "report.md").write_text(markdown_report(report), encoding="utf-8", newline="\n")
-    content = json.dumps(publishable(report), ensure_ascii=False, indent=2, default=str)
+    content = to_json(publishable(report))
     (out_dir / "metrics.json").write_text(content + "\n", encoding="utf-8", newline="\n")
     return out_dir
 
@@ -544,7 +556,7 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     markdown = markdown_report(report)
     (out_dir / "report.md").write_text(markdown, encoding="utf-8", newline="\n")
-    (out_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str),
+    (out_dir / "report.json").write_text(to_json(report),
                                          encoding="utf-8", newline="\n")
     print(markdown)
     print(f"報告已存到：{out_dir}")

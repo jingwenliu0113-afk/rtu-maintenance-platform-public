@@ -5,7 +5,7 @@ M2 改良版：品質檢查 → 找螢幕、轉正、增強 → OCR → 結構�
 
     router.py 收到「辨識這張圖」
         → screen.find_screen        找螢幕四個角（OpenCV：多層門檻＋Canny 找四邊形，挑裡面最像一排排字的）
-        → quality.measure/precheck  空白、模糊、過曝、找不到螢幕 → 直接回 needs_recapture／unrelated，不讀字
+        → quality.measure/precheck  空白、模糊、過曝、找不到螢幕（screen_not_found）→ 直接回 needs_recapture，不讀字
         → preprocess.rectify        透視校正、字高統一 40 像素、選灰階通道、必要時去雜訊、拉開對比
         → ocr_engine.run_tesseract  Tesseract 第 6 種版面模式（整塊是排好的文字）
         → screen.map_box_to_original  OCR 的框用反矩陣映回原圖座標

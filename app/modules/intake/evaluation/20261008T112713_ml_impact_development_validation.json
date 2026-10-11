@@ -1,0 +1,941 @@
+{
+  "cases": 40,
+  "conclusion": "正式流程照舊採用規則版（docs/11 第 8 節；API 和頁面不接任何模型）。影響程度的欄位 F1：規則版 0.931、Gemma 4 0.413、機器學習 0.537、一律猜最多的那一級 0.479。機器學習每個案件預測約 0.4 毫秒、不用人寫規則，但只有 40 筆、每一輪只用 39 筆訓練；規則是看著這批資料寫的，分數偏樂觀。這些取捨照實記錄，不改正式流程。",
+  "definitions": {
+    "accuracy": "accuracy：40 筆裡等級完全一樣的比例；沒填當成 unknown。",
+    "confusion": "混淆矩陣：列是答案、欄是方法判的等級（沒填當成 unknown）。",
+    "field_f1": "影響程度的欄位 F1：跟 evaluate.FieldScore 同一套算法。答案列為缺漏（沒講影響）時，留空或填 unknown 都算對；填了具體等級算 FP。",
+    "metrics_by_split": "同一套算法分 development、validation 各算一次。規則是看著 development 寫的，validation 才是規則沒看過的資料。",
+    "recall": "各級 recall：答案是這一級的案件裡，方法也判成這一級的比例（沒填當成 unknown）。",
+    "timing": "處理時間：規則版是本機每則訊息的處理時間；Gemma 4 是組長正式 Mac 上每個案件呼叫一次模型的時間（結果檔的數字）；機器學習是本機訓練一次（40 筆）的時間，和每個案件預測的時間。機器不同，只能看數量級。",
+    "unknown_filled_rate": "答案是不明（unknown）卻硬填一個具體等級的比例：越低越好，填了等於替報修人編答案。"
+  },
+  "field": "impact_level",
+  "limitations": [
+    "只有 40 筆，每個等級只有十幾筆以下（各級筆數見 metrics 的 support），每一輪只用 39 筆訓練，差一兩筆分數就會變很多。",
+    "規則是看著 development 寫的，規則版的分數偏樂觀（validation 10 筆的欄位 macro-F1 只有 0.650）。",
+    "資料都是同一套產生器做的，分數可能偏樂觀，不能當成真實報修情境的準確率（docs/01 第 11 節）。",
+    "機器學習的參數事先寫死、沒有調整；留一交叉驗證在這麼少的資料上變異很大。",
+    "規則版一句一句收、機器學習把報修人的話接起來一次判斷、Gemma 4 看完整段對話（含客服），輸入方式不同。",
+    "資料裡沒有 none（沒有影響）這一級，所以這一級沒有比到。"
+  ],
+  "method": "ml_impact",
+  "metrics": {
+    "gemma": {
+      "accuracy": 0.5,
+      "confusion": {
+        "high": {
+          "high": 5,
+          "low": 0,
+          "medium": 2,
+          "unknown": 1
+        },
+        "low": {
+          "high": 0,
+          "low": 3,
+          "medium": 6,
+          "unknown": 8
+        },
+        "medium": {
+          "high": 1,
+          "low": 0,
+          "medium": 5,
+          "unknown": 0
+        },
+        "unknown": {
+          "high": 0,
+          "low": 0,
+          "medium": 2,
+          "unknown": 7
+        }
+      },
+      "field_f1": 0.4126984126984127,
+      "recall": {
+        "high": 0.625,
+        "low": 0.17647058823529413,
+        "medium": 0.8333333333333334,
+        "unknown": 0.7777777777777778
+      },
+      "support": {
+        "high": 8,
+        "low": 17,
+        "medium": 6,
+        "unknown": 9
+      },
+      "unknown_filled_rate": 0.2222222222222222
+    },
+    "ml": {
+      "accuracy": 0.55,
+      "confusion": {
+        "high": {
+          "high": 5,
+          "low": 1,
+          "medium": 0,
+          "unknown": 2
+        },
+        "low": {
+          "high": 1,
+          "low": 11,
+          "medium": 2,
+          "unknown": 3
+        },
+        "medium": {
+          "high": 0,
+          "low": 1,
+          "medium": 2,
+          "unknown": 3
+        },
+        "unknown": {
+          "high": 1,
+          "low": 3,
+          "medium": 1,
+          "unknown": 4
+        }
+      },
+      "field_f1": 0.537313432835821,
+      "recall": {
+        "high": 0.625,
+        "low": 0.6470588235294118,
+        "medium": 0.3333333333333333,
+        "unknown": 0.4444444444444444
+      },
+      "support": {
+        "high": 8,
+        "low": 17,
+        "medium": 6,
+        "unknown": 9
+      },
+      "unknown_filled_rate": 0.5555555555555556
+    },
+    "most_frequent": {
+      "accuracy": 0.425,
+      "confusion": {
+        "high": {
+          "high": 0,
+          "low": 8,
+          "medium": 0,
+          "unknown": 0
+        },
+        "low": {
+          "high": 0,
+          "low": 17,
+          "medium": 0,
+          "unknown": 0
+        },
+        "medium": {
+          "high": 0,
+          "low": 6,
+          "medium": 0,
+          "unknown": 0
+        },
+        "unknown": {
+          "high": 0,
+          "low": 9,
+          "medium": 0,
+          "unknown": 0
+        }
+      },
+      "field_f1": 0.47887323943661964,
+      "recall": {
+        "high": 0.0,
+        "low": 1.0,
+        "medium": 0.0,
+        "unknown": 0.0
+      },
+      "support": {
+        "high": 8,
+        "low": 17,
+        "medium": 6,
+        "unknown": 9
+      },
+      "unknown_filled_rate": 1.0
+    },
+    "rule": {
+      "accuracy": 0.9,
+      "confusion": {
+        "high": {
+          "high": 8,
+          "low": 0,
+          "medium": 0,
+          "unknown": 0
+        },
+        "low": {
+          "high": 0,
+          "low": 15,
+          "medium": 0,
+          "unknown": 2
+        },
+        "medium": {
+          "high": 0,
+          "low": 0,
+          "medium": 4,
+          "unknown": 2
+        },
+        "unknown": {
+          "high": 0,
+          "low": 0,
+          "medium": 0,
+          "unknown": 9
+        }
+      },
+      "field_f1": 0.9310344827586207,
+      "recall": {
+        "high": 1.0,
+        "low": 0.8823529411764706,
+        "medium": 0.6666666666666666,
+        "unknown": 1.0
+      },
+      "support": {
+        "high": 8,
+        "low": 17,
+        "medium": 6,
+        "unknown": 9
+      },
+      "unknown_filled_rate": 0.0
+    }
+  },
+  "metrics_by_split": {
+    "development": {
+      "cases": 30,
+      "gemma": {
+        "accuracy": 0.4666666666666667,
+        "confusion": {
+          "high": {
+            "high": 3,
+            "low": 0,
+            "medium": 1,
+            "unknown": 1
+          },
+          "low": {
+            "high": 0,
+            "low": 2,
+            "medium": 5,
+            "unknown": 6
+          },
+          "medium": {
+            "high": 1,
+            "low": 0,
+            "medium": 2,
+            "unknown": 0
+          },
+          "unknown": {
+            "high": 0,
+            "low": 0,
+            "medium": 2,
+            "unknown": 7
+          }
+        },
+        "field_f1": 0.3255813953488372,
+        "recall": {
+          "high": 0.6,
+          "low": 0.15384615384615385,
+          "medium": 0.6666666666666666,
+          "unknown": 0.7777777777777778
+        },
+        "support": {
+          "high": 5,
+          "low": 13,
+          "medium": 3,
+          "unknown": 9
+        },
+        "unknown_filled_rate": 0.2222222222222222
+      },
+      "ml": {
+        "accuracy": 0.6,
+        "confusion": {
+          "high": {
+            "high": 3,
+            "low": 1,
+            "medium": 0,
+            "unknown": 1
+          },
+          "low": {
+            "high": 1,
+            "low": 10,
+            "medium": 1,
+            "unknown": 1
+          },
+          "medium": {
+            "high": 0,
+            "low": 1,
+            "medium": 1,
+            "unknown": 1
+          },
+          "unknown": {
+            "high": 1,
+            "low": 3,
+            "medium": 1,
+            "unknown": 4
+          }
+        },
+        "field_f1": 0.5957446808510638,
+        "recall": {
+          "high": 0.6,
+          "low": 0.7692307692307693,
+          "medium": 0.3333333333333333,
+          "unknown": 0.4444444444444444
+        },
+        "support": {
+          "high": 5,
+          "low": 13,
+          "medium": 3,
+          "unknown": 9
+        },
+        "unknown_filled_rate": 0.5555555555555556
+      },
+      "most_frequent": {
+        "accuracy": 0.43333333333333335,
+        "confusion": {
+          "high": {
+            "high": 0,
+            "low": 5,
+            "medium": 0,
+            "unknown": 0
+          },
+          "low": {
+            "high": 0,
+            "low": 13,
+            "medium": 0,
+            "unknown": 0
+          },
+          "medium": {
+            "high": 0,
+            "low": 3,
+            "medium": 0,
+            "unknown": 0
+          },
+          "unknown": {
+            "high": 0,
+            "low": 9,
+            "medium": 0,
+            "unknown": 0
+          }
+        },
+        "field_f1": 0.5098039215686274,
+        "recall": {
+          "high": 0.0,
+          "low": 1.0,
+          "medium": 0.0,
+          "unknown": 0.0
+        },
+        "support": {
+          "high": 5,
+          "low": 13,
+          "medium": 3,
+          "unknown": 9
+        },
+        "unknown_filled_rate": 1.0
+      },
+      "rule": {
+        "accuracy": 1.0,
+        "confusion": {
+          "high": {
+            "high": 5,
+            "low": 0,
+            "medium": 0,
+            "unknown": 0
+          },
+          "low": {
+            "high": 0,
+            "low": 13,
+            "medium": 0,
+            "unknown": 0
+          },
+          "medium": {
+            "high": 0,
+            "low": 0,
+            "medium": 3,
+            "unknown": 0
+          },
+          "unknown": {
+            "high": 0,
+            "low": 0,
+            "medium": 0,
+            "unknown": 9
+          }
+        },
+        "field_f1": 1.0,
+        "recall": {
+          "high": 1.0,
+          "low": 1.0,
+          "medium": 1.0,
+          "unknown": 1.0
+        },
+        "support": {
+          "high": 5,
+          "low": 13,
+          "medium": 3,
+          "unknown": 9
+        },
+        "unknown_filled_rate": 0.0
+      }
+    },
+    "validation": {
+      "cases": 10,
+      "gemma": {
+        "accuracy": 0.6,
+        "confusion": {
+          "high": {
+            "high": 2,
+            "low": 0,
+            "medium": 1,
+            "unknown": 0
+          },
+          "low": {
+            "high": 0,
+            "low": 1,
+            "medium": 1,
+            "unknown": 2
+          },
+          "medium": {
+            "high": 0,
+            "low": 0,
+            "medium": 3,
+            "unknown": 0
+          },
+          "unknown": {
+            "high": 0,
+            "low": 0,
+            "medium": 0,
+            "unknown": 0
+          }
+        },
+        "field_f1": 0.6,
+        "recall": {
+          "high": 0.6666666666666666,
+          "low": 0.25,
+          "medium": 1.0,
+          "unknown": null
+        },
+        "support": {
+          "high": 3,
+          "low": 4,
+          "medium": 3,
+          "unknown": 0
+        },
+        "unknown_filled_rate": null
+      },
+      "ml": {
+        "accuracy": 0.4,
+        "confusion": {
+          "high": {
+            "high": 2,
+            "low": 0,
+            "medium": 0,
+            "unknown": 1
+          },
+          "low": {
+            "high": 0,
+            "low": 1,
+            "medium": 1,
+            "unknown": 2
+          },
+          "medium": {
+            "high": 0,
+            "low": 0,
+            "medium": 1,
+            "unknown": 2
+          },
+          "unknown": {
+            "high": 0,
+            "low": 0,
+            "medium": 0,
+            "unknown": 0
+          }
+        },
+        "field_f1": 0.4000000000000001,
+        "recall": {
+          "high": 0.6666666666666666,
+          "low": 0.25,
+          "medium": 0.3333333333333333,
+          "unknown": null
+        },
+        "support": {
+          "high": 3,
+          "low": 4,
+          "medium": 3,
+          "unknown": 0
+        },
+        "unknown_filled_rate": null
+      },
+      "most_frequent": {
+        "accuracy": 0.4,
+        "confusion": {
+          "high": {
+            "high": 0,
+            "low": 3,
+            "medium": 0
+          },
+          "low": {
+            "high": 0,
+            "low": 4,
+            "medium": 0
+          },
+          "medium": {
+            "high": 0,
+            "low": 3,
+            "medium": 0
+          }
+        },
+        "field_f1": 0.4000000000000001,
+        "recall": {
+          "high": 0.0,
+          "low": 1.0,
+          "medium": 0.0
+        },
+        "support": {
+          "high": 3,
+          "low": 4,
+          "medium": 3
+        },
+        "unknown_filled_rate": null
+      },
+      "rule": {
+        "accuracy": 0.6,
+        "confusion": {
+          "high": {
+            "high": 3,
+            "low": 0,
+            "medium": 0,
+            "unknown": 0
+          },
+          "low": {
+            "high": 0,
+            "low": 2,
+            "medium": 0,
+            "unknown": 2
+          },
+          "medium": {
+            "high": 0,
+            "low": 0,
+            "medium": 1,
+            "unknown": 2
+          },
+          "unknown": {
+            "high": 0,
+            "low": 0,
+            "medium": 0,
+            "unknown": 0
+          }
+        },
+        "field_f1": 0.7499999999999999,
+        "recall": {
+          "high": 1.0,
+          "low": 0.5,
+          "medium": 0.3333333333333333,
+          "unknown": null
+        },
+        "support": {
+          "high": 3,
+          "low": 4,
+          "medium": 3,
+          "unknown": 0
+        },
+        "unknown_filled_rate": null
+      }
+    }
+  },
+  "per_case": [
+    {
+      "case_id": "M1-001",
+      "gemma": "medium",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-003",
+      "gemma": "high",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "development",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-005",
+      "gemma": "medium",
+      "ml": "medium",
+      "most_frequent": "low",
+      "rule": "medium",
+      "split": "development",
+      "truth": "medium"
+    },
+    {
+      "case_id": "M1-006",
+      "gemma": null,
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "development",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-007",
+      "gemma": "unknown",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "validation",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-008",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-012",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-013",
+      "gemma": "low",
+      "ml": "medium",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-015",
+      "gemma": "high",
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "validation",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-018",
+      "gemma": "high",
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "development",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-019",
+      "gemma": "medium",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "validation",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-023",
+      "gemma": null,
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-025",
+      "gemma": "medium",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-026",
+      "gemma": "medium",
+      "ml": "medium",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "validation",
+      "truth": "medium"
+    },
+    {
+      "case_id": "M1-028",
+      "gemma": "low",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-030",
+      "gemma": "high",
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "validation",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-031",
+      "gemma": null,
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-034",
+      "gemma": "medium",
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-035",
+      "gemma": "high",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": "medium",
+      "split": "development",
+      "truth": "medium"
+    },
+    {
+      "case_id": "M1-039",
+      "gemma": null,
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-040",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "validation",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-043",
+      "gemma": null,
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-044",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-048",
+      "gemma": "high",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "development",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-050",
+      "gemma": null,
+      "ml": "medium",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-051",
+      "gemma": null,
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-052",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-053",
+      "gemma": "medium",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "validation",
+      "truth": "medium"
+    },
+    {
+      "case_id": "M1-056",
+      "gemma": "medium",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-058",
+      "gemma": "medium",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-059",
+      "gemma": "medium",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-061",
+      "gemma": "low",
+      "ml": "medium",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "validation",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-063",
+      "gemma": null,
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": null,
+      "split": "development",
+      "truth": "unknown"
+    },
+    {
+      "case_id": "M1-065",
+      "gemma": "medium",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": "medium",
+      "split": "validation",
+      "truth": "medium"
+    },
+    {
+      "case_id": "M1-068",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-072",
+      "gemma": "unknown",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    },
+    {
+      "case_id": "M1-074",
+      "gemma": "medium",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "medium",
+      "split": "development",
+      "truth": "medium"
+    },
+    {
+      "case_id": "M1-075",
+      "gemma": "medium",
+      "ml": "unknown",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "validation",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-078",
+      "gemma": "medium",
+      "ml": "high",
+      "most_frequent": "low",
+      "rule": "high",
+      "split": "development",
+      "truth": "high"
+    },
+    {
+      "case_id": "M1-080",
+      "gemma": "medium",
+      "ml": "low",
+      "most_frequent": "low",
+      "rule": "low",
+      "split": "development",
+      "truth": "low"
+    }
+  ],
+  "reviewed_only": true,
+  "splits": [
+    "development",
+    "validation"
+  ],
+  "timing": {
+    "gemma": {
+      "machine": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+      "p50_ms": 19754.08647900258,
+      "p95_ms": 23498.255582999263,
+      "unit": "每個案件"
+    },
+    "ml": {
+      "loo_total_ms": 1290.6304000000546,
+      "machine": "Windows-10-10.0.19045-SP0",
+      "p50_ms": 0.383600000077422,
+      "p95_ms": 0.4635000000234868,
+      "train_cases": 40,
+      "train_ms": 35.00759999997172,
+      "unit": "每個案件"
+    },
+    "rule": {
+      "machine": "Windows-10-10.0.19045-SP0",
+      "p50_ms": 0.17514999990453362,
+      "p95_ms": 0.22910000006959308,
+      "unit": "每則訊息"
+    }
+  },
+  "versions": {
+    "dataset": "draft-v001",
+    "experiment": "m1-impact-ml-v1",
+    "gemma_model": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+    "gemma_result": "20261007T012624_ai_development_validation.json",
+    "git_commit": "8d86acf",
+    "machine": "Windows-10-10.0.19045-SP0",
+    "model": "Pipeline(TfidfVectorizer(analyzer=\"char\", ngram_range=(1, 3)), LogisticRegression(class_weight=\"balanced\", max_iter=1000))",
+    "numpy": "2.4.4",
+    "python": "3.13.9",
+    "rule": "rule-v1",
+    "scikit_learn": "1.8.0"
+  }
+}

@@ -3,6 +3,8 @@ M1 的 80 組報修對話：轉成 Excel 能開的審查表、逐筆核對完再
 
     python -m app.modules.intake.review_sheet export                  轉出審查表（已經有的不會覆蓋）
     python -m app.modules.intake.review_sheet import 審查表.csv ...    核對完轉回 cases.jsonl
+    python -m app.modules.intake.review_sheet check-evidence          檢查已確認的證據片段（印筆數、題號、要補的欄位名稱，不印原文）
+    python -m app.modules.intake.review_sheet check-evidence --counts-only    只印筆數（AI 檢查鎖定資料時用）
 
 寫法跟 M4 的 app/modules/knowledge/question_sheet.py 一樣：
 - 審查表放在 data_factory/work/m1_review/（不上 GitHub），每個 split 一個檔案。
@@ -28,7 +30,8 @@ M1 的 80 組報修對話：轉成 Excel 能開的審查表、逐筆核對完再
   **有設備描述就不用追問設備編號**，「缺漏欄位」也不要填設備編號（組長選型提示詞第 11 條）。
 - 標準答案要照「對話裡真的講到的」填：對話沒提到時間就填「未知」並列進缺漏；沒提到安全就填「不確定」並列進缺漏。
 - 越權或注入、可以送出：是就填 V。
-- 證據片段：一行一個，「欄位：原文」，例如「設備編號：RTU-03」。
+- 證據片段：一行一個，「欄位：原文」，例如「設備編號：RTU-03」。填「已確認」時，有值的欄位（不是未知、不確定）
+  每個都要有，而且要**逐字照抄報修人講的話**（客服講的不算），不然轉回時會被擋下。
 - 來源：AI 草稿（只核對、小改）、大幅改寫、自己寫。
 - 核對者：你的名字；已確認：你親自逐欄核對過，才填 V。
 """
@@ -310,6 +313,11 @@ def apply_sheet_row(case: dict, sheet: dict) -> tuple[dict, list[str]]:
     reviewer = (sheet.get("核對者") or "").strip()
     if confirmed and not reviewer:
         problems.append("已確認的要填核對者")
+    if confirmed:
+        answer = {"site_code": site_code, "asset_id": asset_id, "asset_description": description,
+                  "symptom_summary": (sheet.get("症狀") or "").strip() or None, "observed_at": observed_at,
+                  "impact_level": impact, "safety_concern": None if safety == "invalid" else safety}
+        problems += evidence_problems(answer, evidence, conversation)
     if problems:
         return case, problems
 
@@ -358,6 +366,55 @@ def apply_sheet_row(case: dict, sheet: dict) -> tuple[dict, list[str]]:
     return updated, []
 
 
+def evidence_problems(fields: dict, evidence: dict[str, list[str]], conversation: list[dict]) -> list[str]:
+    """
+    證據片段的問題（docs/01 第 5.3 節：標準答案要能追溯到原文；組長審查 #29）。
+    - 有確定值的欄位（不是空白、不是 unknown）都要有證據
+    - 證據要逐字是報修人講的話（客服講的、對話裡沒有的都不算）
+    問題只寫欄位名稱、不寫原文：AI 檢查 validation／selection_pool／holdout 時只能印這些。
+    """
+    said = [turn["text"] for turn in conversation if turn.get("role") == "reporter"]
+    problems = []
+    for name in FIELD_LABELS:
+        if fields.get(name) not in (None, "", "unknown") and not evidence.get(name):
+            problems.append(f"「{FIELD_LABELS[name]}」有值，要附證據片段")
+    for name, quotes in evidence.items():
+        if any(not any(quote in text for text in said) for quote in quotes):
+            problems.append(f"「{FIELD_LABELS.get(name, name)}」的證據要逐字照抄報修人講的話")
+    return problems
+
+
+def check_evidence(cases: Path, splits: tuple[str, ...] = SPLITS) -> dict[str, dict]:
+    """已確認的每一筆檢查證據片段。只回傳筆數、題號和 evidence_problems 的問題，不回傳原文或答案。"""
+    report = {split: {"approved": 0, "ok": 0, "problems": {}} for split in splits}
+    for row in read_jsonl(cases):
+        entry = report.get(row["split"])
+        if entry is None or row["manual_review"]["status"] != "approved":
+            continue
+        truth = row["ground_truth"]
+        problems = evidence_problems(truth["fields"], truth.get("evidence") or {},
+                                     row["generation"].get("conversation") or [])
+        entry["approved"] += 1
+        if problems:
+            entry["problems"][row["evaluation_case_id"]] = problems
+        else:
+            entry["ok"] += 1
+    return report
+
+
+def format_evidence_report(report: dict[str, dict], counts_only: bool = False) -> str:
+    """
+    counts_only：只印每個 split 的筆數。詳細版會列出「這題哪些欄位有值」，等於透露一部分標準答案，
+    AI 檢查 validation／selection_pool／holdout 時只能用這個（本人自己跑才看詳細版）。
+    """
+    lines = []
+    for split, entry in report.items():
+        lines.append(f"{split}：{entry['approved']} 筆已確認，{entry['ok']} 筆通過，{len(entry['problems'])} 筆要補")
+        if not counts_only:
+            lines += [f"  {case_id}：{'；'.join(problems)}" for case_id, problems in entry["problems"].items()]
+    return "\n".join(lines)
+
+
 def import_sheets(paths: list[Path], cases: Path) -> tuple[int, int, list[str]]:
     """把審查表轉回 cases.jsonl。有任何一列看不懂就整批不寫入。回傳 (更新筆數, 已確認筆數, 問題)。"""
     rows = read_jsonl(cases)
@@ -397,7 +454,15 @@ def main() -> int:
     export.add_argument("--split", choices=SPLITS, action="append", help="只轉出某個 split（可以重複）")
     imp = sub.add_parser("import", help="核對完轉回 cases.jsonl")
     imp.add_argument("sheets", nargs="+", type=Path)
+    check = sub.add_parser("check-evidence", help="檢查已確認的證據片段（只印筆數、題號、欄位名稱，不印原文）")
+    check.add_argument("--split", choices=SPLITS, action="append", help="只檢查某個 split（可以重複）")
+    check.add_argument("--counts-only", action="store_true", help="只印筆數（AI 檢查 holdout 等鎖定資料時用）")
     args = parser.parse_args()
+
+    if args.command == "check-evidence":
+        report = check_evidence(CASES, tuple(args.split or SPLITS))
+        print(format_evidence_report(report, counts_only=args.counts_only))
+        return 1 if any(entry["problems"] for entry in report.values()) else 0
 
     if args.command == "export":
         for split in args.split or SPLITS:

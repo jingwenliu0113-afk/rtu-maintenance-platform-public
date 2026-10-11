@@ -13,6 +13,7 @@ from app.common.auth import router as demo_login_router
 from app.common.cases import router as case_router
 from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
+from app.modules.evidence_ocr.pages import pages as evidence_ocr_pages
 from app.modules.evidence_ocr.router import router as evidence_ocr_router
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
 from app.modules.fault_analysis.router import router as fault_analysis_router
@@ -76,6 +77,7 @@ app.include_router(work_order_router)
 
 # 各模組的頁面（pages.py）掛在這裡，網址 /demo 開頭。上方導覽的連結在 app/web 的 NAV_LINKS。
 app.include_router(intake_pages)
+app.include_router(evidence_ocr_pages)
 app.include_router(fault_analysis_pages)
 app.include_router(knowledge_pages)
 app.include_router(work_order_pages)

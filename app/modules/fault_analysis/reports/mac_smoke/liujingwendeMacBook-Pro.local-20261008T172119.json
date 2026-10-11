@@ -1,0 +1,127 @@
+{
+  "machine": "liujingwendeMacBook-Pro.local",
+  "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "machine_arch": "arm64",
+  "python": "3.13.9",
+  "measured_at": "2026-10-08T09:21:19+00:00",
+  "model_version": "rtu-fault-rf-v1.0.0",
+  "first_request_status": 201,
+  "timings_s": {
+    "startup_until_first_result": 4.974,
+    "app_import": 3.742,
+    "model_load": 0.835,
+    "first_request": 0.108,
+    "warm_p50": 0.0718,
+    "warm_p95": 0.168
+  },
+  "peak_memory_mb": 247.1,
+  "runs": [
+    {
+      "run": 1,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 2,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 3,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 4,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 5,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 6,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 7,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 8,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 9,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    },
+    {
+      "run": 10,
+      "ok": true,
+      "create": 201,
+      "latest": 200,
+      "single": 200,
+      "review": 200,
+      "page": 200
+    }
+  ],
+  "checks": {
+    "file_exists:model": true,
+    "file_exists:samples": true,
+    "file_exists:chart.umd.min.js": true,
+    "model_loads": true,
+    "login_as_supervisor": true,
+    "10_runs_without_failure": true,
+    "consistent_label": true,
+    "golden_is_oa_damper_stuck": true,
+    "p95_within_limit": true,
+    "page_renders": true,
+    "page_has_no_cdn": true,
+    "static_served:chart.umd.min.js": true,
+    "shared_bootstrap_served": true
+  },
+  "passed": true,
+  "notes": []
+}

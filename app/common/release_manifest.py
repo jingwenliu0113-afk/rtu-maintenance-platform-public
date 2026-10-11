@@ -1,0 +1,280 @@
+"""
+Release manifest（docs/06 第 10 節；docs/08 G4、G5；共用，組長）
+
+每個可展示的版本寫一份 releases/<release_id>/manifest.yaml：這一版是哪個 commit、用了哪些資料和模型、
+在哪台電腦上跑，之後才找得回來、重建得出來。
+
+    python -m app.common.release_manifest draft-20261006                  # 草稿：draft- 開頭，可以重新產生
+    python -m app.common.release_manifest v1.0-demo --created-by 組長      # 正式版本：寫好就不能覆蓋
+
+- 能自動算的由程式算：Git、檔案的 SHA-256、資料集、模型、這台電腦和工具的版本
+- 產生時沒裝或沒開的工具（Docker、Ollama…）寫「待補（…）」，在正式 Mac 開好後重新產生
+- 要人判斷的寫「待填」：已知限制、P1／P2、rollback 對應的版本、測試報告位置
+- 不放任何密鑰：不讀 .env 的值
+- 模組的模型、索引定好之後，在 _models()、_rag() 補上（要先跟組長說）
+"""
+
+import argparse
+import ast
+import hashlib
+import json
+import platform
+import re
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+import yaml
+
+from app.common import llm
+
+ROOT = Path(__file__).resolve().parents[2]
+RELEASES_DIR = ROOT / "releases"
+DATA_RELEASE = ROOT / "data_factory" / "releases" / "draft-v001"
+M3_ARTIFACTS = ROOT / "app" / "modules" / "fault_analysis" / "artifacts"
+TODO = "待填"
+TAIPEI = ZoneInfo("Asia/Taipei")
+_RELEASE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+HEADER = ("# Release manifest（docs/06 第 10 節），由 python -m app.common.release_manifest 產生；算出來的雜湊不要手改。\n"
+          "# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置）；"
+          "「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。\n"
+          "# 不放任何密鑰。\n")
+
+Run = Callable[..., str | None]
+
+
+def run_command(cmd: list[str], ok_codes: tuple[int, ...] = (0,), timeout: float = 15) -> str | None:
+    """跑外部指令（只讀），回傳輸出；沒裝、逾時、失敗或沒有輸出都回 None。"""
+    try:
+        done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in ok_codes:
+        return None
+    return (done.stdout.strip() or done.stderr.strip()) or None
+
+
+def check_release_id(release_id: str) -> str:
+    """release ID 會變成資料夾名稱：只能用小寫英文、數字和 . _ -，開頭是英文或數字，最多 64 個字。"""
+    if not _RELEASE_ID.fullmatch(release_id or ""):
+        raise ValueError("release ID 只能用小寫英文、數字和 . _ -，開頭要是英文或數字，最多 64 個字"
+                         "（例：draft-20261006、v1.0-demo）")
+    return release_id
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _rel(path: Path, root: Path = ROOT) -> str:
+    return path.resolve().relative_to(root.resolve()).as_posix()
+
+
+def file_entry(path: Path) -> dict[str, str]:
+    return {"path": _rel(path), "sha256": _sha256(path)}
+
+
+def tree_sha256(paths: list[Path], root: Path) -> str:
+    """一組檔案合起來的雜湊：每個檔案的「相對路徑＋SHA-256」排好順序再算一次；任何一個檔案改內容或改名都會變。"""
+    lines = sorted(f"{_rel(path, root)}\t{_sha256(path)}" for path in paths)
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def _tracked(directory: Path, run: Run) -> list[Path]:
+    """資料夾裡進 git 的檔案（乾淨 clone 就拿得到的）；下載的大檔看各模組自己的清冊。"""
+    output = run(["git", "ls-files", "-z", "--", _rel(directory)])
+    names = [name for name in (output or "").split("\0") if name]
+    return [ROOT / name for name in names if (ROOT / name).is_file()]
+
+
+def _constant(relpath: str, name: str) -> str | None:
+    """讀程式檔裡的字串常數（例如版本號），不用 import 那個模組。"""
+    tree = ast.parse((ROOT / relpath).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            return node.value.value
+    return None
+
+
+def _version_line(output: str | None) -> str | None:
+    """工具印出的版本：有寫 version 的那一行，沒有就第一行；前面的 Warning: 拿掉（Ollama 沒開時會這樣印）。"""
+    if not output:
+        return None
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    line = next((line for line in lines if "version" in line.lower()), lines[0])
+    return re.sub(r"^warning:\s*", "", line, flags=re.IGNORECASE)
+
+
+def _git(run: Run) -> dict[str, Any]:
+    return {
+        "commit": run(["git", "rev-parse", "HEAD"]) or "待補（不是 git 專案）",
+        "tag": run(["git", "describe", "--tags", "--exact-match", "HEAD"]),
+        "uncommitted_changes": bool(run(["git", "status", "--porcelain"])),
+    }
+
+
+def _database(run: Run) -> dict[str, Any]:
+    migrations = sorted((ROOT / "db" / "migrations").glob("*.sql"))
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    image = compose["services"]["db"]["image"]
+    digest = run(["docker", "image", "inspect", image, "--format", "{{index .RepoDigests 0}}"])
+    return {
+        "migration_revision": migrations[-1].name,
+        "migrations": [file_entry(path) for path in migrations],
+        "seed": file_entry(ROOT / "db" / "seed.sql"),
+        "image": image,
+        "image_digest": digest or "待補（Docker 沒開，或還沒下載這個映像）",
+    }
+
+
+def _datasets(run: Run) -> dict[str, Any]:
+    release = json.loads((DATA_RELEASE / "release_manifest.json").read_text(encoding="utf-8"))
+    modules = {}
+    for module in ("m1", "m2", "m3", "m4", "m5"):
+        files = _tracked(DATA_RELEASE / module, run)
+        modules[module] = {"path": _rel(DATA_RELEASE / module), "files": len(files),
+                           "sha256": tree_sha256(files, ROOT) if files else "待補（找不到進 git 的檔案）"}
+    sources = [ROOT / "data_factory" / "configs" / "dataset_plan.json",
+               *sorted((ROOT / "data_factory" / "sources").glob("*.json")),
+               DATA_RELEASE / "m3" / "source_request.json", DATA_RELEASE / "m4" / "document_manifest.csv"]
+    return {
+        "release": {"release_id": release.get("release_id"), "status": release.get("status"),
+                    **file_entry(DATA_RELEASE / "release_manifest.json")},
+        "modules": modules,
+        "sources_and_licenses": [file_entry(path) for path in sources if path.is_file()],
+        "downloaded_data": "M3 的 LBNL CSV、M4 的手冊 PDF 不進 git，各檔雜湊記在 m3/data_manifest.jsonl、m4/document_manifest.csv",
+        "golden_case": file_entry(ROOT / "fixtures" / "golden_case_001" / "golden_case.json"),
+    }
+
+
+def _models() -> dict[str, Any]:
+    m3 = json.loads((M3_ARTIFACTS / "model_manifest.json").read_text(encoding="utf-8"))
+    prompt = _constant("app/modules/work_order/agent.py", "SYSTEM_PROMPT")
+    return {
+        "m1": {"method": "規則（M1 不用 LLM，docs/11 第 8 節）",
+               "rule_version": _constant("app/modules/intake/draft.py", "RULE_VERSION"),
+               "baseline_version": _constant("app/modules/intake/baseline.py", "BASELINE_VERSION"),
+               "line_rules_version": _constant("app/modules/intake/router.py", "LINE_VERSION")},
+        "m2": {"model_version": _constant("app/modules/evidence_ocr/router.py", "MOCK_MODEL_VERSION")
+               or "待補（M2 定好版本後補上）", "ocr_engine": "Tesseract（版本看 environment.runtimes.tesseract）"},
+        "m3": {"model_version": m3.get("model_version"), "model": file_entry(M3_ARTIFACTS / "rf_model.pkl"),
+               "rules": file_entry(M3_ARTIFACTS / "baseline_rules.json"),
+               "model_manifest": file_entry(M3_ARTIFACTS / "model_manifest.json")},
+        "m4": {"baseline_version": _constant("app/modules/knowledge/router.py", "BASELINE_VERSION"),
+               "chunker_version": _constant("app/modules/knowledge/ingest/chunker.py", "CHUNKER_VERSION"),
+               "glossary_version": _constant("app/modules/knowledge/glossary.py", "GLOSSARY_VERSION"),
+               "retrieval": "看 rag 這一節"},
+        "m5": {"rules_version": _constant("app/modules/work_order/baseline.py", "RULES_VERSION"),
+               "state_machine_version": _constant("app/modules/work_order/router.py", "RULES_VERSION"),
+               "prompt_version": _constant("app/modules/work_order/agent.py", "PROMPT_VERSION"),
+               "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else "待補"},
+        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST, "used_by": ["m4", "m5"],
+                "runtime": "Ollama（版本看 environment.runtimes.ollama）"},
+    }
+
+
+def _rag() -> dict[str, Any]:
+    path = DATA_RELEASE / "m4" / "rag_manifest.yaml"
+    rag = yaml.safe_load(path.read_text(encoding="utf-8"))
+    extractor = rag.get("extractor") or {}
+    return {
+        "rag_manifest": file_entry(path),
+        "corpus": file_entry(DATA_RELEASE / "m4" / "document_manifest.csv"),
+        "documents": [document["document_id"] for document in rag.get("documents", [])],
+        "index_version": rag.get("index_version"),
+        "chunk_set_sha256": rag.get("chunk_set_sha256"),
+        "extractor": f"{extractor.get('tool')} {extractor.get('version')}",
+        "embedding": rag.get("embedding") or "待補（rag_manifest.yaml 還沒有 embedding）",
+        "reranker": rag.get("reranker") or "待補（rag_manifest.yaml 還沒有 reranker）",
+    }
+
+
+def _environment(run: Run) -> dict[str, Any]:
+    release = platform.mac_ver()[0] or platform.release()
+    return {
+        "python": platform.python_version(),
+        "platform": f"{platform.system()} {release} {platform.machine()}",
+        "mac_model": run(["sysctl", "-n", "hw.model"]) or "待補（不是 Mac，或查不到型號）",
+        "requirements": file_entry(ROOT / "requirements.txt"),
+        "constraints": file_entry(ROOT / "constraints.txt"),
+        "runtimes": {
+            "docker": run(["docker", "version", "--format", "{{.Server.Version}}"]) or "待補（Docker 沒開）",
+            "ollama": _version_line(run(["ollama", "--version"])) or "待補（沒裝 Ollama）",
+            "tesseract": _version_line(run(["tesseract", "--version"])) or "待補（沒裝 Tesseract）",
+            "pdftotext": _version_line(run(["pdftotext", "-v"], ok_codes=(0, 99))) or "待補（沒裝 poppler）",
+        },
+    }
+
+
+def build(release_id: str, created_by: str, run: Run = run_command, now: datetime | None = None) -> dict[str, Any]:
+    check_release_id(release_id)
+    git = _git(run)
+    return {
+        "release": {"release_id": release_id, "status": "draft" if release_id.startswith("draft-") else "release",
+                    "created_at": (now or datetime.now(TAIPEI)).isoformat(timespec="seconds"),
+                    "created_by": created_by},
+        "git": git,
+        "api": {"openapi": file_entry(ROOT / "docs" / "openapi.json")},
+        "database": _database(run),
+        "datasets": _datasets(run),
+        "models": _models(),
+        "rag": _rag(),
+        "environment": _environment(run),
+        "tests": {"ci": f"GitHub Actions「契約測試」：看 commit {str(git['commit'])[:7]} 的自動檢查",
+                  "reports": {"golden_case": TODO, "contract": TODO, "integration": TODO, "e2e": TODO}},
+        "known_limitations": TODO,
+        "p1_p2": TODO,
+        "rollback_release": TODO,
+    }
+
+
+def to_yaml(manifest: dict[str, Any]) -> str:
+    return HEADER + yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False, default_flow_style=False, width=1000)
+
+
+def write(manifest: dict[str, Any], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(to_yaml(manifest), encoding="utf-8", newline="\n")
+
+
+def _count(value: Any, test: Callable[[str], bool]) -> int:
+    if isinstance(value, dict):
+        return sum(_count(item, test) for item in value.values())
+    if isinstance(value, list):
+        return sum(_count(item, test) for item in value)
+    return int(isinstance(value, str) and test(value))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="產生 release manifest（docs/06 第 10 節）")
+    parser.add_argument("release_id", help="draft- 開頭是草稿（可重新產生）；其他是正式版本（寫好就不能覆蓋），例如 v1.0-demo")
+    parser.add_argument("--created-by", default="組長", help="建立者（預設：組長）")
+    args = parser.parse_args(argv)
+    try:
+        release_id = check_release_id(args.release_id)
+    except ValueError as error:
+        print(error)
+        return 1
+    path = RELEASES_DIR / release_id / "manifest.yaml"
+    if path.exists() and not release_id.startswith("draft-"):
+        print(f"{path} 已經存在：正式版本的清單寫好就不能覆蓋，要改請用新的 release ID")
+        return 1
+    manifest = build(release_id, args.created_by, run=run_command)
+    write(manifest, path)
+    pending = _count(manifest, lambda text: text.startswith("待補"))
+    todo = _count(manifest, lambda text: text == TODO)
+    print(f"已寫入 {path}（待補 {pending} 項、待填 {todo} 項）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
