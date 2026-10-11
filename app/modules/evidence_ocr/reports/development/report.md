@@ -1,6 +1,6 @@
 # M2 評估報告｜development
 
-- 時間：2026-10-11T00:29:11+00:00　平台：win32　Tesseract：tesseract-5.5.3.20260724
+- 時間：2026-10-11T03:03:51+00:00　平台：win32　Tesseract：tesseract-5.5.3.20260724
 - 照片：70 張（每個方法跑同一批照片）
 - 信心門檻：警報碼 0.0、讀值 0.0（thr-v4，由驗證組選出）
 - 這是「本 PoC 測試結果」，不代表真實工廠的準確率（docs/02 第 9 節）。
@@ -21,7 +21,7 @@
 | 有輸出的比例（警報碼） | — | 4.9%（2/41） | 100.0%（41/41） | 100.0%（41/41） | — |
 | 有輸出的比例（讀值） | — | 52.1%（86/165） | 98.2%（162/165） | 98.2%（162/165） | — |
 | 可讀照片被誤拒的比例 | — | 0.0%（0/55） | 0.0%（0/55） | 0.0%（0/55） | — |
-| 單張處理時間 p95（毫秒） | ≤ 5000（Mac） | 2669 | 1845 | 1820 | ✅（非 Mac 僅供參考） |
+| 單張處理時間 p95（毫秒） | ≤ 5000（Mac） | 2982 | 2003 | 1865 | ✅（非 Mac 僅供參考） |
 
 - 正確率的分母是「應該有的值」全部，沒輸出也算沒答對；「有輸出的比例」看拒答了多少。
 - 這份只有**模型原始結果**。人工覆核後的資料品質要從覆核紀錄另外算（docs/02 第 9 節），目前資料集沒有覆核紀錄。
@@ -54,15 +54,15 @@
 
 ## 暖機（第一張，不算進 p95）
 
-- baseline：{'image_id': 'M2-CLEAN-001', 'processing_ms': 224, 'wall_ms': 226}
-- 改良版：{'image_id': 'M2-CLEAN-001', 'processing_ms': 726, 'wall_ms': 728}
-- 改良版（未套門檻）：{'image_id': 'M2-CLEAN-001', 'processing_ms': 744, 'wall_ms': 746}
+- baseline：{'image_id': 'M2-CLEAN-001', 'processing_ms': 221, 'wall_ms': 223}
+- 改良版：{'image_id': 'M2-CLEAN-001', 'processing_ms': 820, 'wall_ms': 822}
+- 改良版（未套門檻）：{'image_id': 'M2-CLEAN-001', 'processing_ms': 719, 'wall_ms': 720}
 
 ## 版本
 
 - baseline：`baseline-raw+tesseract-5.5.3.20260724+text-v1+regex-v2`
-- 改良版：`improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+thr-v4`
-- 改良版（未套門檻）：`improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+thr-none`
+- 改良版：`improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-v4`
+- 改良版（未套門檻）：`improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-none`
 
 ## 改良版的失敗案例
 

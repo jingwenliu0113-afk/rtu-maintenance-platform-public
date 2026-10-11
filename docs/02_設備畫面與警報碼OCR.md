@@ -99,7 +99,7 @@
 | `readings` | object array | 每筆含 `name`、`value`、`unit`、`confidence`、`bbox` |
 | `field_confidence` | object | `alarm_code`、各 reading 與文字區塊的 0–1 信心 |
 | `review_status` | `unreviewed`、`confirmed`、`corrected`、`rejected` | 由人工覆核操作更新 |
-| `model_version` | string | 照這張實際用到的設定，包含 OCR 引擎、前處理、重辨識（沒有重辨識時寫 `reread-none`）、文字組合與解析規則版本；固定假資料為 `mock-v0` |
+| `model_version` | string | 照這張實際用到的設定，包含 OCR 引擎、前處理、重辨識（沒有重辨識時寫 `reread-none`）、文字組合、解析規則與把關規則（`gate-v1`）版本；固定假資料為 `mock-v0` |
 
 `raw_text`、`recognized_text`、`text_blocks` 的關係：主引擎讀出的每個字只有兩種結果——原字保留，或被重辨識採用的候選字替換在**同一個位置**；字的數量、順序、行都不變。被替換和認不出的字都記在 `text_rereads`。
 
@@ -194,7 +194,7 @@ OpenAPI 文件是唯一介面真相。所有端點使用 `/api/v1`；任何欄�
   ],
   "needs_human_review": true,
   "warnings": ["畫面已做透視校正，請人工確認警報碼。"],
-  "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.0+psm6+dotmatrix-v4+text-v1+regex-v2+thr-v4",
+  "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.0+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-v4",
   "processing_ms": 1650,
   "created_at": "2026-09-21T09:12:00+08:00"
 }
@@ -293,7 +293,7 @@ Owner 必須逐張檢查全部 120 張核心影像；標註有疑義時由組長
 4. 使用驗證集設定信心門檻；低信心、品質不良或解析衝突時拒絕輸出警報碼。低信心的警報碼為 `null`；低信心的讀值不放進正式 `readings`，只在覆核頁顯示候選值並標示「需要人工確認」。門檻依 `calibrate.py` 的事先規則在方法固定後用驗證集選出（候選間隔 0.05、警報碼與讀值分開選、取輸出錯誤率 ≤ 5% 的門檻中最小者；沒有合格門檻就交人工）。
 5. 比較至少兩組可重現設定：raw baseline 與「品質檢查＋影像前處理＋OCR＋結構化解析」完整流程。
 6. 保存 OCR 引擎版本、前處理參數、解析規則版本與處理時間。
-7. **點陣模板重辨識是新增的辨識方法**（`dotmatrix-v4`）：主引擎負責排版與找位置，警報碼、讀值名稱、數值與單位那幾個字再裁出原影像、用 5×7 點陣字型模板比對重新認。每個重辨識的字都記在 `text_rereads`（原字、候選字、信心、原圖位置、方法版本、是否採用），`raw_text` 保留主引擎原文。
+7. **點陣模板重辨識是新增的辨識方法**（`dotmatrix-v4`）：主引擎負責排版與找位置，警報碼、讀值名稱、數值與單位那幾個字再裁出原影像、用 5×7 點陣字型模板比對重新認。每個重辨識的字都記在 `text_rereads`（原字、候選字、信心、原圖位置、方法版本、是否採用），`raw_text` 保留主引擎原文。模板認不出來（沒採用）的警報碼或讀值**一律不輸出成正式值**、標 `needs_review`，跟信心門檻無關（`gate-v1`）；主引擎原字與候選只給覆核頁參考。
    - 限制：模板抄自本專題資料產生器（`data_factory/generators/generate_m2.py`）的字型，等於事先知道設備用哪一種點陣字型；對自製合成畫面有優勢，換成其他廠牌或字型不一定有效，要換模板。
    - 開發組用來設計切字與比對規則，信心門檻仍由驗證組選；開發組分數不能當正式驗收結果。
 
@@ -429,3 +429,4 @@ Gate 是「可執行成果」，不是口頭進度。未附程式、測試、資
 |---|---|---|
 | 2026-10-05 | 新增 `alarm_box`、`text_blocks`；解析規則 `regex-v2` | 組長 10/5 |
 | 2026-10-11 | 新增 `recognized_text`、`tesseract_text`、`text_source`、`text_rereads`；`raw_text` 定義為主引擎原文；`normalized_text` 改為只對 `recognized_text` 正規化；`text_blocks` 改為跟 `recognized_text` 一致；`model_version` 照實際設定（加 `text-v1`，沒有重辨識寫 `reread-none`）；第 7.2 節第 7 點點陣模板是新增辨識方法與限制；第 9 節兩種 CER | 組長 10/10 第 D、E 點、10/11 定案 |
+| 2026-10-11 | 把關規則 `gate-v1`：點陣模板認不出來的警報碼／讀值獨立攔下、不輸出，標 `needs_review`（不靠信心門檻）；`model_version` 加 `gate-v1` 一段 | 組長 10/11 第 2 點（在 c44dbac 重現門檻 0.00 時仍輸出） |

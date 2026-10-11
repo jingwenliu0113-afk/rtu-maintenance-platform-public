@@ -165,12 +165,14 @@ def evidence_view(record: dict[str, Any], *, now: datetime | None = None) -> dic
 
 def _low_confidence_candidates(latest: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """
-    信心低於門檻、沒放進正式欄位的候選（改良版存在 details.withheld；第 D 點）：{"alarm_code" 或讀值名稱: 候選}。
+    沒放進正式欄位的候選（改良版存在 details.withheld）：{"alarm_code" 或讀值名稱: 候選＋reason＋engine_text}。
+    reason：low_confidence＝信心低於門檻（第 D 點）；reread_failed＝點陣模板認不出來（gate-v1，組長 10/11）。
     只給覆核頁顯示「需要人工確認」，不是正式值；baseline、沒有細節的紀錄就是空的。
     """
     withheld = ((latest or {}).get("details") or {}).get("withheld") or []
-    return {item["field"]: item["candidate"] for item in withheld
-            if item.get("reason") == "low_confidence" and item.get("candidate")}
+    return {item["field"]: {**item["candidate"], "reason": item["reason"], "engine_text": item.get("engine_text")}
+            for item in withheld
+            if item.get("reason") in ("low_confidence", "reread_failed") and item.get("candidate")}
 
 
 def _fields(data: dict[str, Any], current: dict[str, Any] | None,

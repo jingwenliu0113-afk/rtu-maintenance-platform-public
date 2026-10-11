@@ -78,7 +78,7 @@ def test_model_version_names_every_stage():
     result = run(ocr=fake_ocr(), thresholds=LOW)
     assert result.model_version == (f"improved+{screen.SCREEN_VERSION}+{quality.QUALITY_VERSION}+"
                                     f"{preprocess.PREPROCESS_VERSION}+tesseract-5.5.0+psm6+"
-                                    f"reread-none+{improved.TEXT_VERSION}+regex-v2+thr-test")
+                                    f"reread-none+{improved.TEXT_VERSION}+regex-v2+{improved.GATE_VERSION}+thr-test")
     assert result.data["text_source"]["reread"] is None
 
 
@@ -139,6 +139,54 @@ def test_text_fields_keep_engine_text_and_record_every_reread(monkeypatch):
     assert rereads[0]["bbox"] == data["alarm_box"]
     assert f"+psm6+{dot_matrix.DOT_MATRIX_VERSION}+{improved.TEXT_VERSION}+" in result.model_version
     assert "reread" not in result.details, "重辨識紀錄改放 data.text_rereads，不再另存一份"
+
+
+# ---------- 模板認不出來（組長 10/11 第 2 點：獨立攔下，不靠信心門檻）----------
+# 組長在 c44dbac 重現：模板失敗時原字保留、信心 0，但門檻 thr-v4 是 0.00，0 ≥ 0 照樣輸出成正式值、status 還是 success。
+
+ZERO = improved.Thresholds(alarm_code=0.0, reading=0.0, version="thr-zero")
+
+
+def test_failed_alarm_reread_is_withheld_even_with_zero_threshold(monkeypatch):
+    """警報碼那個字模板認不出來：門檻 0 也不能輸出；原文與候選留給覆核，status = needs_review。"""
+    monkeypatch.setattr(improved, "reread_fields", fake_reread({3: ("alarm_code", None, 0.0)}))
+    result = run(ocr=fake_ocr(), thresholds=ZERO)
+    data = result.data
+    assert_ocr_data(data, 1280, 960)
+    assert data["alarm_code"] is None and data["alarm_box"] is None and "alarm_code" not in data["field_confidence"]
+    assert result.status == "needs_review"
+    withheld = {item["field"]: item for item in result.details["withheld"]}
+    assert withheld["alarm_code"]["reason"] == "reread_failed"
+    assert withheld["alarm_code"]["candidate"]["value"] == "E07", "主引擎讀到的值留給覆核的人看"
+    assert withheld["alarm_code"]["engine_text"] == "E07"
+    assert [item["field"] for item in result.details["withheld"]].count("alarm_code") == 1, "不能再多記一筆 unparseable"
+    assert any("模板" in warning for warning in result.warnings)
+    assert "ALARM E07" in data["recognized_text"] and data["text_rereads"][0]["adopted"] is False, "全文和紀錄照樣保留"
+    assert result.candidates["alarm_code"] is None, "被攔下的欄位不是信心門檻的候選（calibrate.py 不會拿它選門檻）"
+
+
+@pytest.mark.parametrize("part", ["value", "unit"])
+def test_failed_reading_reread_is_withheld_even_with_zero_threshold(monkeypatch, part):
+    """SAT 的數值或單位模板認不出來：SAT 不進正式 readings，其他讀值照常；門檻 0 也一樣。"""
+    index = 5 if part == "value" else 6                     # PANEL_TEXT：SAT 12.4 C 是第 4～6 個字
+    monkeypatch.setattr(improved, "reread_fields", fake_reread({index: (f"SAT.{part}", None, 0.0)}))
+    result = run(ocr=fake_ocr(), thresholds=ZERO)
+    assert_ocr_data(result.data, 1280, 960)
+    assert [r["name"] for r in result.data["readings"]] == ["RAT"]
+    assert result.status == "needs_review"
+    withheld = {item["field"]: item for item in result.details["withheld"]}
+    assert withheld["SAT"]["reason"] == "reread_failed"
+    assert (withheld["SAT"]["candidate"]["value"], withheld["SAT"]["candidate"]["unit"]) == (12.4, "C")
+    assert [r["name"] for r in result.candidates["readings"]] == ["RAT"]
+
+
+def test_successful_reread_with_zero_threshold_is_still_output(monkeypatch):
+    """對照：模板認得出來（採用）時照常輸出，status = success。"""
+    monkeypatch.setattr(improved, "reread_fields", fake_reread({3: ("alarm_code", "E07", 0.93),
+                                                                5: ("SAT.value", "12.4", 0.9)}))
+    result = run(ocr=fake_ocr(), thresholds=ZERO)
+    assert result.status == "success" and result.data["alarm_code"] == "E07"
+    assert [r["name"] for r in result.data["readings"]] == ["SAT", "RAT"]
 
 
 def test_low_confidence_candidates_are_kept_for_the_review_page(monkeypatch):

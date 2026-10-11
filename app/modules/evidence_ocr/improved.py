@@ -12,6 +12,7 @@ M2 改良版：品質檢查 → 找螢幕、轉正、增強 → OCR → 結構�
         → screen.map_box_to_original  OCR 的框用反矩陣映回原圖座標
         → parsing.parse_words       跟 baseline 同一套正規表示式抽警報碼和讀值（不猜、不改字）
         → quality.final_check       讀不到設備關鍵字 → unrelated／needs_recapture；反光太大、字被切到 → needs_recapture
+        → _withhold_failed_rereads  點陣模板認不出來的欄位 → 不輸出（gate-v1，不論門檻多少）
         → _apply_thresholds         信心不夠、警報列讀不懂 → 不輸出那個欄位、標示要人工確認
 
 跟 baseline 的差別（docs/02 第 7.1、7.2 節）：
@@ -68,6 +69,10 @@ from app.modules.evidence_ocr.parsing import (PARSER_VERSION, READING_NAMES, TEX
 IMPROVED_NAME = "improved"
 # 這張照片沒有任何字被重辨識時，model_version 的重辨識那一段寫這個（組長 10/10 第 B 點：照實際設定寫）
 NO_REREAD = "reread-none"
+# 「不輸出沒把握的值」的把關規則版本（寫進 model_version）。
+# gate-v1（2026-10-11，組長 10/11 第 2 點）：點陣模板認不出來的欄位獨立攔下、不輸出，不再只靠信心門檻。
+#   之前（c44dbac 以前，沒有版本號）：認不出來只把信心設 0，門檻 0.00 時 0 ≥ 0 會照樣輸出成正式值、status 還是 success。
+GATE_VERSION = "gate-v1"
 # 信心門檻檔（calibrate.py 產生；跟程式放在一起，版本跟著 git 走）
 THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds.json")
 # 設備畫面一定會有的關鍵字（parsing.py 抽欄位時用的名稱）。一個都讀不到，就不是能讀的設備畫面
@@ -135,7 +140,7 @@ class ImprovedResult:
 def build_model_version(engine_version: str, thresholds: Thresholds,
                         reread_version: str | None = dot_matrix.DOT_MATRIX_VERSION) -> str:
     """
-    model_version 包含方法、每一段的版本、OCR 引擎、重辨識、文字組合、解析規則與門檻版本
+    model_version 包含方法、每一段的版本、OCR 引擎、重辨識、文字組合、解析規則、把關規則與門檻版本
     （docs/02 第 4.2 節、第 7.2 節第 6 點）。
 
     reread_version：這張照片實際有沒有重辨識。run_improved 照實際傳（沒有就傳 None → 寫 reread-none）；
@@ -143,7 +148,7 @@ def build_model_version(engine_version: str, thresholds: Thresholds,
     """
     return "+".join([IMPROVED_NAME, screen.SCREEN_VERSION, quality.QUALITY_VERSION, preprocess.PREPROCESS_VERSION,
                      engine_version, f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
-                     reread_version or NO_REREAD, TEXT_VERSION, PARSER_VERSION, thresholds.version])
+                     reread_version or NO_REREAD, TEXT_VERSION, PARSER_VERSION, GATE_VERSION, thresholds.version])
 
 
 def _default_ocr(image: np.ndarray) -> OcrOutput:
@@ -324,7 +329,52 @@ def count_anchor_words(normalized_text: str) -> int:
     return len(ANCHOR_WORDS & tokens)
 
 
-def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds) -> tuple[list[str], list[dict[str, Any]]]:
+def _withhold_failed_rereads(parsed: ParsedText,
+                             reread_log: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
+    """
+    把關規則 gate-v1（組長 10/11 第 2 點）：點陣模板認不出來的欄位，不輸出成正式值，跟信心門檻無關。
+    直接修改 parsed（把那個欄位拿掉），回傳 (給使用者的提醒, 沒輸出的欄位清單)。
+
+    為什麼要獨立攔：模板認不出來時，那個字保留主引擎原字、信心設 0（reread_fields）。原本靠信心門檻擋，
+    但用 validation 選出的門檻是 0.00，0 ≥ 0 就照樣輸出、status 還是 success（c44dbac 重現）。
+    主引擎對點陣字型的字不可信（0 讀成 8、3 讀成 S），所以模板認不出來就交人工，不論門檻是多少。
+
+    對應方式：紀錄的 field 是 "alarm_code" → 警報碼；"SAT.value"、"SAT.unit" → 讀值 SAT（名稱的重認只有認出來才記，
+    不會失敗）。畫面上每種欄位只有一行，所以用欄位名稱對應。
+    主引擎原字、解析出的候選值留在 withheld（reason = reread_failed），覆核頁顯示「需要人工確認」；
+    完整全文和 text_rereads 照樣保留。這些欄位不是信心門檻的候選（calibrate.py 不會拿它們選門檻）。
+    """
+    failed: dict[str, dict[str, Any]] = {}
+    for item in reread_log:
+        if not item["adopted"]:
+            failed.setdefault(item["field"].split(".")[0], item)       # "SAT.value" → "SAT"
+    warnings: list[str] = []
+    withheld: list[dict[str, Any]] = []
+
+    if "alarm_code" in failed and parsed.alarm_code is not None:
+        withheld.append({"field": "alarm_code", "reason": "reread_failed",
+                         "engine_text": failed["alarm_code"]["engine_text"],
+                         "candidate": {"value": parsed.alarm_code, "confidence": parsed.alarm_confidence,
+                                       "bbox": parsed.alarm_box}})
+        warnings.append(f"警報碼那個字點陣模板認不出來（主引擎讀成 {failed['alarm_code']['engine_text']}），"
+                        "未輸出，請人工對照原圖確認。")
+        parsed.alarm_code, parsed.alarm_confidence, parsed.alarm_box = None, None, None
+
+    kept = []
+    for reading in parsed.readings:
+        if reading.name in failed:
+            withheld.append({"field": reading.name, "reason": "reread_failed",
+                             "engine_text": failed[reading.name]["engine_text"], "candidate": reading.as_dict()})
+            warnings.append(f"{reading.name} 的數值或單位點陣模板認不出來（主引擎讀成 "
+                            f"{failed[reading.name]['engine_text']}），未輸出，請人工對照原圖輸入。")
+        else:
+            kept.append(reading)
+    parsed.readings = kept
+    return warnings, withheld
+
+
+def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds,
+                      already_withheld: frozenset[str] = frozenset()) -> tuple[list[str], list[dict[str, Any]]]:
     """
     套用信心門檻與解析衝突檢查，直接修改 parsed（把不輸出的欄位拿掉）。
     回傳 (給使用者的提醒, 沒輸出的欄位清單)。
@@ -335,6 +385,7 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds) -> tuple[list[
       3. 根本沒讀到「ALARM」那一行 → 不知道有沒有警報，不能當成「沒有警報」
       4. 讀到兩個以上不同的警報碼 → 解析衝突（docs/02 第 7.2 節第 4 點）
     讀值不輸出的情況：信心低於門檻；或畫面有讀值名稱（例如 SAT）但數值、單位讀不懂。
+    already_withheld：前面的把關規則（_withhold_failed_rereads）已經攔下的欄位，這裡不重複記成「讀不懂」。
     """
     text = parsed.normalized_text
     warnings: list[str] = []
@@ -356,6 +407,8 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds) -> tuple[list[
                             "未輸出，請人工對照原圖輸入。")
         if withheld:
             parsed.alarm_code, parsed.alarm_confidence, parsed.alarm_box = None, None, None
+    elif "alarm_code" in already_withheld:
+        pass                                    # 已經被把關規則攔下（原因、提醒都記過了）
     elif ALARM_WORD_PATTERN.search(text) and not ALARM_NONE_PATTERN.search(text):
         withheld.append({"field": "alarm_code", "reason": "unparseable"})
         warnings.append("讀到「ALARM」但後面的代碼讀不懂，未輸出警報碼（不以規則猜測），請人工對照原圖輸入。")
@@ -377,7 +430,7 @@ def _apply_thresholds(parsed: ParsedText, thresholds: Thresholds) -> tuple[list[
     parsed.readings = kept
     output_names = {reading.name for reading in parsed.readings}
     seen_names = set(text.split()) & set(READING_NAMES)
-    for name in sorted(seen_names - output_names - {item["field"] for item in withheld}):
+    for name in sorted(seen_names - output_names - {item["field"] for item in withheld} - already_withheld):
         withheld.append({"field": name, "reason": "unparseable"})
         warnings.append(f"讀到 {name} 但數值或單位讀不懂，未輸出，請人工對照原圖輸入。")
     return warnings, withheld
@@ -428,10 +481,15 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         return _rejected(evidence_id, sha256, report, screen_region, (output, text_fields, rectified), thresholds,
                          ocr, started, reread_version)
 
-    # ---- 4. 信心門檻、解析衝突 ----
+    # ---- 4. 把關：模板認不出來的欄位先攔下（gate-v1，跟門檻無關）；再套信心門檻、解析衝突 ----
+    gate_warnings, withheld = _withhold_failed_rereads(parsed, reread_log)
+    # 門檻的候選＝把關之後、套門檻之前的欄位（calibrate.py 選門檻用）
     candidates = {"alarm_code": parsed.alarm_code, "alarm_confidence": parsed.alarm_confidence,
                   "readings": [reading.as_dict() for reading in parsed.readings]}
-    threshold_warnings, withheld = _apply_thresholds(parsed, thresholds)
+    threshold_warnings, threshold_withheld = _apply_thresholds(
+        parsed, thresholds, frozenset(item["field"] for item in withheld))
+    threshold_warnings = gate_warnings + threshold_warnings
+    withheld += threshold_withheld
 
     field_confidence: dict[str, float] = {}
     if parsed.alarm_code is not None:

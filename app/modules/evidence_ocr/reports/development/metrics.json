@@ -6,8 +6,8 @@
       "model_version": "baseline-raw+tesseract-5.5.3.20260724+text-v1+regex-v2",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 224,
-        "wall_ms": 226
+        "processing_ms": 221,
+        "wall_ms": 223
       },
       "metrics": {
         "images": 70,
@@ -115,9 +115,9 @@
           "unrelated → readable": 3
         },
         "latency_ms": {
-          "median": 199.5,
-          "p95": 2669,
-          "max": 3305
+          "median": 203.5,
+          "p95": 2982,
+          "max": 3392
         }
       },
       "failures": [
@@ -952,11 +952,11 @@
       ]
     },
     "improved": {
-      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+thr-v4",
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-v4",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 726,
-        "wall_ms": 728
+        "processing_ms": 820,
+        "wall_ms": 822
       },
       "metrics": {
         "images": 70,
@@ -1066,9 +1066,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 709.0,
-          "p95": 1845,
-          "max": 3542
+          "median": 762.0,
+          "p95": 2003,
+          "max": 3434
         }
       },
       "failures": [
@@ -1099,11 +1099,11 @@
       ]
     },
     "improved_no_threshold": {
-      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+thr-none",
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3.20260724+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v1+thr-none",
       "warmup": {
         "image_id": "M2-CLEAN-001",
-        "processing_ms": 744,
-        "wall_ms": 746
+        "processing_ms": 719,
+        "wall_ms": 720
       },
       "metrics": {
         "images": 70,
@@ -1213,9 +1213,9 @@
           "unrelated → unrelated": 2
         },
         "latency_ms": {
-          "median": 726.0,
-          "p95": 1820,
-          "max": 3417
+          "median": 715.5,
+          "p95": 1865,
+          "max": 3416
         }
       },
       "failures": [
@@ -1247,7 +1247,7 @@
     }
   },
   "run": {
-    "finished_at": "2026-10-11T00:29:11+00:00",
+    "finished_at": "2026-10-11T03:03:51+00:00",
     "platform": "win32",
     "engine": "tesseract-5.5.3.20260724",
     "thresholds": {

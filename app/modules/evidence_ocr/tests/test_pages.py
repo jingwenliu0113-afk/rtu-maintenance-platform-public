@@ -414,6 +414,27 @@ def test_low_confidence_candidate_and_rereads_are_shown_for_review(monkeypatch):
     assert re.search(r"E@\?</span>\s*→\s*<span[^>]*>E07</span>", page), "列出主引擎原字 → 模板認的字"
 
 
+def test_failed_template_reread_is_shown_as_needing_review(monkeypatch):
+    """模板認不出警報碼（組長 10/11）：正式值是空的，覆核頁顯示主引擎讀到的原字，說明是模板認不出來、要人工確認。"""
+    from app.modules.evidence_ocr import improved
+
+    def fake(pixels, *, evidence_id, sha256):
+        result = fake_improved_with_reread_and_low_confidence(pixels, evidence_id=evidence_id, sha256=sha256)
+        box = result.data["alarm_box"]
+        result.data.update(alarm_code=None, alarm_box=None, field_confidence={})
+        result.details["withheld"] = [{"field": "alarm_code", "reason": "reread_failed", "engine_text": "E07",
+                                       "candidate": {"value": "E07", "confidence": 0.0, "bbox": box}}]
+        return result
+
+    monkeypatch.setattr(router, "OCR_METHOD", "improved")
+    monkeypatch.setattr(improved, "run_improved", fake)
+    browser = login("supervisor_a")
+    page = browser.get(f"/demo/evidence/{ocr_done(browser)}").text
+    candidate = re.search(r'data-m2-candidate="alarm_code">(.*?)</div>', page, re.S)
+    assert candidate and "E07" in candidate.group(1) and "需要人工確認" in candidate.group(1)
+    assert "模板認不出來" in candidate.group(1) and "低於門檻" not in candidate.group(1)
+
+
 def test_screen_option_never_disappears():
     """圖層選項一直都在：baseline 沒有螢幕範圍時變灰、寫原因；有螢幕範圍（Golden Case）時可以勾。"""
     browser = login("supervisor_a")
