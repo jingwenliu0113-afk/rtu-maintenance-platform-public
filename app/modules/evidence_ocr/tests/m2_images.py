@@ -45,3 +45,39 @@ def text_image(text: str, width: int = 1100, height: int = 160) -> np.ndarray:
     image = np.full((height, width, 3), 255, dtype=np.uint8)
     cv2.putText(image, text, (25, 105), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 4, cv2.LINE_AA)
     return image
+
+
+# 改良版測試用的「假面板照片」：深色面板上有幾行白字，放在淺色的房間背景裡（可以斜拍）
+PANEL_LINES = ("RTU CONTROL", "UNIT RTU-01", "ALARM E07", "SAT 12.4 C", "RAT 22.0 C")
+PANEL_SIZE = (640, 360)
+
+
+def panel_image(lines: tuple[str, ...] = PANEL_LINES) -> np.ndarray:
+    """640×360 的面板：深藍灰底、白色等寬字，一行一行排好（像 generate_m2 的畫面）。"""
+    width, height = PANEL_SIZE
+    panel = np.full((height, width, 3), (58, 48, 32), dtype=np.uint8)
+    for index, line in enumerate(lines):
+        cv2.putText(panel, line, (40, 60 + index * 55), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (235, 235, 235), 2,
+                    cv2.LINE_AA)
+    return panel
+
+
+def panel_photo(corners: list[list[int]] | None = None, size: tuple[int, int] = (1280, 960),
+                lines: tuple[str, ...] = PANEL_LINES) -> tuple[np.ndarray, np.ndarray]:
+    """
+    把面板「拍」進一張淺色房間的照片：面板四個角放在 corners（左上、右上、右下、左下）。
+    回傳 (照片, 面板四個角)。不給 corners 就正面放在中間。
+    """
+    width, height = size
+    corners = corners or [[320, 240], [960, 240], [960, 600], [320, 600]]
+    background = np.full((height, width, 3), 200, dtype=np.uint8)
+    background[:, :, 0] = np.linspace(170, 220, width, dtype=np.uint8)[None, :]     # 一點點漸層，不是死白
+    panel = panel_image(lines)
+    source = np.float32([[0, 0], [PANEL_SIZE[0], 0], [PANEL_SIZE[0], PANEL_SIZE[1]], [0, PANEL_SIZE[1]]])
+    target = np.float32(corners)
+    matrix = cv2.getPerspectiveTransform(source, target)
+    warped = cv2.warpPerspective(panel, matrix, (width, height))
+    mask = cv2.warpPerspective(np.full(panel.shape[:2], 255, np.uint8), matrix, (width, height))
+    photo = background.copy()
+    photo[mask > 0] = warped[mask > 0]
+    return photo, target

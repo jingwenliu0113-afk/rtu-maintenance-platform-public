@@ -259,5 +259,7 @@ __marimo__/
 WORKLOG.md
 _*notes/
 
-# M2 使用者上傳的案件照片只留本機；固定資料集 releases/ 的照片仍須提交。
-/runtime/evidence/
+# 執行時產生的資料只留本機（組長 2026-10-09 准 M2 第 5 步改成擋整個 /runtime/）：
+# M2 使用者上傳的案件照片（runtime/evidence/）、評估的逐張輸出（runtime/m2_evaluation/）。
+# 固定資料集 releases/ 的照片仍須提交；要提交的評估報告放各模組的 reports/。
+/runtime/

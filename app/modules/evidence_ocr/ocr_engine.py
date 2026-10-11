@@ -26,6 +26,9 @@ OCR_TIMEOUT_SECONDS = 30
 OCR_LANGUAGE = "eng"
 # 版面分析模式 3：全自動（Tesseract 的預設）。baseline 刻意不調整任何設定，所以用預設值
 OCR_PAGE_SEGMENTATION_MODE = 3
+# 改良版用的版面分析模式 6：「整塊是一個文字區塊、一行一行排好」。改良版已經把螢幕裁出來、轉正了，
+# 不需要 Tesseract 再自己找哪裡有字；開發組比較 3、6、11（零散文字）三種，6 找到的行最多（見 improved.py）
+IMPROVED_PAGE_SEGMENTATION_MODE = 6
 
 
 @dataclass
@@ -63,19 +66,21 @@ def tesseract_version() -> str:
                              "找不到本機 OCR 引擎 Tesseract，請照 README 安裝 5.x 並加入 PATH，再重試。") from error
 
 
-def run_tesseract(pixels: np.ndarray) -> OcrOutput:
+def run_tesseract(pixels: np.ndarray, *, page_segmentation_mode: int = OCR_PAGE_SEGMENTATION_MODE) -> OcrOutput:
     """
     把一張圖交給 Tesseract，回傳每個字的文字、信心和位置。
 
-    參數 pixels：OpenCV 解碼後的 BGR 陣列（image_files.check_image 的結果）。
+    參數：
+        pixels                   OpenCV 的 BGR 陣列（image_files.check_image 的結果），或改良版前處理後的灰階圖
+        page_segmentation_mode   版面分析模式；不給就是預設的 3（baseline 用）。改良版傳 6。
     Tesseract 要的是 RGB，所以先轉換顏色順序；除此之外不做任何處理（baseline 不做前處理）。
     """
     version = tesseract_version()
-    rgb = cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB)
+    rgb = cv2.cvtColor(pixels, cv2.COLOR_GRAY2RGB if pixels.ndim == 2 else cv2.COLOR_BGR2RGB)
     try:
         # image_to_data：一次拿到每個字的文字、信心（conf）和位置（left、top、width、height）
         table = pytesseract.image_to_data(
-            rgb, lang=OCR_LANGUAGE, config=f"--psm {OCR_PAGE_SEGMENTATION_MODE}",
+            rgb, lang=OCR_LANGUAGE, config=f"--psm {page_segmentation_mode}",
             timeout=OCR_TIMEOUT_SECONDS, output_type=pytesseract.Output.DICT)
     except pytesseract.TesseractNotFoundError as error:
         raise OcrEngineError("OCR_ENGINE_UNAVAILABLE",
