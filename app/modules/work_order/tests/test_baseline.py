@@ -7,6 +7,7 @@ M5 工單流程｜第 4 步測試：規則版（非 AI baseline，docs/05 第 7�
 - 報修人說有安全疑慮 → critical；影響程度 high → 至少 high
 - 上游資料缺漏 → 標出缺的欄位，不自己補值
 - 查手冊沒有足夠依據 → 加警告，不寫手冊內容
+- M2 照片：只用人工確認過的值（有效值）寫進說明；沒確認或要重拍的不採用、加警告（機器讀的值不能冒充確認）
 
 在本機執行（在 rtu-maintenance-platform 資料夾裡）：
     pytest app/modules/work_order -q
@@ -15,6 +16,7 @@ M5 工單流程｜第 4 步測試：規則版（非 AI baseline，docs/05 第 7�
 import pytest
 
 from app.modules.work_order.baseline import suggest
+from app.modules.work_order.tests.conftest import photo_data
 
 # 上游資料都齊全時的樣子（欄位照 docs/01 第 4.2 節、docs/03、docs/04）
 INTAKE = {
@@ -120,3 +122,63 @@ def test_every_suggestion_has_safety_note_and_a_message_for_each_warning():
                  knowledge={"answer_status": "insufficient_evidence"})
     assert result["safety_notes"], "每張工單都要有安全提醒"
     assert len(result["warnings"]) == len(result["warning_codes"]) == 3
+
+
+# ---------- M2 照片（#85 之後讀得到真的照片；組長 10/10：M5 用有效值，不能冒充確認） ----------
+
+def with_photos(*photos):
+    return suggest(INTAKE, FAULT, KNOWLEDGE, photos=list(photos))
+
+
+def test_reviewed_photo_values_go_into_the_description():
+    """人工確認過的照片：把有效值（警報碼、讀數）帶進工單說明，不加照片警告。"""
+    result = with_photos(photo_data("confirmed"))
+    assert "照片辨識：警報 E23、SAT 13.9 C、OAD 100 %、RAT 20.2 C（人工確認過）" in result["description"]
+    assert not {"evidence_unreviewed", "evidence_recapture"} & set(result["warning_codes"])
+
+
+def test_corrected_photo_uses_the_human_value_not_the_model_value():
+    """人工修正過：用修正後的值，機器讀錯的 E07、18.8 不出現。"""
+    result = with_photos(photo_data("corrected", effective={"alarm_code": "E08", "readings": []}))
+    assert "警報 E08" in result["description"]
+    assert "E07" not in result["description"] and "18.8" not in result["description"]
+
+
+@pytest.mark.parametrize("review", ["unreviewed", "rejected"])
+def test_photo_without_human_confirmation_is_not_used(review):
+    """沒有人工確認（還沒覆核、被駁回）：不採用照片上的值、加警告；機器讀的值不寫進說明，免得被當成已確認。"""
+    result = with_photos(photo_data(review))
+    assert "evidence_unreviewed" in result["warning_codes"]
+    assert "E07" not in result["description"] and "18.8" not in result["description"]
+    assert "1 張沒有人工確認，沒有採用" in result["description"]
+
+
+def test_photo_needing_recapture_is_not_used():
+    """照片品質不足要重拍：不採用、加「要重拍」的警告（不再另外算成沒覆核）。"""
+    result = with_photos(photo_data("unreviewed", quality="needs_recapture"))
+    assert "evidence_recapture" in result["warning_codes"]
+    assert "evidence_unreviewed" not in result["warning_codes"]
+    assert "1 張要重拍，沒有採用" in result["description"]
+
+
+def test_photo_a_person_asked_to_recapture_says_recapture():
+    """機器判讀得出來，但覆核的人要求重拍（review_status 是 rejected）：交接寫「要重拍」，不是「沒有人工確認」。"""
+    result = with_photos(photo_data("rejected", decision="request_recapture"))
+    assert "evidence_recapture" in result["warning_codes"]
+    assert "evidence_unreviewed" not in result["warning_codes"]
+    assert "1 張要重拍，沒有採用" in result["description"]
+
+
+def test_photos_do_not_change_the_priority_or_actions():
+    """照片只補說明和警告；優先級、檢查清單照舊由故障分析和報修決定。"""
+    for photo in (photo_data("confirmed"), photo_data("unreviewed"), photo_data("unreviewed", quality="needs_recapture")):
+        result = with_photos(photo)
+        assert (result["suggested_priority"], result["suggested_actions"]) == (run()["suggested_priority"],
+                                                                               run()["suggested_actions"])
+
+
+def test_no_photos_keeps_the_suggestion_unchanged():
+    """沒有照片：跟原本一模一樣，說明裡沒有照片那一行（比較用的情境、鎖定驗收都不受影響）。"""
+    assert with_photos() == run()
+    assert "照片" not in run()["description"]
+
