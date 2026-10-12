@@ -160,8 +160,9 @@ def build(baseline: dict | None, rag: dict | None, checked: dict[str, float]) ->
         if not run:
             continue
         summary = run["summary"]
-        parts = [f"Recall@5 95% CI {summary.get('recall_at_5_ci95')}", f"全部命中 {summary.get('all_hit_rate')}",
-                 f"拒答 precision {summary.get('refusal_precision')}", f"可回答卻拒答 {summary.get('false_refusal_rate')}",
+        parts = [f"Recall@5 95% CI {summary.get('recall_at_5_ci95')}", f"全部命中 {_fmt(summary.get('all_hit_rate'))}",
+                 f"拒答 precision {_fmt(summary.get('refusal_precision'))}",
+                 f"可回答卻拒答 {_fmt(summary.get('false_refusal_rate'))}",
                  f"延遲 p50 {_fmt(summary.get('latency_ms_p50'))} ms"]
         if run["method"] == "rag":
             parts += [f"answer_status {summary.get('answer_status')}", f"fallback {summary.get('fallback')} 題",
@@ -194,7 +195,7 @@ def build(baseline: dict | None, rag: dict | None, checked: dict[str, float]) ->
                 if answerable and item.get("coverage", 1) < 1:
                     why.append("檢索沒找到全部標準答案頁")
                 if answerable and item["refused"]:
-                    why.append(f"可回答卻回 {STATUS_LABELS.get(item['answer_status'], item['answer_status'])}")
+                    why.append(f"可回答卻回「{STATUS_LABELS.get(item['answer_status'], item['answer_status'])}」")
                 if not answerable and not item["refused"]:
                     why.append("應拒答卻回答")
                 if item.get("fallback_reason"):

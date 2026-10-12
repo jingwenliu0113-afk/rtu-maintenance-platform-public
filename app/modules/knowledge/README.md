@@ -89,6 +89,25 @@ python -m app.modules.knowledge.report --baseline <規則版.json> --rag <AI 版
 - **鎖定測試（holdout 20 題）**：開發時不跑、不看、不拿來調整。正式分數由組長用 `--split holdout --official` 跑。
 - 交給 Gemma 的方式可以用參數換來比較：`--llm-passages`、`--passage-chars`、`--max-answer-chars`、`--prompt`、`--citation-mode`、`--auto-cite`、`--answer-max-length`、`--single-paragraph`、`--length-in-pattern`。檔名會帶設定。
 
+## 測試
+
+```bash
+docker compose up -d                                   # 共用的 PostgreSQL（測試用另一個 _test 資料庫，不會動到展示資料）
+pytest app/modules/knowledge -q                        # M4 全部的測試
+pytest tests/common/test_m4_chunk_set.py -q            # 段落清單要是用 Mac 的 poppler 26.09.0 切的、兩個清單檔對得上
+pytest tests/common/test_m4_holdout_report.py -q       # 鎖定測試的結果檔與報告對得上
+pytest tests/e2e -q                                    # Golden Case 整條流程（M4 是第 5 步）
+pytest -q                                              # 整個專案
+```
+
+- 測試用合成的迷你手冊和假的 embedding、reranker、Gemma（`tests/fakes.py`），不需要 PDF、torch、模型檔或 Ollama，GitHub 自動檢查上照樣能跑。
+- M4 的測試預設「沒有模型、連不上 Gemma」（`tests/conftest.py`）：正式 Mac 上就算 Ollama 開著，也不會叫到真的模型。
+- 要用真的手冊、模型或 Gemma 才能確認的，另外用指令：
+  - `python -m app.modules.knowledge.models check`：模型檔的雜湊、離線載入
+  - `python -m app.modules.knowledge.check_ollama_schema`：Ollama 會不會照答案的長度和格式限制
+  - `python -m app.modules.knowledge.ingest.check_chunks --all`：段落切得對不對
+  - `python -m app.modules.knowledge.check_citation_links <AI 版結果檔.json>`：畫面顯示的引用，頁碼和連結開不開得到對的位置。拿到規則版的結果檔、或引用資料不完整時回「未完成」（結束代碼 1），不寫核對表
+
 ## 斷網與降級
 
 正式模式不連網：模型檔只從本機資料夾載入（`HF_HUB_OFFLINE`），Gemma 只連本機的 Ollama（`127.0.0.1`）。各種東西壞掉時：
@@ -106,7 +125,7 @@ python -m app.modules.knowledge.report --baseline <規則版.json> --rag <AI 版
 
 ## 限制
 
-- **速度**：正式 Mac 上，Gemma 寫答案占大部分時間。`docs/04` 的門檻是單題 p95 ≤ 20 秒，10/10 重測是 18.3 秒（見 `REPORT.md`），餘裕不到 2 秒。現場展示用 AI 版；之後換設定或環境，速度沒達標就照實寫在報告裡，不改用模板（組長 10/10 決定）。
+- **速度**：正式 Mac 上，Gemma 寫答案占大部分時間。`docs/04` 的門檻是單題 p95 ≤ 20 秒。#65、#66 合併後（main `38bbc0a`）10/10 重測，development 30 題是 18.6 秒、鎖定測試 20 題是 19.4 秒（見 `REPORT.md`），餘裕都不到 2 秒。現場展示用 AI 版；之後換設定或環境，速度沒達標就照實寫在報告裡，不改用模板（組長 10/10 決定）。
 - **Windows 開發機**：沒有獨立顯卡，跑不動 Gemma（只能用 Mac 量）；重新排序一題約 10～20 秒。
 - **模型和設定是用 development 題目挑的**，development 的分數會比較樂觀；正式分數看鎖定測試。
 - **50 題由 AI 草擬、AI 核對，組長再逐題對照 PDF 核對**，沒有人工標註者。development 和 holdout 都是 AI 出的，風格相近。
