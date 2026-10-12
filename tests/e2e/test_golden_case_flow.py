@@ -280,6 +280,43 @@ def golden_intake(reporter):
     return case_id, created["intake_id"]
 
 
+def new_suggestion(supervisor, case_id, records):
+    """主管用這些紀錄產生決策建議（規則版）。"""
+    suggestion = supervisor.post(f"/api/v1/cases/{case_id}/decision-suggestions",
+                                 json={**records, "method": "rule_baseline"})
+    assert suggestion.status_code == 200, suggestion.text
+    return suggestion
+
+
+def draft_from(supervisor, case_id, suggestion):
+    """照建議原樣建立（或重建）工單草稿。"""
+    suggested = suggestion.json()["data"]
+    return supervisor.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
+                           json={"decision_suggestion_id": suggested["decision_suggestion_id"],
+                                 "title": suggested["suggested_title"], "priority": suggested["suggested_priority"],
+                                 "description": suggested["description"], "recommended_actions": suggested["suggested_actions"],
+                                 "safety_notes": suggested["safety_notes"]})
+
+
+def act(browser, work_order, action, **fields):
+    return browser.post(f"/api/v1/work-orders/{work_order['work_order_id']}/actions", headers=key(),
+                        json={"action": action, "expected_version": work_order["version"], **fields})
+
+
+def versions(refs, record_type):
+    """引用清單裡這種紀錄的版本（照順序）。"""
+    return [ref["version"] for ref in refs if ref["record_type"] == record_type]
+
+
+def resupply_and_resubmit(reporter, case_id):
+    """報修者補交一則訊息（NEEDS_INFORMATION → INTAKE_DRAFT），再送出（→ PENDING_ANALYSIS，報修資料版本加一）。"""
+    supplied = reporter.post(f"/api/v1/cases/{case_id}/intake/messages", json=intake_message("面板照片已經重新確認", 20))
+    assert supplied.status_code == 200, supplied.text
+    resubmitted = reporter.post(f"/api/v1/cases/{case_id}/intake/submit", headers=key(), json={"confirmed": True})
+    assert resubmitted.status_code == 200, resubmitted.text
+    assert resubmitted.json()["data"]["case_state"] == "PENDING_ANALYSIS"
+
+
 def test_photo_rechecked_after_the_draft_can_be_approved_after_a_redraft():
     """
     真的 M1、M2、M5 API：照片確認後建草稿 → 同一張照片重新辨識、人工修正 → 舊草稿核准要擋（409）
@@ -298,28 +335,12 @@ def test_photo_rechecked_after_the_draft_can_be_approved_after_a_redraft():
     confirmed = reporter.patch(f"/api/v1/evidence/{evidence_id}/review", headers=key(),
                                json={"reviewer_id": "reporter_a", "decision": "confirm", "reason": "對照原圖確認"})
     assert confirmed.status_code == 200, confirmed.text
-    records = {"fault_analysis_id": m3_analysis(case_id), "knowledge_answer_id": m4_answer(case_id)}
+    records = {"intake_id": intake_id, "evidence_ids": [evidence_id], "fault_analysis_id": m3_analysis(case_id),
+               "knowledge_answer_id": m4_answer(case_id)}
 
-    def draft_from_a_new_suggestion():
-        suggestion = supervisor.post(f"/api/v1/cases/{case_id}/decision-suggestions",
-                                     json={"intake_id": intake_id, "evidence_ids": [evidence_id], **records,
-                                           "method": "rule_baseline"})
-        assert suggestion.status_code == 200, suggestion.text
-        suggested = suggestion.json()["data"]
-        photo = [ref["version"] for ref in suggestion.json()["evidence"] if ref["record_type"] == "evidence"]
-        draft = supervisor.post(f"/api/v1/cases/{case_id}/work-order-drafts", headers=key(),
-                                json={"decision_suggestion_id": suggested["decision_suggestion_id"],
-                                      "title": suggested["suggested_title"], "priority": suggested["suggested_priority"],
-                                      "description": suggested["description"],
-                                      "recommended_actions": suggested["suggested_actions"],
-                                      "safety_notes": suggested["safety_notes"]})
-        return photo[0], draft
-
-    def act(work_order, action, **fields):
-        return supervisor.post(f"/api/v1/work-orders/{work_order['work_order_id']}/actions", headers=key(),
-                               json={"action": action, "expected_version": work_order["version"], **fields})
-
-    old_version, draft = draft_from_a_new_suggestion()
+    first = new_suggestion(supervisor, case_id, records)
+    [old_version] = versions(first.json()["evidence"], "evidence")
+    draft = draft_from(supervisor, case_id, first)
     assert draft.status_code == 201, draft.text
     old = draft.json()["data"]
 
@@ -329,25 +350,63 @@ def test_photo_rechecked_after_the_draft_can_be_approved_after_a_redraft():
         "reviewer_id": "reporter_a", "decision": "correct", "reason": "對照原圖修正",
         "corrections": {"alarm_code": "E23", "readings": [{"name": "SAT", "value": 13.9, "unit": "C"}]}})
     assert corrected.status_code == 200, corrected.text
-    refused = act(old, "approve")
+    refused = act(supervisor, old, "approve")
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "EVIDENCE_OUTDATED", refused.text
 
     # 退回補件 → 報修者補交、再送出（M1）→ 重新產生建議、重建同一張工單
-    assert act(old, "request_more_information", note="照片重新辨識過，請補交後重新產生建議").status_code == 200
-    supplied = reporter.post(f"/api/v1/cases/{case_id}/intake/messages", json=intake_message("面板照片已經重新確認", 20))
-    assert supplied.status_code == 200, supplied.text
-    resubmitted = reporter.post(f"/api/v1/cases/{case_id}/intake/submit", headers=key(), json={"confirmed": True})
-    assert resubmitted.status_code == 200 and resubmitted.json()["data"]["case_state"] == "PENDING_ANALYSIS", resubmitted.text
-    new_version, redraft = draft_from_a_new_suggestion()
-    assert redraft.status_code == 200, redraft.text
+    assert act(supervisor, old, "request_more_information", note="照片重新辨識過，請補交後重新產生建議").status_code == 200
+    resupply_and_resubmit(reporter, case_id)
+    second = new_suggestion(supervisor, case_id, records)
+    [new_version] = versions(second.json()["evidence"], "evidence")
     assert new_version != old_version
+    redraft = draft_from(supervisor, case_id, second)
+    assert redraft.status_code == 200, redraft.text
     data = redraft.json()["data"]
     assert data["work_order_id"] == old["work_order_id"]
-    current = [ref["version"] for ref in data["current_evidence_refs"] if ref["record_type"] == "evidence"]
-    kept = [ref["version"] for ref in redraft.json()["evidence"] if ref["record_type"] == "evidence"]
-    before = [ref["version"] for ref in data["draft_history"][-1]["current_evidence_refs"] if ref["record_type"] == "evidence"]
-    assert (current, kept, before) == ([new_version], [old_version, new_version], [old_version])
+    assert versions(data["current_evidence_refs"], "evidence") == [new_version]
+    assert versions(redraft.json()["evidence"], "evidence") == [old_version, new_version]
+    assert versions(data["draft_history"][-1]["current_evidence_refs"], "evidence") == [old_version]
 
-    approved = act(data, "approve", note="照片重新確認過")
+    approved = act(supervisor, data, "approve", note="照片重新確認過")
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["data"]["case_state"] == "APPROVED"
+
+
+def test_old_suggestion_is_refused_after_the_reporter_resubmits():
+    """
+    真的 M1、M5 API：建草稿 → 主管退回補件 → 報修者補交、再送出（報修資料 intake-v1 → v2）
+    → 拿補交前的舊建議重建要擋（409 INTAKE_OUTDATED，狀態不變、留安全紀錄）
+    → 重新產生建議、重建同一張工單 → 可以核准；舊的報修資料版本留在證據引用和草稿歷史。
+    （組長 10/12 複查 #86：報修資料也要比對版本）
+    """
+    from app.modules.work_order.tests.conftest import m3_analysis, m4_answer
+
+    reporter, supervisor = login("reporter_a"), login("supervisor_a")
+    case_id, intake_id = golden_intake(reporter)
+    records = {"intake_id": intake_id, "fault_analysis_id": m3_analysis(case_id), "knowledge_answer_id": m4_answer(case_id)}
+    old_suggestion = new_suggestion(supervisor, case_id, records)
+    assert versions(old_suggestion.json()["evidence"], "intake") == ["intake-v1"]
+    draft = draft_from(supervisor, case_id, old_suggestion)
+    assert draft.status_code == 201, draft.text
+    old = draft.json()["data"]
+
+    assert act(supervisor, old, "request_more_information", note="請補充面板照片").status_code == 200
+    resupply_and_resubmit(reporter, case_id)
+    refused = draft_from(supervisor, case_id, old_suggestion)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "INTAKE_OUTDATED" and "報修資料" in refused.json()["error"]["message"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT state FROM cases WHERE case_id = %s", (case_id,)).fetchone()[0] == "PENDING_ANALYSIS"
+    last = audit.list_for_case(case_id)[-1]
+    assert (last["action"], last["attempted_action"], last["reason"]) == ("security_rejection", "create_draft", "INTAKE_OUTDATED")
+
+    redraft = draft_from(supervisor, case_id, new_suggestion(supervisor, case_id, records))
+    assert redraft.status_code == 200, redraft.text
+    data = redraft.json()["data"]
+    assert data["work_order_id"] == old["work_order_id"]
+    assert versions(data["current_evidence_refs"], "intake") == ["intake-v2"]
+    assert versions(redraft.json()["evidence"], "intake") == ["intake-v1", "intake-v2"]
+    assert versions(data["draft_history"][-1]["current_evidence_refs"], "intake") == ["intake-v1"]
+    approved = act(supervisor, data, "approve", note="報修資料補齊了")
     assert approved.status_code == 200, approved.text
     assert approved.json()["data"]["case_state"] == "APPROVED"
