@@ -16,13 +16,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.common import db
+from app.common import audit, db
 from app.common.auth import DEMO_ACCOUNTS, current_actor, install_demo_login
 from app.common.errors import ApiError, register_error_handlers
 from app.modules.work_order import store, upstream
 from app.modules.work_order.router import router
 from app.modules.work_order.baseline import WARNING_MESSAGES
-from app.modules.work_order.tests.conftest import (M3_VERSION, M4_INDEX, m1_intake, m2_confirm_latest, m2_photo, m2_reread,
+from app.modules.work_order.tests.conftest import (M3_VERSION, M4_INDEX, m1_intake, m1_resubmit, m2_confirm_latest, m2_photo, m2_reread,
                                                    m3_analysis, m4_answer)
 
 m5_app = FastAPI()
@@ -267,8 +267,9 @@ def approve(work_order):
                        json={"action": "approve", "expected_version": work_order["version"]})
 
 
-def photo_versions(refs, photo_id):
-    return [ref["version"] for ref in refs if ref["record_type"] == "evidence" and ref["id"] == photo_id]
+def versions_of(refs, record_id):
+    """引用清單裡這筆紀錄的版本（照順序）。"""
+    return [ref["version"] for ref in refs if ref["id"] == record_id]
 
 
 def test_redraft_with_the_new_photo_version_can_be_approved():
@@ -281,7 +282,7 @@ def test_redraft_with_the_new_photo_version_can_be_approved():
     photo_id = m2_photo(case_id, review="confirm")
     draft = draft_from(case_id, suggest_with_photo(case_id, photo_id))
     assert draft.status_code == 201, draft.text
-    assert photo_versions(draft.json()["data"]["current_evidence_refs"], photo_id) == ["evidence-v2"]
+    assert versions_of(draft.json()["data"]["current_evidence_refs"], photo_id) == ["evidence-v2"]
     m2_reread(photo_id, case_id)
     m2_confirm_latest(photo_id, case_id)
     old = draft.json()["data"]
@@ -294,15 +295,86 @@ def test_redraft_with_the_new_photo_version_can_be_approved():
     assert sent_back.status_code == 200, sent_back.text
     store.set_case_state(case_id, "PENDING_ANALYSIS")  # 模擬 M1：報修者補交、再送出
     suggestion = suggest_with_photo(case_id, photo_id)
-    assert photo_versions(suggestion.json()["evidence"], photo_id) == ["evidence-v4"]
+    assert versions_of(suggestion.json()["evidence"], photo_id) == ["evidence-v4"]
     redraft = draft_from(case_id, suggestion)
     assert redraft.status_code == 200, redraft.text
     data = redraft.json()["data"]
     assert data["work_order_id"] == old["work_order_id"]
-    assert photo_versions(data["current_evidence_refs"], photo_id) == ["evidence-v4"]
-    assert photo_versions(redraft.json()["evidence"], photo_id) == ["evidence-v2", "evidence-v4"]
-    assert photo_versions(data["draft_history"][-1]["current_evidence_refs"], photo_id) == ["evidence-v2"]
+    assert versions_of(data["current_evidence_refs"], photo_id) == ["evidence-v4"]
+    assert versions_of(redraft.json()["evidence"], photo_id) == ["evidence-v2", "evidence-v4"]
+    assert versions_of(data["draft_history"][-1]["current_evidence_refs"], photo_id) == ["evidence-v2"]
 
+    approved = approve(data)
+    assert approved.status_code == 200, approved.text
+    assert store.require_case(case_id) == "APPROVED"
+
+
+# ---------- M1 報修資料的版本（組長 10/12 複查 #86：報修者補交、再送出後 case_inputs 的 version 加一） ----------
+
+def suggest_from(case_id, intake_id):
+    act_as("supervisor_a")
+    return client.post(f"/api/v1/cases/{case_id}/decision-suggestions",
+                       json={"intake_id": intake_id, "fault_analysis_id": m3_analysis(case_id),
+                             "knowledge_answer_id": m4_answer(case_id), "method": "rule_baseline"})
+
+
+def assert_outdated_intake(response, case_id, state, action):
+    """報修資料過期被擋：409 INTAKE_OUTDATED、講明是報修資料更新了，狀態不變，留安全紀錄。"""
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INTAKE_OUTDATED" and "報修資料" in error["message"]
+    assert store.require_case(case_id) == state
+    last = audit.list_for_case(case_id)[-1]
+    assert (last["action"], last["attempted_action"], last["reason"]) == ("security_rejection", action, "INTAKE_OUTDATED")
+
+
+def test_draft_from_a_suggestion_with_an_outdated_intake_is_refused():
+    """建議之後報修者補交、再送出（intake-v1 → v2）：照舊建議建草稿要擋，沒有建出工單。"""
+    case_id = new_case()
+    intake_id = m1_intake(case_id)
+    suggestion = suggest_from(case_id, intake_id)
+    assert versions_of(suggestion.json()["evidence"], intake_id) == ["intake-v1"]
+    m1_resubmit(intake_id)
+    assert_outdated_intake(draft_from(case_id, suggestion), case_id, "PENDING_ANALYSIS", "create_draft")
+    assert client.get(f"/api/v1/cases/{case_id}/work-orders").json()["data"]["work_orders"] == []
+
+
+def test_approval_with_an_outdated_intake_is_refused():
+    """草稿建好之後報修資料又改過：核准要擋，工單還在等主管核准。"""
+    case_id = new_case()
+    intake_id = m1_intake(case_id)
+    draft = draft_from(case_id, suggest_from(case_id, intake_id))
+    assert draft.status_code == 201, draft.text
+    m1_resubmit(intake_id)
+    assert_outdated_intake(approve(draft.json()["data"]), case_id, "PENDING_SUPERVISOR_APPROVAL", "approve")
+
+
+def test_redraft_with_the_new_intake_version_can_be_approved():
+    """
+    退回補件 → 報修者補交、再送出（v1 → v2）→ 拿舊建議重建要擋 → 重新產生建議、重建同一張工單 → 可以核准。
+    舊的 v1 不刪：證據引用只追加，草稿歷史記著上一版用的是 v1。
+    """
+    case_id = new_case()
+    intake_id = m1_intake(case_id)
+    old_suggestion = suggest_from(case_id, intake_id)
+    draft = draft_from(case_id, old_suggestion)
+    assert draft.status_code == 201, draft.text
+    old = draft.json()["data"]
+    sent_back = client.post(f"/api/v1/work-orders/{old['work_order_id']}/actions", headers={"Idempotency-Key": str(uuid4())},
+                            json={"action": "request_more_information", "expected_version": old["version"],
+                                  "note": "請補充什麼時候開始"})
+    assert sent_back.status_code == 200, sent_back.text
+    m1_resubmit(intake_id)
+    store.set_case_state(case_id, "PENDING_ANALYSIS")  # 模擬 M1：報修者補交、再送出
+    assert_outdated_intake(draft_from(case_id, old_suggestion), case_id, "PENDING_ANALYSIS", "create_draft")
+
+    redraft = draft_from(case_id, suggest_from(case_id, intake_id))
+    assert redraft.status_code == 200, redraft.text
+    data = redraft.json()["data"]
+    assert data["work_order_id"] == old["work_order_id"]
+    assert versions_of(data["current_evidence_refs"], intake_id) == ["intake-v2"]
+    assert versions_of(redraft.json()["evidence"], intake_id) == ["intake-v1", "intake-v2"]
+    assert versions_of(data["draft_history"][-1]["current_evidence_refs"], intake_id) == ["intake-v1"]
     approved = approve(data)
     assert approved.status_code == 200, approved.text
     assert store.require_case(case_id) == "APPROVED"

@@ -30,9 +30,15 @@ _TABLES = {
                          "'answer_status', answer_status, 'refusal_reason', refusal_reason)"),
 }
 
-# 會改版的紀錄：M2 照片每次重新辨識、人工覆核，修訂版號都會加一（建議當時引用的版本可能已經過期）。
-# (資料表, ID 欄位, 版本)：在建草稿、核准的交易裡讀原始資料表並鎖住（FOR SHARE），交易結束前 M2 改不了版本。
-MUTABLE = {"evidence": ("evidence", "evidence_id", "'evidence-v' || revision")}
+# 會改版的紀錄（建議當時引用的版本可能已經過期）：
+# - M1 報修資料：報修者補交、再送出，同一筆 case_inputs 的 version 加一（組長 10/12 複查 #86）
+# - M2 照片：每次重新辨識、人工覆核，修訂版號都會加一
+# (資料表, ID 欄位, 版本)：在建草稿、核准的交易裡讀原始資料表並鎖住（FOR SHARE），交易結束前 M1、M2 改不了版本。
+# M1、M2 改版前都先鎖案件，M5 也是先鎖案件再鎖這些紀錄，順序一樣。
+MUTABLE = {
+    "intake": ("case_inputs", "case_input_id", "'intake-v' || version"),
+    "evidence": ("evidence", "evidence_id", "'evidence-v' || revision"),
+}
 
 _lock = threading.Lock()
 _records: dict[tuple[str, str], dict[str, Any]] = {}

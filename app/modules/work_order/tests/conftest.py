@@ -93,6 +93,13 @@ def m1_intake(case_id):
     return record_id
 
 
+def m1_resubmit(intake_id):
+    """M1 報修者補交、再送出：同一筆 case_inputs 的 version 加一、內容換新（跟 intake store 的 upsert_case_input 一樣）。"""
+    with db.connect() as conn:
+        conn.execute("UPDATE case_inputs SET version = version + 1, data = %s WHERE case_input_id = %s",
+                     (Jsonb({**INTAKE, "symptom_summary": INTAKE["symptom_summary"] + "，補充：早上就開始了"}), intake_id))
+
+
 def m3_analysis(case_id, label="oa_damper_stuck", confidence=0.87, low_confidence=False):
     """M3 寫進 fault_analyses 的故障分析（欄位跟 app/modules/fault_analysis/store.insert_analysis 一樣）。"""
     record_id = str(uuid4())

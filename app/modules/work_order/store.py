@@ -258,22 +258,31 @@ def _check_records(case_id: str, refs: list[dict[str, Any]], work_order: dict[st
                             reason="EVIDENCE_NOT_FOUND" if owner is None else "EVIDENCE_FROM_ANOTHER_CASE")
 
 
+# 引用的紀錄過期時回的錯誤（409）：錯誤碼、訊息
+OUTDATED = {
+    "intake": ("INTAKE_OUTDATED", "報修資料在這份建議之後又補交或更新過，請重新產生建議"),
+    "evidence": ("EVIDENCE_OUTDATED", "照片在這份建議之後又重新辨識或覆核過，請重新產生建議"),
+}
+
+
 def _check_record_versions(conn: psycopg.Connection, case_id: str, refs: list[dict[str, Any]],
                            work_order: dict[str, Any] | None, action: str, actor: Actor, request_id: str) -> None:
     """
-    會改版的上游紀錄（M2 照片）要跟引用的版本一樣（組長 10/12 審 #86）：建議之後照片重新辨識或覆核過，
-    當時的人工確認可能已經失效，建草稿、核准都擋下來（409 EVIDENCE_OUTDATED），請重新產生建議。
-    在這個交易裡讀並鎖住照片的修訂版號，檢查完到交易結束前 M2 改不了。
+    會改版的上游紀錄（M1 報修資料、M2 照片）要跟引用的版本一樣（組長 10/12 審、複查 #86）：
+    建議之後報修者補交、再送出，或照片重新辨識、覆核過，建議根據的內容可能已經不對，
+    建草稿、核准都擋下來（409 INTAKE_OUTDATED／EVIDENCE_OUTDATED，安全紀錄的 reason 也是這個錯誤碼），請重新產生建議。
+    在這個交易裡讀並鎖住現在的版本，檢查完到交易結束前 M1、M2 改不了。
     """
     for ref in refs:
         if ref.get("type") != "record" or ref.get("record_type") not in upstream.MUTABLE:
             continue
         current = upstream.locked_version(conn, ref["record_type"], ref["id"])
         if current != ref.get("version"):
-            error = ApiError(409, "EVIDENCE_OUTDATED", "照片在這份建議之後又重新辨識或覆核過，請重新產生建議", module=MODULE,
+            code, message = OUTDATED[ref["record_type"]]
+            error = ApiError(409, code, message, module=MODULE,
                              details={"record_type": ref["record_type"], "cited_version": ref.get("version"),
                                       "current_version": current})
-            raise _Rejected(error, case_id, work_order, action, actor, request_id)
+            raise _Rejected(error, case_id, work_order, action, actor, request_id, reason=code)
 
 
 def _write_rejection(rejected: _Rejected) -> None:
@@ -477,7 +486,8 @@ def perform_action(work_order_id: str, action: str, expected_version: int, paylo
     """
     核准、退回、指派、開始作業、送驗、結案等動作。
     檢查順序：狀態機（403／409）→ 版本（409）→ 核准時引用的紀錄都查得到、屬於這個案件（404）、
-    目前這版草稿用的照片還是引用時的版本（409 EVIDENCE_OUTDATED；之前版本用的舊照片版本不算）→ 必填欄位（400）
+    目前這版草稿用的報修資料、照片還是引用時的版本（409 INTAKE_OUTDATED／EVIDENCE_OUTDATED；之前版本用的舊版本不算）
+    → 必填欄位（400）
     → 才真的改資料。
     """
     def operation(conn: psycopg.Connection) -> tuple[int, dict[str, Any], dict[str, Any]]:
