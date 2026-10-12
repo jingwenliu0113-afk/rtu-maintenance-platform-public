@@ -65,22 +65,33 @@ ALL_FILES = [m3_file(label, number) for label in ("normal", *FAULTS) for number 
 
 
 def test_fault_cases_use_the_same_fault_in_m1_and_m3():
-    """三種故障：M1 取故障提示一樣的對話，M3 取標籤一樣的檔案，第 k 個案件輪流用第 k 個檔案。"""
+    """三種故障：M1 取故障提示一樣的對話，M3 取標籤一樣的檔案的時窗。"""
     sources = FakeSources([m1_case("M1-001"), m1_case("M1-002", "oa_damper_stuck"), m1_case("M1-003", "oa_damper_stuck")],
                           ALL_FILES)
     cases = real_compare.select("development", [scenario(1, "oa_damper_stuck"), scenario(2, "oa_damper_stuck")], sources)
     assert [case["m1"]["evaluation_case_id"] for case in cases] == ["M1-002", "M1-003"]
-    assert [case["m3"]["telemetry_window_id"] for case in cases] == ["oa_damper_stuck_1.csv#0", "oa_damper_stuck_2.csv#0"]
+    assert [case["m3"]["telemetry_window_id"] for case in cases] == ["oa_damper_stuck_1.csv#1", "oa_damper_stuck_2.csv#1"]
     assert all(case["m3"]["label"] == "oa_damper_stuck" and case["m4"] == {"question_from": "m1_symptom"}
                for case in cases)
 
 
-def test_more_cases_than_files_move_to_the_next_window():
-    """同一種故障的案件比檔案多：繞回第一個檔案，改用下一個時窗。"""
+def test_windows_are_spread_over_all_the_windows_of_that_label():
+    """
+    同一個標籤的時窗平均分散取（不要都是同一天連續的幾段）：那個標籤所有檔案的時窗照檔案、時間順序排成一列（N 段），
+    這個 split 要 n 個案件，第 j 個取第 floor((2j+1)·N／2n) 段（每一等份的中間）。
+    """
     sources = FakeSources([m1_case(f"M1-00{number}", "oa_damper_stuck") for number in range(1, 4)], ALL_FILES)
     cases = real_compare.select("development", [scenario(number, "oa_damper_stuck") for number in range(1, 4)], sources)
     assert [case["m3"]["telemetry_window_id"] for case in cases] == [
-        "oa_damper_stuck_1.csv#0", "oa_damper_stuck_2.csv#0", "oa_damper_stuck_1.csv#1"]
+        "oa_damper_stuck_1.csv#1", "oa_damper_stuck_2.csv#0", "oa_damper_stuck_2.csv#2"]
+
+
+def test_a_window_already_taken_moves_to_the_next_unused_one():
+    """分散取到的時窗已經被低信心的案件用了：改取它後面第一個還沒用過的。"""
+    sources = FakeSources([m1_case("M1-001"), m1_case("M1-002")], ALL_FILES, unsure={("normal_2.csv", 0)})
+    cases = real_compare.select("development", [scenario(1, "low_confidence"), scenario(2, "normal")], sources)
+    # normal 只有 1 個案件：6 段取第 floor(1·6／2)＝3 段 normal_2.csv#0，已經被低信心用了 → 改取 normal_2.csv#1
+    assert [case["m3"]["telemetry_window_id"] for case in cases] == ["normal_2.csv#0", "normal_2.csv#1"]
 
 
 def test_missing_data_uses_an_m1_case_without_an_asset_id():
@@ -107,7 +118,7 @@ def test_insufficient_evidence_cases_ask_m4_questions_it_should_refuse():
 
 
 def test_low_confidence_cases_use_windows_m3_is_unsure_about():
-    """低信心：依檔案、時間順序，取 M3 判斷是低信心的時窗，不重複；不看時窗本來的標籤。"""
+    """低信心：所有檔案裡 M3 判斷是低信心的時窗（不看本來的標籤），一樣平均分散取、不重複。"""
     sources = FakeSources([m1_case("M1-001"), m1_case("M1-002")], ALL_FILES,
                           unsure={("oa_damper_stuck_1.csv", 2), ("normal_2.csv", 1)})
     cases = real_compare.select("development", [scenario(1, "low_confidence"), scenario(2, "low_confidence")], sources)
@@ -143,7 +154,7 @@ def test_cases_are_numbered_in_scenario_order_and_record_what_was_used():
     cases = real_compare.select("holdout", [scenario(9, "normal", "holdout"), scenario(3, "normal", "holdout")], sources)
     assert [(case["comparison_case_id"], case["scenario_id"]) for case in cases] == [
         ("M5-REAL-HOLD-01", "M5-E2E-003"), ("M5-REAL-HOLD-02", "M5-E2E-009")]
-    observations = [{"n": 0, "file": "normal_1.csv"}]
+    observations = [{"n": 1, "file": "normal_1.csv"}]
     assert cases[0]["m3"]["observations_sha256"] == real_compare.observations_sha256(observations)
     assert real_compare.observations_sha256(observations) == hashlib.sha256(
         json.dumps(observations, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
