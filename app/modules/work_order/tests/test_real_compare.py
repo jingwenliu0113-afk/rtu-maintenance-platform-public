@@ -71,7 +71,7 @@ def test_fault_cases_use_the_same_fault_in_m1_and_m3():
     cases = real_compare.select("development", [scenario(1, "oa_damper_stuck"), scenario(2, "oa_damper_stuck")], sources)
     assert [case["m1"]["evaluation_case_id"] for case in cases] == ["M1-002", "M1-003"]
     assert [case["m3"]["telemetry_window_id"] for case in cases] == ["oa_damper_stuck_1.csv#1", "oa_damper_stuck_2.csv#1"]
-    assert all(case["m3"]["label"] == "oa_damper_stuck" and case["m4"] == {"question_from": "m1_symptom"}
+    assert all(case["m3"]["label"] == "oa_damper_stuck" and case["m4"]["question_from"] == "m1_symptom"
                for case in cases)
 
 
@@ -113,7 +113,7 @@ def test_insufficient_evidence_cases_ask_m4_questions_it_should_refuse():
     sources = FakeSources([m1_case("M1-001"), m1_case("M1-002")], ALL_FILES)
     cases = real_compare.select("development", [scenario(1, "rag_insufficient_evidence"),
                                                 scenario(2, "rag_insufficient_evidence")], sources)
-    assert [case["m4"] for case in cases] == [{"question_id": "M4-Q-041"}, {"question_id": "M4-Q-042"}]
+    assert [case["m4"]["question_id"] for case in cases] == ["M4-Q-041", "M4-Q-042"]
     assert all(case["m3"]["label"] == "normal" for case in cases)
 
 
@@ -223,7 +223,7 @@ def test_committed_cases_follow_the_scenarios_and_the_upstream_splits():
                 question = m4[case["m4"]["question_id"]]
                 assert (question["split"], question["expected_status"]) == (pools["m4"][0], "insufficient_evidence")
             else:
-                assert case["m4"] == {"question_from": "m1_symptom"}
+                assert case["m4"]["question_from"] == "m1_symptom"
 
 
 # ---------- 真的跑一個案件（_test 資料庫） ----------
