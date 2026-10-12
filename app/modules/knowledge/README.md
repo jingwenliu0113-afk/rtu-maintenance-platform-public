@@ -106,7 +106,7 @@ pytest -q                                              # 整個專案
   - `python -m app.modules.knowledge.models check`：模型檔的雜湊、離線載入
   - `python -m app.modules.knowledge.check_ollama_schema`：Ollama 會不會照答案的長度和格式限制
   - `python -m app.modules.knowledge.ingest.check_chunks --all`：段落切得對不對
-  - `python -m app.modules.knowledge.check_citation_links <AI 版結果檔.json>`：畫面顯示的引用，頁碼和連結開不開得到對的位置
+  - `python -m app.modules.knowledge.check_citation_links <AI 版結果檔.json>`：畫面顯示的引用，頁碼和連結開不開得到對的位置。拿到規則版的結果檔、或引用資料不完整時回「未完成」（結束代碼 1），不寫核對表
 
 ## 斷網與降級
 
