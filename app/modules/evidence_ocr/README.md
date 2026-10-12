@@ -96,6 +96,19 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 | `ocr_engine.py`、`parsing.py` | 呼叫 Tesseract；從文字抽出警報碼和讀值 |
 | `review.py`、`access.py` | 覆核規則；誰能上傳、辨識、覆核、查看 |
 
+**模型和規則版本**（每次辨識都寫進回應和資料庫的 `model_version`，評估報告第一段有同一份）：
+
+| 項目 | 版本 |
+|---|---|
+| 改良版（OCR 端點） | `improved+screen-v2+quality-v4+pre-v4+tesseract-<版本>+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4` |
+| 改良版（人工框選螢幕） | 同上，找螢幕那一段是 `screen-manual` |
+| baseline | `baseline-raw+tesseract-<版本>+text-v1+regex-v2` |
+| 信心門檻 | thr-v4：警報碼 0.00、讀值 0.00（`improved_thresholds.json`，只用 validation 選） |
+| OCR 引擎 | Tesseract 5.x、英文 `eng`（開發機 Windows 5.5.3；正式 Mac 5.5.3，`brew pin`） |
+| 資料表 | `db/migrations/001`（evidence、ocr_results）、`008`（metadata、revision、ocr_reviews、evidence_current） |
+
+版本字串裡任何一段改了（換引擎版本、改規則、重選門檻），就代表結果可能不同，要重跑評估。
+
 評估（Windows 命令提示字元，專案根目錄、已啟用 `.venv`）：
 
 ```
@@ -122,13 +135,56 @@ python -m pytest app/modules/evidence_ocr -q
 - 大部分測試把 Tesseract 換成假的，結果固定；真的 Tesseract 在 `test_ocr_engine.py` 另外測。
 - 改了 API 的網址或格式，要執行 `python -m app.common.openapi` 更新 `docs/openapi.json` 一起提交（要組長核准）。
 
-## 6. 限制
+## 6. 常見錯誤
+
+**環境**
+
+| 看到什麼 | 原因 | 怎麼辦 |
+|---|---|---|
+| `failed to connect to the docker API … dockerDesktopLinuxEngine` | Docker Desktop 沒開 | 打開 Docker Desktop，等顯示 Engine running 再執行 |
+| `ports are not available … 5432` | 5432 被其他程式占用（常見是 Windows 版 PostgreSQL） | 系統管理員執行 `net stop postgresql-x64-18`（版本號照你裝的） |
+| `relation "cases" does not exist`、頁面 `INTERNAL_ERROR` | 在別的資料夾跑了 `docker compose up`，Docker 另開了一組**空的**資料庫（用資料夾名稱分組） | 在那個資料夾 `docker compose down`，回專案主資料夾 `docker compose up -d --wait` |
+| 頁面或 API 回 `EVIDENCE_STORE_UNAVAILABLE`、`CASE_LOOKUP_UNAVAILABLE`（503） | 資料庫沒開或連不上 | 開資料庫，再重新整理 |
+| `OCR_ENGINE_UNAVAILABLE`（503） | 找不到 Tesseract | 照「安裝」裝好並加進 PATH，`tesseract --version` 確認 |
+| 上傳頁說「目前沒有可以選的案件」 | 報修者只看得到自己已經有照片的案件；正式流程是從 M1 報修頁的連結進來 | 從 M1 連結進來，或網址加 `?case_id=<案件編號>`；主管會看到最近的案件 |
+| 改完程式畫面沒變 | 網站是從另一個資料夾（另一個分支）啟動的 | 關掉，在你正在改的那個資料夾重新 `fastapi dev app/main.py` |
+
+**API 回的錯誤**（都是 docs/06 第 5.2 節的錯誤格式；`retryable` 是 true 的可以直接重試）
+
+| 代碼 | 意思 |
+|---|---|
+| `UNSUPPORTED_IMAGE_TYPE`、`IMAGE_TOO_LARGE`、`IMAGE_TOO_SMALL`、`IMAGE_DECODE_FAILED`（400） | 不是 JPEG／PNG／WebP、超過 10 MB、短邊不到 200 px、圖壞掉 |
+| `CASE_NOT_FOUND`、`EVIDENCE_NOT_FOUND`（404） | 不存在，或你沒有權限看（兩種故意回一樣，不透露存不存在） |
+| `FORBIDDEN`、`NOT_UPLOADER`、`ACTOR_MISMATCH`（403） | 這個角色不能做；報修者只能辨識、覆核自己上傳的；`reviewer_id` 跟登入的人不同 |
+| `CASE_CLOSED`（409） | 案件已結案或已拒絕，不能再上傳、辨識、覆核 |
+| `OCR_NOT_RUN`（409） | 還沒辨識，沒有結果可以覆核 |
+| `VERSION_CONFLICT`（409） | 有人剛重新辨識或覆核過，重新整理看過最新的再送 |
+| `IDEMPOTENCY_KEY_REUSED`（409） | 同一個 `Idempotency-Key` 用在不同的內容 |
+| `EVIDENCE_NOT_IN_DATABASE`（409） | 第 8 步以前存的舊照片，請重新上傳 |
+| `REASON_REQUIRED`、`CORRECTIONS_REQUIRED`、`CORRECTIONS_UNCHANGED`、`INVALID_CORRECTIONS`（400） | 覆核沒寫理由、選了修正卻沒填值或值沒變、修正值格式不對 |
+| `INVALID_SCREEN_REGION`（400） | 人工框選的四個角座標不合理（超出圖、太小、不是四邊形） |
+| `OCR_TIMEOUT`、`EVIDENCE_BUSY`、`EVIDENCE_SAVE_FAILED`（503） | OCR 太久、別人正在改同一張、資料庫寫失敗；什麼都沒存，可以重試 |
+
+## 7. 備援操作（展示或現場出問題時）
+
+| 狀況 | 怎麼處理 |
+|---|---|
+| 照片太糊、反光、裁切 | 照頁面標出的重拍動作（靠近、對焦、避開反光、完整框入）重拍再上傳 |
+| 系統找不到螢幕或找錯 | 明細頁點出螢幕四個角，重新辨識；框了還是糊就重拍 |
+| 某一格沒輸出（信心低、讀不懂） | 主管在覆核頁對照原圖輸入，寫理由；模型的值和人工的值都會留下 |
+| OCR 引擎壞掉或逾時 | 照片和 `evidence_id` 都已經存好。已經有辨識結果的照片，可以在覆核頁人工修正；第一次辨識就失敗、還沒有結果時，覆核頁不能人工輸入（回 409 `OCR_NOT_RUN`），要先恢復 OCR 引擎或排除逾時問題，再按重新辨識 |
+| 資料庫掛掉 | 照片相關頁面會顯示暫時連不上；重開 Docker 和資料庫後重新整理，已存的資料不會掉 |
+| 上傳到錯的案件、或重複上傳 | 同一個案件重複的照片會提醒，可以沿用原本那一筆；傳錯案件請重新上傳到正確案件 |
+| 展示當天網路或 OCR 都不行 | Golden Case 有固定的示範照片（`evidence_id` `22222222-…`），API 和頁面都看得到，可以照它講流程 |
+
+## 8. 限制
 
 - 面板是點陣字型（0 寫成 Ø），Tesseract 單獨讀常把 Ø 讀成 8、% 讀成 x；讀值、單位、警報碼改用點陣模板重新認。
   點陣模板抄自資料產生器的字型定義，換廠牌、換字型要換 `dot_matrix.py` 的字型表。
-- 照片太糊、反光、過曝、裁切、找不到螢幕時不輸出警報碼和讀值，只給重拍建議；系統不會用規則猜一個代碼。
+- 照片太糊、反光、過曝、裁切時不輸出警報碼和讀值，只給重拍建議；找不到螢幕時可以人工框選再辨識；系統不會用規則猜一個代碼。
 - 辨識結果一律要人工確認或修正後，其他模組才會當成確定的值（`evidence_current.effective_result`）。
 - 技師上傳的完工照片只存檔，不辨識、不進覆核收件匣。
+- 尚未有辨識結果的照片，目前不能直接人工輸入。
 - 第 8 步以前只存在 `record.json` 的舊照片不搬進資料庫，列表和頁面看不到（原圖還在 `runtime/evidence/`）。
 - Golden Case 用的固定假照片（`evidence_id` `22222222-…`）還在，不在資料庫裡；等端到端測試改用真的上傳後再拿掉。
 - 已結案、已拒絕的案件不能再上傳、辨識或覆核，舊紀錄照樣看得到。
