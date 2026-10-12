@@ -135,6 +135,19 @@ def test_runs_out_of_matching_m1_cases_then_takes_another_one_and_says_so():
     assert cases[0]["m1"]["note"] is None and "oa_damper_stuck" in cases[1]["m1"]["note"]
 
 
+def test_every_choice_says_why():
+    """配對清單每一項都寫理由（組長 10/12：固定來源 ID、版本及配對理由）。"""
+    sources = FakeSources([m1_case("M1-001", "oa_damper_stuck"), m1_case("M1-002", missing=True), m1_case("M1-003"),
+                           m1_case("M1-004")], ALL_FILES, unsure={("normal_2.csv", 0)})
+    fault, missing, unsure, refused = real_compare.select("development", [
+        scenario(1, "oa_damper_stuck"), scenario(2, "missing_data"), scenario(3, "low_confidence"),
+        scenario(4, "rag_insufficient_evidence")], sources)
+    assert "故障提示 oa_damper_stuck" in fault["m1"]["reason"] and "沒有設備編號" in missing["m1"]["reason"]
+    assert "標籤 oa_damper_stuck" in fault["m3"]["reason"] and "6 段" in fault["m3"]["reason"]
+    assert "低信心" in unsure["m3"]["reason"]
+    assert "症狀" in fault["m4"]["reason"] and "應該拒答" in refused["m4"]["reason"]
+
+
 def test_m1_cases_are_never_reused():
     sources = FakeSources([m1_case("M1-001")], ALL_FILES)
     with pytest.raises(real_compare.SelectionError, match="M1"):
@@ -183,6 +196,10 @@ def test_comparison_scenarios_are_the_end_to_end_ones_without_simulated_failures
 def test_committed_cases_follow_the_scenarios_and_the_upstream_splits():
     """提交的配對檔：每個 split 的案件跟情境一一對應；M1、M3、M4 都出自那個 split 該用的資料，M1 不重複。"""
     committed = json.loads(real_compare.CASES_FILE.read_text(encoding="utf-8"))
+    for name, path in real_compare.SOURCE_FILES.items():   # 配的時候用的資料檔，現在還是同一份
+        assert committed["sources"][name] == {"path": str(path.relative_to(real_compare.ROOT)),
+                                              "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}, name
+    assert committed["versions"]["m1_rule_version"] and committed["versions"]["m3_model_version"]
     m1_split = {row["evaluation_case_id"]: row["split"] for row in real_compare.read_jsonl(real_compare.M1_CASES)}
     m3_split = {row["archive_member"]: (row["split"], row["label"]) for row in real_compare.read_jsonl(real_compare.M3_MANIFEST)}
     m4 = {row["question_id"]: row for row in real_compare.read_jsonl(real_compare.M4_QUESTIONS)}
@@ -193,6 +210,12 @@ def test_committed_cases_follow_the_scenarios_and_the_upstream_splits():
         pools = real_compare.POOLS[split]
         assert all(m1_split[case["m1"]["evaluation_case_id"]] in pools["m1"] for case in cases)
         assert len({case["m1"]["evaluation_case_id"] for case in cases}) == len(cases)
+        # M1 送不出（到不了 M5）而沒用到的對話也列出來，不是挑過的
+        excluded = committed["excluded_m1"][split]
+        assert all(m1_split[case_id] in pools["m1"] for case_id in excluded["evaluation_case_ids"])
+        assert not set(excluded["evaluation_case_ids"]) & {case["m1"]["evaluation_case_id"] for case in cases}
+        assert excluded["reason"]
+        assert all(case["m1"]["reason"] and case["m3"]["reason"] and case["m4"]["reason"] for case in cases)
         assert all(m3_split[case["m3"]["archive_member"]] == (pools["m3"][0], case["m3"]["label"]) for case in cases)
         assert all(len(case["m3"]["observations_sha256"]) == 64 for case in cases)
         for case in cases:
@@ -235,6 +258,10 @@ def test_a_case_builds_real_upstream_records_and_compares_both_methods(one_case,
             assert owner and str(owner[0]) == upstream["case_id"], table
     assert upstream["m4_query"].startswith(upstream["m1_fields"]["symptom_summary"])
     assert set(row["results"]) == set(compare.METHODS)
+    rule, ai = row["results"]["rule_baseline"], row["results"]["llm"]
+    assert rule["evidence_refs"] == ai["evidence_refs"], "兩版要用同一份上游結果"
+    assert {ref["record_type"]: ref["version"] for ref in ai["evidence_refs"]} == upstream["versions"]
+    assert upstream["m3"]["model_version"] and upstream["m4"]["model_version"]
     for result in row["results"].values():
         assert result["status_code"] == 200 and result["refs_traceable"] is True
         assert result["draft_ms"] > 0 and isinstance(result["fields_to_complete"], int)
