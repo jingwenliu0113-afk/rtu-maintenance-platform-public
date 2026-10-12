@@ -133,8 +133,9 @@ def test_example_page_uses_shared_layout():
     assert "M3 RTU 故障分析" in html
 
 
-def test_m2_page_is_served_by_the_main_app_with_shared_layout():
-    """M2 的照片清單頁 /demo/evidence 由主程式提供（閔暄第 4 步合併後由組長接上），套共用版型：有上方導覽和 Demo 帳號切換。"""
+def test_m2_page_is_served_by_the_main_app_with_shared_layout(use_test_database):
+    """M2 的照片清單頁 /demo/evidence 由主程式提供（閔暄第 4 步合併後由組長接上），套共用版型：有上方導覽和 Demo 帳號切換。
+    M2 第 8 步（#85）起照片清單從共用資料庫讀，所以用測試資料庫；本機沒開資料庫時跳過（自動檢查一定會跑）。"""
     client = TestClient(app)   # 主程式，不是上面測試用的小程式
     assert client.post("/api/v1/demo/session", json={"account_id": "supervisor_a"}).status_code == 200
     response = client.get("/demo/evidence")

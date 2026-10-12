@@ -72,6 +72,20 @@
   - **10/11 在正式 Mac 用 Golden 流程確認（M4 pending 結掉）**：main `5655628`、索引 `rtu-kb-v2-8b27bab2`、Ollama 0.35.0＋`gemma4:12b-it-q4_K_M`；照 M4 API 的流程（M3 判步驟 4 的感測片段 → 標籤 `oa_damper_stuck` → 檢索 → Gemma 整理答案），只讀、不存回答。Q-001 grounded，前 5 段第 64 頁排第一，引用第 64、144 頁（比對風門命令與回授、±10% 判 no fault、2–10 Vdc、讀回授端子電壓），到資料庫核對兩頁原文都支持；Q-041 拒答（insufficient_evidence，手冊沒有保固條款）。第 90 頁照樣沒進前 5 段（選 A：有更好、沒有也算過）。
 - **低品質圖片的反例**（10/6 換）：M2 的 `M2-NEG-001` 在 PR #36 從合成的模糊圖換成手機實拍（整個螢幕晃動模糊、字讀不出來），Golden Case 跟著換成同一張，副檔名照實用 `.jpeg`；一樣是 development，不是鎖定測試。
 
+## 在正式 Mac 跑完整流程（全部用真的）
+
+自動檢查（`tests/e2e/test_golden_case_flow.py`）走同一條路，但 M4 只能用合成迷你手冊。用真的手冊、真的 Gemma 跑一次：
+
+1. 另開一個空的資料庫（**不能用展示資料庫 rtu_platform**），跑 migration＋seed（`app.common.db` 的 `migrate`、`seed`）。
+2. 指到那個資料庫，建 M4 正式索引：`python -m app.modules.knowledge.index`。
+3. 開 Ollama（`sh evaluation/llm_bakeoff/serve_ollama_local.sh`），電腦不要跑別的吃 CPU／GPU 的程式。
+4. `python -m app.common.golden_run`：22 項檢查、每一步的秒數，結果寫進 `reports/golden_case/`。
+5. 斷網連跑：`python -m app.common.golden_run --repeat 10 --start-delay 180 --require-offline`。先在背景開始（AI 助手在雲端，斷網時不能操作），等的 3 分鐘內關 Wi-Fi，跑完再打開；每次跑之前、之後都試連外面，連得上那次就算沒過；結果檔名後面加 `-x10`。
+
+- **2026-10-11 第一次**：22 項全部通過、總共 53 秒（commit `d7d58be`）。M2 改良版讀對 E23 和三個讀數、不用修正；M4 AI 版有依據、引用第 64、144 頁；M5 AI 版沒有改用模板。M4 27.2 秒（這個程序第一次查，含載入 embedding／reranker）、M5 產生建議 24.6 秒。
+- **2026-10-11 斷網連跑 10 次**（23:18～23:24，關 Wi-Fi）：10／10 通過，每次前後都連不上外面；M4、M5 每次都用 Gemma、沒有退回；每次約 36 秒（第一次 44 秒含載入模型），M4 中位 10.6 秒、M5 中位 24.3 秒；程式最大記憶體 1.6 GB 左右持平。
+- **2026-10-12 修正後再跑一次**（00:21，有網路）：24 項全部通過、53 秒。組長 10/12 發現前兩次建草稿時漏傳說明和安全提醒（草稿存成空白、原本的檢查沒抓到），工具改成照建議原樣帶入，並新增「草稿存下照片結果和安全提醒」「結案後還在」兩項檢查。**10/11 的兩份結果沒有檢查草稿內容**；斷網 10 次要證明的「不用網路、不會當掉」不受影響。
+
 ## 怎麼定稿
 
 1. 素材都到齊了（9/30）。負責人確認 `golden_case.json` 的 `pending` 裡的事，確認一件，組長就刪掉一件。

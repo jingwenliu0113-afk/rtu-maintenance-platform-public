@@ -106,7 +106,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 ### G4｜分工後第 3 週：第一次完整 E2E 與 Mac 驗證
 
-- [ ] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。
+- [x] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。（10/11 `python -m app.common.golden_run`：真手冊索引、本機 Gemma、本機 Tesseract，五個模組同一個 case_id 走到 CLOSED，22 項全部通過、53 秒，結果 `reports/golden_case/liujingwendeMacBook-Pro.local-20261011T230030.json`；Golden 還是草稿，M2 第 3 步預期等閔暄確認）（→ 10/12：組長發現草稿漏傳說明和安全提醒、原本的檢查沒抓到；工具修正、新增兩項檢查後再跑一次 24 項全過 `reports/golden_case/liujingwendeMacBook-Pro.local-20261012T002119.json`）
 - [ ] 真實 LINE 入口跑通一次並交棒內部 Web；斷網後由本機 LINE 模擬器完成相同入口交棒，再由內部 Web 跑完整案件。
 - [x] `reporter`、`supervisor`、`technician` 的權限與畫面正確。（各模組 tests 的角色測試、`tests/e2e` 的 403／401 檢查、整合頁只給主管與稽核；10/10 Mac 瀏覽器走 Golden 第 2 步）
 - [x] 低品質圖片、缺欄位、低信心／未知故障、RAG 無證據皆安全 fallback。（10/11：M1 缺欄位 NEEDS_INFORMATION、M3 低信心 needs_human_review、M4 無證據拒答（10/11 Golden Q-041）、M2 低品質 needs_recapture（#63；10/11 Mac 讀 Golden 模糊照片要求重拍）；M2 寫進 evidence 表後，e2e 的反例要再跑一次）
@@ -114,7 +114,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 模型、索引、文件、seed 與 migration 可由 release manifest 定位。
 - [x] 整合頁顯示單一 `case_id`、時間線、各模組證據、人工核准與結案結果。（`/demo/cases/{case_id}`，`tests/common/test_integration_page.py`；10/10 加案件 AI 摘要 #67、#70）
 - [ ] 第一次完整 E2E 測試報告列出耗時、失敗點、trace ID 與 owner。
-- [ ] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。（10/11：M4 locked test 10/10 跑完、六項達標（#76）；M5 locked test、正式 Mac 連跑 10 次 Golden 還沒做）
+- [ ] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。（10/11：M4 locked test 10/10 跑完、六項達標（#76）；M5 locked test、正式 Mac 連跑 10 次 Golden 還沒做）（10/11 23:18：正式 Mac 斷網連跑 Golden 10 次，10／10 通過，M4、M5 每次都用 Gemma；剩 M5 的 locked test）
 
 證據連結／備註（10/10 核對）：沒勾的原因——正式 Mac 完整 Golden Case 只差 M2（10/10 整套測試在 Mac 1666 passed，但 M2 略過）；真實 LINE 與斷網備援沒實測；安全 fallback 四項裡 M1 缺欄位、M3 低信心、M4 無證據都有，M2 低品質圖片在 #63；release manifest 草稿 `releases/draft-20261007` 把 M2 記成 mock-v0（產生器讀舊常數），要等 M2 真版本；完整 E2E 測試報告還沒寫；M4、M5 的 locked test 與正式 Mac 連跑 10 次 Golden 還沒做（M3 的 mac_smoke 10/8 連跑 10 次通過）。
 
