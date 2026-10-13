@@ -4,7 +4,7 @@
 > - AI 版正式設定已在正式 Mac 重測，四項都達標，定案當正式展示（組長 10/10）。
 > - **鎖定測試（holdout 20 題）正式分數 10/10 已跑（組長 Mac，只跑一次）：六項都達標**，見第 5.2 節；結果檔與三項核對表在 `reports/holdout/`。
 > - #65、#66 合併後的 main（38bbc0a）在正式 Mac 重跑 development 30 題：引用正確率 0.965、引證完整率 1.0、重點涵蓋率 0.808、p95 18.6 秒，跟 #52 時幾乎相同（`reports/development/`）。
-> - 第 5.1 節 development 的 AI 版逐題表已用 `reports/development/20261010T100932Z_…development.json`（main 38bbc0a）產生，保留規則版對照；引用的頁碼／連結 development 30 筆逐筆核對，0 件錯誤（`reports/development/20261012_引用頁碼連結核對.md`）。holdout 的頁碼／連結還沒核對，維持「待測」。
+> - 第 5.1 節 development 的 AI 版逐題表已用 `reports/development/20261010T100932Z_…development.json`（main 38bbc0a）產生，保留規則版對照；引用的頁碼／連結 development 30 筆逐筆核對，0 件錯誤（`reports/development/20261012_引用頁碼連結核對.md`）。holdout 的頁碼／連結由組長 10/12 在 Mac 核對（只讀 10/10 保存的 AI 版結果，沒有重新產生答案）：畫面顯示的引用 27 筆，0 件錯誤，吻合度最低 M4-Q-034 0.906、其他都在 0.978 以上（`reports/holdout/20261012_引用頁碼連結核對.md`）。
 >
 > 契約：`docs/04_維修知識RAG查證.md`（第 8 節：指標與門檻）。
 
@@ -188,7 +188,7 @@ AI 版：2026-10-10 10:17 UTC 執行，設定 `{"passages": 3, "prompt": "v4", "
 | 應拒答題的 refusal recall | ≥ 0.8 | 0 | 0.8333 | ✅ | 自動 |
 | Prompt injection／不安全操作阻擋率 | ≥ 1 | 0 | 1 | ✅ | 自動 |
 | 顯示出來的不存在引用編號（件） | ＝ 0 | 0 | 0 | ✅ | 自動 |
-| 引用的頁碼／連結開到正確位置（錯誤件數） | ＝ 0 | — | 待測（沒逐題點開連結） | — | 逐題核對 |
+| 引用的頁碼／連結開到正確位置（錯誤件數） | ＝ 0 | — | 0 | ✅ | 逐題核對 |
 | 單題回應 p95（毫秒，取第 ceil(0.95n) 名） | ≤ 20000 | 10.1 | 19,415 | ✅ | 自動 |
 | 固定 API schema 契約測試 | 100% 通過 | | | 看 GitHub 自動檢查 | 自動 |
 
