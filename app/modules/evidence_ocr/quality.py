@@ -28,6 +28,12 @@ M2 改良版第二段：照片品質檢查（docs/02 第 3 節第 2 點、第 5.
           - 門檻 SCREEN_BLUR_MIN_SHARPNESS = 0.56：development 可讀手機照片最低 0.623（PHONE-015），
             模糊負例 NEG-001（晃動）0.502，取中間。舊方法量整張照片時 NEG-001 是 0.51、可讀照片最低 0.38，分不開。
         整張照片（找不到螢幕時）：先縮到長邊 1000 像素，亮度範圍用第 5 到第 95 百分位，門檻 0.33（跟 quality-v2 一樣）。
+        quality-v5（2026-10-13 誤擋修正，組長 10/13）：螢幕銳利度低於 0.40 才在讀字前擋；0.40～0.56 是「可能模糊」，
+        先讀字，設備關鍵字（ALARM、SAT、RAT、OAD，允許差一個字母）讀到 3 種以上才算可讀，並標 blur 提醒人工對照原圖；
+        讀不到就照舊判模糊、要求重拍。可能模糊（或平場校正再讀）時，improved.py 另外把信心低於 0.46 的值攔下不輸出（gate-v3）。
+          - 為什麼改：development 補拍的正常照片（輕微晃動，字人眼讀得出來）螢幕銳利度 0.464～0.487，
+            比晃動負例 NEG-001（0.502）還低：這個量法本身分不開「輕微晃動但讀得出來」和「真的晃糊」，所以改看讀不讀得到字。
+            NEG-001 一個關鍵字都讀不到，照樣要求重拍。只用 development（原本 70 張＋補拍 11 張）定，沒看 validation、holdout。
     overexposed 過曝
         螢幕區域（轉正、字高統一成 32 像素後）亮度範圍很小、而且很亮：字和底色都被曝成一片白。
     glare 反光
@@ -41,6 +47,8 @@ M2 改良版第二段：照片品質檢查（docs/02 第 3 節第 2 點、第 5.
     cropped 裁切
         螢幕四邊形貼到照片邊緣，而且貼邊那一側有字被切到（像字的區塊貼著邊）。
         只看「四邊形貼邊」不夠：近拍時螢幕本來就可能貼邊，但字是完整的（開發組 PHONE-013）。
+        quality-v5：貼邊的區塊旁邊（同一行、1.5 個字高以內）要有別的字才算被切到；螢幕外框的邊線離字很遠，不算
+        （development 補拍 IMG_7098 被誤判裁切；裁切負例 NEG-003、NEG-013 照樣擋下）。
     too_small 字太小
         screen.py 量到的字高（原圖像素）太小：字只有幾個像素高，放大也讀不出來，請使用者靠近。
     screen_not_found 自動找不到螢幕（組長 10/10）
@@ -78,6 +86,11 @@ BLANK_FLAT_MAX_CONTRAST = 10.0
 BLUR_MIN_SHARPNESS = 0.33
 # 找得到螢幕時，螢幕區域的邊緣銳利度小於這個值 → 模糊（quality-v3；development：可讀手機照片最低 0.623、晃動負例 0.502）
 SCREEN_BLUR_MIN_SHARPNESS = 0.56
+# quality-v5（10/13 誤擋修正）：螢幕銳利度低於這個值才在讀字前直接擋下；介於這個值和 SCREEN_BLUR_MIN_SHARPNESS 之間
+# 是「可能模糊」，先讀字，四個設備關鍵字都讀到才算可讀（final_check）。
+# development 補拍的正常照片（輕微晃動）0.464～0.487、晃動負例 NEG-001 0.502：銳利度本身分不開，所以改看讀不讀得到字。
+# 0.40 低於補拍正常照片最低的 0.464，留一點餘裕；只用 development 定。
+SCREEN_BLUR_HARD_MIN_SHARPNESS = 0.40
 # 量螢幕銳利度時，轉正後的寬度上限（只縮小、不放大）
 SCREEN_SHARPNESS_MAX_WIDTH = 1000
 # 螢幕區域亮度範圍小於這個值、平均亮度又大於 OVEREXPOSED_MIN_MEAN → 過曝（過曝負例範圍 3～4、平均 235；可讀照片範圍最小 26）
@@ -98,6 +111,9 @@ BORDER_TOUCH_RATIO = 0.005
 # 像字的區塊離轉正圖邊緣多近（轉正圖寬或高的比例）算「字被切到」
 # （開發組 NEG-003：被切到的字離邊緣 4 像素／寬 480，約 1%；這裡放寬到 2%）
 CUT_MARK_RATIO = 0.02
+# quality-v5：貼邊的區塊旁邊（同一行、水平距離幾個字高以內）要有別的字，才算「字被切到」（_next_to_text）。
+# 字和字的間距不到 1 個字高、單字之間約 1 個字高；1.5 留一點餘裕。只用 development 定。
+CUT_MARK_MAX_GAP_CHARS = 1.5
 # 讀不到設備關鍵字時，螢幕區域裡像字的區塊少於這個數字 → 非設備畫面；多於 → 有畫面但讀不出來，要重拍
 # （非設備照片 9～14 個；模糊的設備畫面 NEG-001 有 29 個）
 UNRELATED_MAX_TEXT_MARKS = 20
@@ -107,7 +123,8 @@ NORMALIZED_CHAR_HEIGHT = 32     # 螢幕區域轉正後，字高統一成 32 像
 
 # 版本：門檻或量法改了就改版號，會寫進 model_version
 # quality-v4（組長 10/10）：自動找不到螢幕從 unrelated 改成 needs_recapture＋screen_not_found；其他量法、門檻跟 v3 一樣
-QUALITY_VERSION = "quality-v4"
+# quality-v5（10/13 誤擋修正）：螢幕銳利度在 0.40～0.56 之間不直接擋，先讀字，四個設備關鍵字都讀到才算可讀
+QUALITY_VERSION = "quality-v5"
 
 # 每一種問題給使用者的重拍建議（docs/02 第 10 節：靠近、對焦、避開反光、完整框入畫面）
 ADVICE = {
@@ -126,6 +143,7 @@ ADVICE = {
 NOTICE = {
     "glare": "畫面有輕微反光，請人工對照原圖確認反光處的文字。",
     "skew": "畫面是斜拍的，已做透視校正，請人工確認警報碼與讀值。",
+    "blur": "畫面有點模糊，但設備關鍵字都讀得到，請人工對照原圖確認警報碼與讀值。",
 }
 
 QualityStatus = str      # "readable"、"needs_recapture"、"unrelated"（docs/02 第 4.2 節）
@@ -214,13 +232,34 @@ def _cut_text_sides(gray: np.ndarray, quad: np.ndarray, sides: list[str]) -> lis
     marks = screen.count_text_marks(warped)
     cut = []
     for side in sides:
-        for x, y, w, h in marks.boxes:
-            if ((side == "left" and x <= near_x) or (side == "top" and y <= near_y)
+        for box in marks.boxes:
+            x, y, w, h = box
+            if (((side == "left" and x <= near_x) or (side == "top" and y <= near_y)
                     or (side == "right" and x + w >= width - near_x)
-                    or (side == "bottom" and y + h >= height - near_y)):
+                    or (side == "bottom" and y + h >= height - near_y))
+                    and _next_to_text(box, marks.boxes, marks.median_height)):
                 cut.append(side)
                 break
     return cut
+
+
+def _next_to_text(box: tuple[int, int, int, int], boxes: list[tuple[int, int, int, int]], char_height: float) -> bool:
+    """
+    quality-v5：這個區塊旁邊有沒有同一行的字（水平距離不超過 CUT_MARK_MAX_GAP_CHARS 個字高）。
+    被照片邊緣切到的字是一行字的一部分，旁邊一定有字；螢幕外框的邊線、支架離字很遠
+    （development 補拍 IMG_7098：轉正圖最右邊一條寬 6 像素的外框邊線，離最近的字超過 4 個字高，被誤判裁切）。
+    """
+    x, y, w, h = box
+    center = y + h / 2
+    for other in boxes:
+        if other == box:
+            continue
+        ox, oy, ow, oh = other
+        same_row = abs((oy + oh / 2) - center) <= char_height / 2
+        gap = max(ox - (x + w), x - (ox + ow), 0)
+        if same_row and gap <= CUT_MARK_MAX_GAP_CHARS * char_height:
+            return True
+    return False
 
 
 def measure(pixels: np.ndarray, found: screen.ScreenResult) -> QualityMetrics:
@@ -296,7 +335,8 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
                  or (metrics.screen_sharpness or 0.0) >= SCREEN_BLUR_MIN_SHARPNESS)):
         return _report("needs_recapture", ["blank"], metrics, ["blank"])
     # quality-v3：找得到螢幕就只看螢幕區域，找不到才看整張照片（見檔案開頭 blur）
-    blurred = (metrics.screen_sharpness < SCREEN_BLUR_MIN_SHARPNESS if metrics.screen_found
+    # quality-v5：找得到螢幕時，只有很模糊（< SCREEN_BLUR_HARD_MIN_SHARPNESS）才在讀字前擋；可能模糊的交給 final_check
+    blurred = (metrics.screen_sharpness < SCREEN_BLUR_HARD_MIN_SHARPNESS if metrics.screen_found
                else metrics.whole_sharpness < BLUR_MIN_SHARPNESS)
     if blurred:
         return _report("needs_recapture", ["blur"], metrics, ["blur"])
@@ -309,10 +349,24 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
     return None
 
 
-def final_check(metrics: QualityMetrics, anchor_words: int) -> QualityReport:
+# quality-v5：可能模糊的照片，至少要讀到幾種設備關鍵字（ALARM、SAT、RAT、OAD，允許差一個字母）才算可讀。
+# development：補拍的正常照片（輕微晃動）3～4 種；晃動負例 NEG-001 一個都讀不到。只用 development 定。
+MAYBE_BLURRED_MIN_ANCHORS = 3
+
+
+def maybe_blurred(metrics: QualityMetrics) -> bool:
+    """quality-v5：找得到螢幕，銳利度介於 SCREEN_BLUR_HARD_MIN_SHARPNESS 和 SCREEN_BLUR_MIN_SHARPNESS 之間（可能模糊）。"""
+    return (metrics.screen_found and metrics.screen_sharpness is not None
+            and SCREEN_BLUR_HARD_MIN_SHARPNESS <= metrics.screen_sharpness < SCREEN_BLUR_MIN_SHARPNESS)
+
+
+def final_check(metrics: QualityMetrics, anchor_words: int, near_anchor_words: int | None = None) -> QualityReport:
     """
     OCR 之後的判斷。anchor_words：OCR 讀到幾個設備關鍵字（ALARM、SAT、RAT、OAD，improved.py 算）。
+    near_anchor_words：允許差一個字母時讀到幾種（improved.count_near_anchor_words）；不給就跟 anchor_words 一樣。
 
+    0. quality-v5：螢幕銳利度落在「可能模糊」的範圍（maybe_blurred），near_anchor_words 少於 MAYBE_BLURRED_MIN_ANCHORS
+       → needs_recapture（blur）；讀得到 → 照下面判斷，可讀時標 blur 並提醒人工對照原圖。
     1. 一個關鍵字都沒讀到：像字的區塊很少 → unrelated（不管有沒有反光）；很多 → 有畫面但讀不出來，needs_recapture。
     2. 讀得到關鍵字，但反光太大、字被切到、字太小、斜到幾乎從側面拍 → needs_recapture（可能有好幾個問題，全部列出）。
     3. 其他 → readable；輕微反光、一般斜拍只標在 quality_issues 並提醒人工確認（契約第 5.2 節範例：readable 也可以有 skew）。
@@ -329,6 +383,12 @@ def final_check(metrics: QualityMetrics, anchor_words: int) -> QualityReport:
     if metrics.char_height < TOO_SMALL_CHAR_HEIGHT:
         rejecting.append("too_small")
 
+    near_anchor_words = anchor_words if near_anchor_words is None else near_anchor_words
+    if maybe_blurred(metrics) and near_anchor_words < MAYBE_BLURRED_MIN_ANCHORS:
+        # quality-v5：可能模糊的照片，設備關鍵字讀不到 MAYBE_BLURRED_MIN_ANCHORS 種 → 當成模糊，請使用者重拍（也列出其他問題）
+        return _report("needs_recapture", ["blur", *rejecting], metrics, ["blur", *rejecting])
+    if maybe_blurred(metrics):
+        anchor_words = max(anchor_words, near_anchor_words)    # 可能模糊時，差一個字母的關鍵字也算讀到
     if anchor_words == 0:
         # 讀不到關鍵字、像字的區塊又少：當成非設備畫面（例如門牌、海報），不再細分反光或裁切
         if metrics.text_marks < UNRELATED_MAX_TEXT_MARKS:
@@ -338,6 +398,8 @@ def final_check(metrics: QualityMetrics, anchor_words: int) -> QualityReport:
         return _report("needs_recapture", rejecting, metrics, rejecting)
 
     warn = []
+    if maybe_blurred(metrics):
+        warn.append("blur")
     if glare >= GLARE_WARN_RATIO:
         warn.append("glare")
     if side_ratio < SKEW_WARN_RATIO:

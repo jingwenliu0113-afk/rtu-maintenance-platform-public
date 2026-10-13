@@ -52,6 +52,10 @@ M2 改良版第三段：把找到的螢幕轉正、放大、增強對比、去�
        門檻 0.32 只用開發組定：可讀照片 PHONE-004、008、013 是 0.58、0.52、0.38，其他可讀照片都 ≤ 0.19；
        不可讀照片最高 0.46（NEG-008，會在品質檢查擋下），沒擋下的最高 0.26（NEG-015）。取 0.26 和 0.38 中間。
        注意：門檻上方的可讀照片只有三張，樣本很少。
+       pre-v5（2026-10-13 誤擋修正）：沒做平場校正、第一次又沒讀齊四個設備關鍵字時，improved.py 強制平場校正再讀一次，
+       讀到的關鍵字比較多才換。development 補拍的正常照片 IMG_7052（背景明暗漸層，背景起伏 0.275）、IMG_7100（偏暗，0.166）
+       都在門檻 0.32 以下，第一次只讀到標題或什麼都沒讀到，平場校正後關鍵字全讀到。只動到第一次沒讀齊的照片，
+       已經讀齊的照片結果不變（多花一次 OCR 的時間只發生在沒讀齊的照片）。
 
     5. 不強制反白
        10/9 的實驗（沒有拉對比、沒有選通道）裡，反白讓手機照片多找到約 10 行；但加上第 2、4 步之後，
@@ -94,7 +98,8 @@ FLAT_FIELD_SIGMA_CHARS = 3.0
 FLAT_FIELD_UNEVEN_LIMIT = 0.32
 # 前處理的版本：參數或步驟改了就改版號，會寫進 model_version
 # pre-v3 → pre-v4：反光、亮度不均的螢幕改用平場校正
-PREPROCESS_VERSION = "pre-v4"
+# pre-v4 → pre-v5（10/13 誤擋修正）：第一次讀不到全部設備關鍵字時，強制平場校正再讀一次（improved.py 第 2 段）
+PREPROCESS_VERSION = "pre-v5"
 
 
 @dataclass
@@ -191,14 +196,15 @@ def background_unevenness(gray: np.ndarray, sigma: float | None = None) -> float
     return float((high - low) / max(float(full_high - full_low), 1.0))
 
 
-def _enhance_contrast(gray: np.ndarray) -> tuple[np.ndarray, float, bool]:
+def _enhance_contrast(gray: np.ndarray, force_flat_field: bool = False) -> tuple[np.ndarray, float, bool]:
     """
     增強對比（見檔案開頭第 4 點）：背景起伏大（反光、亮度不均）用平場校正，否則用線性拉伸。
     回傳 (圖, 背景起伏, 有沒有做平場校正)。平場校正最後已經拉伸到 0～255，所以兩者只做一個。
+    force_flat_field：不看背景起伏，一定做平場校正（pre-v5 的「再讀一次」用）。
     """
     sigma = FLAT_FIELD_SIGMA_CHARS * TARGET_CHAR_HEIGHT
     unevenness = background_unevenness(gray, sigma)
-    if unevenness > FLAT_FIELD_UNEVEN_LIMIT:
+    if force_flat_field or unevenness > FLAT_FIELD_UNEVEN_LIMIT:
         return screen.flat_field(gray, sigma), unevenness, True
     return _stretch_contrast(gray), unevenness, False
 
@@ -209,7 +215,7 @@ def text_is_bright(gray: np.ndarray) -> bool:
     return bool((binary > 0).mean() < 0.5)
 
 
-def rectify(pixels: np.ndarray, quad: np.ndarray, char_height: float) -> Rectified:
+def rectify(pixels: np.ndarray, quad: np.ndarray, char_height: float, force_flat_field: bool = False) -> Rectified:
     """
     把螢幕轉正、調整字高、增強，回傳給 Tesseract 讀的圖。步驟見檔案開頭。
 
@@ -217,6 +223,7 @@ def rectify(pixels: np.ndarray, quad: np.ndarray, char_height: float) -> Rectifi
         pixels       原圖（BGR）
         quad         螢幕四個角（原圖座標，左上、右上、右下、左下；screen.find_screen 的結果）
         char_height  螢幕裡的字在原圖上大約幾像素高（screen.find_screen 量到的），用來決定放大倍率
+        force_flat_field  一定做平場校正（第一次讀不到全部設備關鍵字、再讀一次時用，見 improved.py）
     """
     expanded = expand_quad(quad, MARGIN_RATIO)
     quad_width, quad_height = screen.quad_size(expanded)
@@ -231,7 +238,7 @@ def rectify(pixels: np.ndarray, quad: np.ndarray, char_height: float) -> Rectifi
 
     gray, channel = _pick_gray_channel(warped)
     gray, noise_sigma, denoised = _denoise_if_noisy(gray)
-    gray, unevenness, flattened = _enhance_contrast(gray)
+    gray, unevenness, flattened = _enhance_contrast(gray, force_flat_field)
     background = int(np.median(gray))
     padded = cv2.copyMakeBorder(gray, PADDING, PADDING, PADDING, PADDING, cv2.BORDER_CONSTANT, value=background)
 

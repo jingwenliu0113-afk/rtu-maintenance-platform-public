@@ -55,7 +55,7 @@ import json
 import re
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -78,7 +78,14 @@ NO_REREAD = "reread-none"
 #   之前（c44dbac 以前，沒有版本號）：認不出來只把信心設 0，門檻 0.00 時 0 ≥ 0 會照樣輸出成正式值、status 還是 success。
 # gate-v2（2026-10-11，組長 10/11 第 5 點「ALARM NONE 與 E 碼衝突」）：畫面同時讀到「ALARM NONE」和其他警報列
 #   （有代碼，或讀不懂）時判成衝突，警報碼不輸出、標 needs_review。之前會輸出那個代碼，或當成「沒有警報」。
-GATE_VERSION = "gate-v2"
+# gate-v3（2026-10-13 誤擋修正）：品質判斷標「可能模糊」（quality-v5，issues 有 blur），或第一次沒讀齊、改用平場校正
+#   再讀的那次（pre-v5）時，信心低於 MAYBE_BLURRED_MIN_CONFIDENCE 的警報碼、讀值不輸出（不管信心門檻檔設多少）。
+GATE_VERSION = "gate-v3"
+# 可能模糊或平場校正再讀時，欄位至少要這個信心才輸出。development 這類照片裡：
+#   讀錯的值信心最高 0.39（補拍 IMG_7052 的 OAD；同張 SAT 0.05、PHONE-007 貼邊變化圖的警報碼 0.007、RAT 0.09）；
+#   讀對、會受影響的值最低 0.53（PHONE-005 平場校正再讀的 OAD；IMG_7052 警報碼 0.70、IMG_7100 讀值 0.83～0.86）。
+# 取 0.39 和 0.53 中間。只用 development 定（validation 的信心門檻 thr-v4 是 0.00，這些照片會照樣輸出讀錯的值）。
+MAYBE_BLURRED_MIN_CONFIDENCE = 0.46
 # 信心門檻檔（calibrate.py 產生；跟程式放在一起，版本跟著 git 走）
 THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds.json")
 # 設備畫面一定會有的關鍵字（parsing.py 抽欄位時用的名稱）。一個都讀不到，就不是能讀的設備畫面
@@ -368,6 +375,33 @@ def count_anchor_words(normalized_text: str) -> int:
     return len(ANCHOR_WORDS & tokens)
 
 
+def _one_edit_apart(a: str, b: str) -> bool:
+    """兩個字是不是只差一個字母（換掉、多一個或少一個）。"""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
+def count_near_anchor_words(normalized_text: str) -> int:
+    """
+    讀到幾個「不同的」設備關鍵字，允許差一個字母（ALARN、ALAM 算 ALARM，QAD 算 OAD）。quality-v5「可能模糊」的照片用：
+    輕微晃動時 Tesseract 常讀錯關鍵字的一個字母，但字確實在、也讀得出大部分。
+    每個讀到的字只算一個關鍵字（OAT 跟 SAT、RAT 都只差一個字母，只算其中一個），完全一樣的先配。
+    """
+    tokens = [token for token in normalized_text.split() if 2 <= len(token) <= 6]
+    unused = set(ANCHOR_WORDS)
+    for token in sorted(tokens, key=lambda token: token not in ANCHOR_WORDS):
+        match = next((anchor for anchor in sorted(unused) if _one_edit_apart(token, anchor)), None)
+        if match is not None:
+            unused.discard(match)
+    return len(ANCHOR_WORDS) - len(unused)
+
+
 def _withhold_failed_rereads(parsed: ParsedText,
                              reread_log: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
     """
@@ -529,6 +563,15 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     output = read_text(rectified.image)
     # 主引擎原文的字：只拿來做品質複判（數設備關鍵字，跟改 E 點之前一樣，判斷結果不變）
     engine_text = parse_words(_map_words(output.words, rectified.inverse, width, height))
+    # pre-v5（10/13 誤擋修正）：設備關鍵字沒讀齊、這次又沒做平場校正 → 強制平場校正再讀一次，關鍵字比較多才換
+    # （補拍的正常照片：轉正圖很清楚，但背景有明暗漸層，Tesseract 只讀到標題；平場校正後關鍵字全讀到）
+    if not rectified.params["flat_field"] and count_anchor_words(engine_text.normalized_text) < len(ANCHOR_WORDS):
+        retry = preprocess.rectify(pixels, found.quad, found.char_height, force_flat_field=True)
+        retry_output = read_text(retry.image)
+        retry_text = parse_words(_map_words(retry_output.words, retry.inverse, width, height))
+        if count_anchor_words(retry_text.normalized_text) > count_anchor_words(engine_text.normalized_text):
+            rectified, output, engine_text = retry, retry_output, retry_text
+            rectified.params["flat_field_retry"] = True
     # 點陣重辨識：同一個位置換字；完整全文、文字區塊、警報碼、讀值都從這批字來
     reread_words, reread_log = reread_fields(rectified.image, output.words)
     words = _map_words(reread_words, rectified.inverse, width, height)
@@ -540,7 +583,8 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     reread_version = dot_matrix.DOT_MATRIX_VERSION if reread_log else None
 
     # ---- 3. 讀完字再判一次品質（是不是設備畫面、反光、裁切、字太小）----
-    report = quality.final_check(metrics, count_anchor_words(engine_text.normalized_text))
+    report = quality.final_check(metrics, count_anchor_words(engine_text.normalized_text),
+                                 count_near_anchor_words(engine_text.normalized_text))
     if report.status != "readable":
         return _rejected(evidence_id, sha256, report, screen_region, screen_source,
                          (output, text_fields, rectified, words, quads), thresholds, ocr, started, reread_version)
@@ -550,8 +594,13 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
     # 門檻的候選＝把關之後、套門檻之前的欄位（calibrate.py 選門檻用）
     candidates = {"alarm_code": parsed.alarm_code, "alarm_confidence": parsed.alarm_confidence,
                   "readings": [reading.as_dict() for reading in parsed.readings]}
+    applied = thresholds
+    if "blur" in report.issues or rectified.params.get("flat_field_retry"):
+        # gate-v3：可能模糊、或平場校正再讀的照片，信心門檻至少用 MAYBE_BLURRED_MIN_CONFIDENCE（版本字串照舊寫門檻檔的版本）
+        applied = replace(thresholds, alarm_code=max(thresholds.alarm_code, MAYBE_BLURRED_MIN_CONFIDENCE),
+                          reading=max(thresholds.reading, MAYBE_BLURRED_MIN_CONFIDENCE))
     threshold_warnings, threshold_withheld = _apply_thresholds(
-        parsed, thresholds, frozenset(item["field"] for item in withheld))
+        parsed, applied, frozenset(item["field"] for item in withheld))
     threshold_warnings = gate_warnings + threshold_warnings
     withheld += threshold_withheld
 
