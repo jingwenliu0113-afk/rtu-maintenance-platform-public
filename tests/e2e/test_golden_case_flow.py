@@ -410,3 +410,71 @@ def test_old_suggestion_is_refused_after_the_reporter_resubmits():
     approved = act(supervisor, data, "approve", note="報修資料補齊了")
     assert approved.status_code == 200, approved.text
     assert approved.json()["data"]["case_state"] == "APPROVED"
+
+
+def test_manual_screen_reread_then_supervisor_review_reaches_m5():
+    """
+    真的 M1、M2、M5 API（組長 10/13：M2 流程走通）：報修 → 上傳照片 → 自動辨識 → 人工框選螢幕重新辨識 → 主管覆核
+    → M5 只用主管確認過的、人工框選那一次的結果 → 建草稿 → 核准。
+    自動辨識的那一次照樣留著（不覆蓋）；M5 引用的是覆核後的照片版本。
+    （人工框選用自動找到的螢幕範圍當使用者點的四個角；照片是 Golden Case 的面板圖）
+    """
+    from app.modules.work_order import upstream
+    from app.modules.work_order.tests.conftest import m3_analysis, m4_answer
+
+    expected = step(3)["expected"]
+    reporter, supervisor = login("reporter_a"), login("supervisor_a")
+    case_id, intake_id = golden_intake(reporter)
+    image = ROOT / "fixtures/golden_case_001" / step(3)["input"]["image"]
+    uploaded = reporter.post(f"/api/v1/cases/{case_id}/evidence/images", headers=key(),
+                             files={"file": (image.name, image.read_bytes(), "image/png")},
+                             data={"asset_id": expected["asset_id"]})
+    assert uploaded.status_code == 201, uploaded.text
+    evidence_id = uploaded.json()["data"]["evidence_id"]
+
+    # 自動辨識 → 使用者在照片上點出螢幕四個角，重新辨識（這次不自動找螢幕）
+    automatic = reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=key())
+    assert automatic.status_code == 200, automatic.text
+    assert automatic.json()["data"]["screen_source"] == "auto"
+    corners = automatic.json()["data"]["screen_region"]
+    framed = reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=key(), json={"screen_region": corners})
+    assert framed.status_code == 200, framed.text
+    framed_data = framed.json()["data"]
+    assert framed_data["screen_source"] == "manual" and "screen-manual" in framed.json()["model_version"]
+    assert framed_data["quality_status"] == "readable"
+    with db.connect() as conn:   # 每次辨識都留一筆，不蓋掉前一次
+        assert conn.execute("SELECT count(*) FROM ocr_results WHERE evidence_id = %s", (evidence_id,)).fetchone()[0] == 2
+
+    # 主管對照原圖覆核：讀到的跟劇本一樣就確認，不一樣就修正（這裡測流程，準確率看 M2 的評估）
+    want = {"alarm_code": expected["alarm_code"], "readings": sorted(expected["readings"].items())}
+    got = {"alarm_code": framed_data["alarm_code"],
+           "readings": sorted((item["name"], item["value"]) for item in framed_data["readings"])}
+    review = {"reviewer_id": "supervisor_a", "reason": "對照原圖確認人工框選後的結果", "decision": "confirm"}
+    if got != want:
+        units = {"SAT": "C", "RAT": "C", "OAD": "%"}
+        review = {"reviewer_id": "supervisor_a", "reason": "對照原圖修正", "decision": "correct",
+                  "corrections": {"alarm_code": expected["alarm_code"],
+                                  "readings": [{"name": name, "value": value, "unit": units[name]}
+                                               for name, value in expected["readings"].items()]}}
+    reviewed = supervisor.patch(f"/api/v1/evidence/{evidence_id}/review", headers=key(), json=review)
+    assert reviewed.status_code == 200, reviewed.text
+
+    # M5 讀到的是人工框選那一次、主管確認過的有效值
+    photo = upstream.get("evidence", evidence_id, case_id)
+    assert "screen-manual" in photo["data"]["model_version"]
+    assert (photo["data"]["value_source"], photo["data"]["needs_human_review"]) == ("human_review", False)
+    assert photo["data"]["effective_result"]["alarm_code"] == expected["alarm_code"]
+    records = {"intake_id": intake_id, "evidence_ids": [evidence_id], "fault_analysis_id": m3_analysis(case_id),
+               "knowledge_answer_id": m4_answer(case_id)}
+    suggestion = new_suggestion(supervisor, case_id, records)
+    description = suggestion.json()["data"]["description"]
+    assert f"照片辨識：警報 {expected['alarm_code']}" in description and "（人工確認過）" in description
+    assert versions(suggestion.json()["evidence"], "evidence") == [photo["version"]]
+    draft = draft_from(supervisor, case_id, suggestion)
+    assert draft.status_code == 201, draft.text
+    approved = act(supervisor, draft.json()["data"], "approve", note="照片已人工框選、主管確認")
+    assert approved.status_code == 200 and approved.json()["data"]["case_state"] == "APPROVED", approved.text
+
+    events = audit.list_with_module(case_id)
+    assert {module for module, _ in events} >= {"intake", "evidence_ocr", "work_order_decision"}
+    assert audit.verify_chain([event for _, event in events])
