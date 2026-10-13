@@ -66,7 +66,8 @@ MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限�
 # 版本：PR #63 那一條 thr-v1（quality-v2）、thr-v2（quality-v3）、thr-v3（quality-v4）；
 # 點陣分支原本的 thr-v2、thr-v3 跟它撞名，2026-10-11 合併時改稱 thr-dm-v2、thr-dm-v3（見檔案開頭）。
 # 下一次選（點陣＋screen-v2＋quality-v4＋E／D 點的新欄位固定後）是 thr-v4
-THRESHOLDS_VERSION = "thr-v4"
+# 2026-10-13 誤擋修正（quality-v5＋pre-v5＋gate-v3）固定後重選是 thr-v5
+THRESHOLDS_VERSION = "thr-v5"
 
 
 def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],

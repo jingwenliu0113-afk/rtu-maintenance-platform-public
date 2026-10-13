@@ -100,10 +100,10 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 
 | 項目 | 版本 |
 |---|---|
-| 改良版（OCR 端點） | `improved+screen-v2+quality-v5+pre-v5+tesseract-<版本>+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v4`（quality-v5、pre-v5、gate-v3 是 10/13 誤擋修正；thr-v4 是在舊管線選的，待用 validation 重新校準） |
+| 改良版（OCR 端點） | `improved+screen-v2+quality-v5+pre-v5+tesseract-<版本>+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5`（quality-v5、pre-v5、gate-v3 是 10/13 誤擋修正，見 REPORT 第 10 節） |
 | 改良版（人工框選螢幕） | 同上，找螢幕那一段是 `screen-manual` |
 | baseline | `baseline-raw+tesseract-<版本>+text-v1+regex-v2` |
-| 信心門檻 | thr-v4：警報碼 0.00、讀值 0.00（`improved_thresholds.json`，只用 validation 選） |
+| 信心門檻 | thr-v5：警報碼 0.00、讀值 0.00（`improved_thresholds.json`，只用 validation 選；10/14 誤擋修正後重選，數值跟 thr-v4 相同） |
 | OCR 引擎 | Tesseract 5.x、英文 `eng`（開發機 Windows 5.5.3；正式 Mac 5.5.3，`brew pin`） |
 | 資料表 | `db/migrations/001`（evidence、ocr_results）、`008`（metadata、revision、ocr_reviews、evidence_current） |
 
