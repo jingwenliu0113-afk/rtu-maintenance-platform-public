@@ -33,7 +33,9 @@ compare.py 的上游是依情境的 condition 產生的合成資料；這支改�
 - 資料庫名稱用 PostgreSQL 自己的解析（URL、keyword 寫法、% 編碼都一樣），沒明確寫或是展示資料庫就不跑；結果只記名稱。
 - 跑之前核對配對檔記的來源雜湊、M1／M3 版本、案件跟情境一致、時窗雜湊，有一項不符整輪不跑。
 - 鎖定組（--final-holdout）在第一個案件之前就建執行紀錄並鎖住：已經開始過不能重新開始，同時第二個不能跑；
-  中斷了用 --resume 只跑還沒開始的，開始了沒做完的記成中斷、不重跑（不重新產生答案）。
+  執行紀錄開頭封存配對清單的雜湊、計畫案件和版本，續跑前核對，不一樣或缺封存資訊就不續跑（組長 10/13 複查）。
+- 每個上游、每一版做完就寫進執行紀錄：中斷了用 --resume，做完的階段照樣沿用；開始了沒做完的記成中斷、
+  不重新產生答案；開始過的案件裡還沒開始的那一版也不補跑；只跑還沒開始的案件。
 - 兩種方法分開保存：AI 版出錯，規則版已經成功的輸出照樣留著；上游建不起來也記下來，統計不剔除。
 """
 
@@ -572,19 +574,73 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _run_case(app, case: dict[str, Any], observations: list[dict[str, Any]], row: dict[str, Any]) -> None:
-    """建上游，再兩種方法分開產生建議；哪一步出錯就記在那一步，已經成功的照樣留著。"""
+INTERRUPTED = "上次執行中斷在這一步（可能已經產生過答案），鎖定組不重跑、不重新產生"
+NOT_STARTED = "上次執行在這個案件中斷，這一版還沒開始；鎖定組只續跑還沒開始的案件，這一版不補跑"
+
+
+def pairing_fingerprint(content: dict[str, Any], split: str) -> str:
+    """這一輪用的配對清單（來源雜湊、版本、這個 split 的案件）的雜湊：第一次開始時封存，續跑時核對。"""
+    sealed = {"sources": content.get("sources"), "versions": content.get("versions"),
+              "cases": [case for case in content["cases"] if case["split"] == split]}
+    return hashlib.sha256(json.dumps(sealed, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _run_case(app, case: dict[str, Any], observations: list[dict[str, Any]], row: dict[str, Any], log) -> None:
+    """
+    建上游，再兩種方法分開產生建議；每一步開始、做完都馬上用 log 寫進執行紀錄。
+    哪一步出錯就記在那一步，已經成功的照樣留著。
+    """
+    case_id = case["comparison_case_id"]
     try:
-        row["upstream"] = build_upstream(app, case, observations)
+        upstream_record = build_upstream(app, case, observations)
     except Exception as error:   # 上游建不起來，M5 沒辦法跑：記下來，統計算兩版都沒產生
         row["upstream_error"] = f"{type(error).__name__}: {error}"
+        log({"kind": "upstream_error", "comparison_case_id": case_id, "error": row["upstream_error"]})
         return
+    row["upstream"] = upstream_record
+    log({"kind": "upstream", "comparison_case_id": case_id, "upstream": upstream_record})
     row["results"] = {}
     for method in compare.METHODS:
+        log({"kind": "method_started", "comparison_case_id": case_id, "method": method})
         try:
-            row["results"][method] = suggest(app, row["upstream"], method)
+            result = suggest(app, upstream_record, method)
         except Exception as error:   # 一版出錯不影響另一版
-            row["results"][method] = {"error": f"{type(error).__name__}: {error}"}
+            result = {"error": f"{type(error).__name__}: {error}"}
+        row["results"][method] = result
+        log({"kind": "method", "comparison_case_id": case_id, "method": method, "result": result})
+
+
+def _resumed_row(row: dict[str, Any], lines: list[dict[str, Any]]) -> None:
+    """上次開始了卻沒做完的案件：做完的階段照執行紀錄放回去；開始了沒做完的記成中斷；沒開始的那一版不補跑。"""
+    upstream_error = next((line for line in lines if line["kind"] == "upstream_error"), None)
+    upstream_line = next((line for line in lines if line["kind"] == "upstream"), None)
+    if upstream_error:
+        row["upstream_error"] = upstream_error["error"]
+        return
+    if upstream_line is None:
+        row["upstream_error"] = "建上游時" + INTERRUPTED + "（M4 可能已經用模型產生過回答）"
+        return
+    row["upstream"] = upstream_line["upstream"]
+    row["results"] = {}
+    for method in compare.METHODS:
+        done = next((line for line in lines if line["kind"] == "method" and line["method"] == method), None)
+        started = any(line["kind"] == "method_started" and line["method"] == method for line in lines)
+        row["results"][method] = done["result"] if done else {"error": INTERRUPTED if started else NOT_STARTED}
+
+
+def _check_sealed(header: dict[str, Any], content: dict[str, Any], split: str, cases: list[dict[str, Any]]) -> None:
+    """續跑前核對：這次的配對清單、計畫案件、版本，跟第一次開始時封存在執行紀錄開頭的一樣。"""
+    sealed = {key: header.get(key) for key in ("pairing_sha256", "planned", "versions")}
+    if header.get("kind") != "header" or any(value is None for value in sealed.values()):
+        raise RunRefused("執行紀錄缺少第一次開始時封存的配對清單資訊（清單雜湊、計畫案件、版本），"
+                         "不知道第一次用的是哪一份，不能續跑")
+    changed = [name for name, same in (
+        ("配對清單的雜湊", sealed["pairing_sha256"] == pairing_fingerprint(content, split)),
+        ("計畫案件", sealed["planned"] == [case["comparison_case_id"] for case in cases]),
+        ("模組版本", sealed["versions"] == current_versions())) if not same]
+    if changed:
+        raise RunRefused("跟第一次開始時封存的不一樣：" + "、".join(changed)
+                         + "；換過配對清單不能續跑，免得舊結果和新資料混在一起")
 
 
 def _scrub(text: str) -> str:
@@ -611,7 +667,8 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
     """
     照配對檔跑這個 split：每個案件真的建上游，兩種方法各產生一次建議。
     跑之前先核對（資料庫、時窗雜湊、來源雜湊、版本、案件跟情境一致），有一項不符整輪不跑、什麼都不建。
-    每個案件開始、做完都馬上寫進執行紀錄；全部做完再寫結果檔。expected：預期的情境（預設是這個 split 的比較用情境）。
+    每個案件的上游、每一版開始和做完都馬上寫進執行紀錄；續跑時先核對第一次封存的配對清單，做完的沿用、
+    開始了沒做完的記成中斷。全部做完再寫結果檔。expected：預期的情境（預設是這個 split 的比較用情境）。
     """
     from app.main import app
     from app.modules.knowledge import index
@@ -651,13 +708,18 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
             raise RunRefused("鎖定組已經開始過（有執行紀錄），不能重新開始；中斷了要用 --resume 接著跑還沒開始的案件")
         if previous:
             header = previous[0]
+            _check_sealed(header, content, split, cases)   # 在任何建案或模型呼叫之前
         else:
             header = {"kind": "header", "run_at": now.isoformat(timespec="seconds"), "split": split,
                       "final_holdout": final_holdout, "planned": [case["comparison_case_id"] for case in cases],
+                      "pairing_sha256": pairing_fingerprint(content, split), "versions": content.get("versions"),
                       "cases_file_sha256": _sha256(CASES_FILE) if CASES_FILE.exists() else None}
             _append(journal, header)
         finished = {line["row"]["comparison_case_id"]: line["row"] for line in previous if line.get("kind") == "finished"}
-        started = {line["comparison_case_id"] for line in previous if line.get("kind") == "started"}
+        lines_of: dict[str, list[dict[str, Any]]] = {}
+        for line in previous[1:]:
+            if line.get("comparison_case_id"):
+                lines_of.setdefault(line["comparison_case_id"], []).append(line)
 
         rows = []
         for case in cases:
@@ -666,12 +728,12 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
                 rows.append(finished[case_id])
                 continue
             row = {key: case[key] for key in ("comparison_case_id", "scenario_id", "condition", "m1", "m3", "m4")}
-            if case_id in started:   # 上次開始了卻沒做完，可能已經產生過答案：記成中斷，不重新產生
-                row["upstream_error"] = "上次執行中斷在這個案件（可能已經產生過答案），鎖定組不重跑"
+            if case_id in lines_of:   # 上次開始了卻沒做完：做完的沿用，沒做完的記成中斷，不重新產生
+                _resumed_row(row, lines_of[case_id])
             else:
                 _append(journal, {"kind": "started", "comparison_case_id": case_id})
-                _run_case(app, case, windows[case_id], row)
-            _append(journal, {"kind": "finished", "row": row})
+                _run_case(app, case, windows[case_id], row, lambda line: _append(journal, line))
+            _append(journal, {"kind": "finished", "comparison_case_id": case_id, "row": row})
             rows.append(row)
             print(f"{case_id} {case['condition']}：{_progress(row)}", flush=True)
 
@@ -685,7 +747,8 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
             "database": database, "index_version": index_version,
             "environment": {**compare.collect_environment(check_ollama=True), "llm_digest": llm.ACTIVE_DIGEST,
                             "prompt_version": agent.PROMPT_VERSION},
-            "cases_file_sha256": header.get("cases_file_sha256"), "sources": content.get("sources"),
+            "cases_file_sha256": header.get("cases_file_sha256"), "pairing_sha256": header.get("pairing_sha256"),
+            "sources": content.get("sources"),
             "versions": content.get("versions"),
             "definitions": DEFINITIONS, "limitations": LIMITATIONS,
             "summary": summarize(rows), "cases": rows,
