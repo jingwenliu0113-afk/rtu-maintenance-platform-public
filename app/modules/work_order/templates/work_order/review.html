@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% import "work_order/_parts.html" as parts %}
+{% block title %}主管逐案審核｜RTU 維運平台{% endblock %}
+{% block content %}
+<div id="review-main">
+  <h1 class="h4 mb-2">主管逐案審核</h1>
+  <p class="text-body-secondary mb-2">
+    每個案件有兩份工單草稿（A、B），用同一套判準審：覺得要改才改，改了的欄位寫理由；都不用改就選「不用改」再送出。
+    一份只審一次，送出後不能改。這份紀錄用來算「需要人工修改的欄位比例」，不會改工單或案件狀態。
+  </p>
+  {% if runs %}
+  <form class="row g-2 align-items-end mb-3" method="get">
+    <div class="col-auto">
+      <label class="form-label small mb-0" for="review-run">試跑結果</label>
+      <select class="form-select form-select-sm" id="review-run" name="run">
+        {% for name in runs %}<option value="{{ name }}"{% if name == run_name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-secondary">切換</button></div>
+  </form>
+  {% endif %}
+
+  <div class="card mb-3">
+    <div class="card-body">
+      <h2 class="h6">判準（兩份草稿都一樣）</h2>
+      <ol class="mb-1">{% for item in criteria %}<li>{{ item }}</li>{% endfor %}</ol>
+      <p class="mb-0 fw-semibold">已審 {{ reviewed }}／{{ total }}</p>
+    </div>
+  </div>
+
+  {% if not run_name %}
+  <div class="alert alert-info">還沒有 development 試跑結果可以審。</div>
+  {% endif %}
+
+  {% for case in cases %}
+  <section class="card mb-4" data-case="{{ case.comparison_case_id }}">
+    <div class="card-body">
+      <h2 class="h5">{{ case.comparison_case_id }}</h2>
+      <div class="row g-3 mb-3 small">
+        <div class="col-md-4">
+          <div class="fw-semibold">報修（M1）</div>
+          <div>症狀：{{ case.m1.symptom_summary or "（沒有）" }}</div>
+          <div>地點：{{ case.m1.site_code or "（沒有）" }}　設備：{{ case.m1.asset_id or case.m1.asset_description or "（沒有）" }}</div>
+          <div>影響：{{ case.m1.impact_level or "（沒有）" }}　安全疑慮：{{ "有" if case.m1.safety_concern else "沒有" }}</div>
+        </div>
+        <div class="col-md-4">
+          <div class="fw-semibold">故障分析（M3）</div>
+          <div>{{ case.m3.label|fault_name }}{% if case.m3.confidence is not none %}（信心 {{ case.m3.confidence }}）{% endif %}</div>
+          {% if case.m3.low_confidence %}<div class="text-warning">低信心，不能當成已確認的故障</div>{% endif %}
+        </div>
+        <div class="col-md-4">
+          <div class="fw-semibold">查手冊（M4）</div>
+          <div>問題：{{ case.m4_query or "（沒有）" }}</div>
+          <div>結果：{{ case.m4_status or "（沒有）" }}</div>
+          {% if case.m4_answer %}<details><summary>手冊回答</summary><div class="pre-wrap">{{ case.m4_answer }}</div></details>{% endif %}
+        </div>
+      </div>
+
+      <div class="row g-3">
+        {% for draft in case.drafts %}
+        <div class="col-lg-6">
+          <div class="border rounded p-3 h-100" data-draft="{{ draft.letter }}">
+            <h3 class="h6">草稿 {{ draft.letter }}</h3>
+            {% if draft.review %}
+            <div class="alert alert-success py-2 small mb-2">已審（{{ draft.review.reviewer_id|account_name }}）：
+              {% if draft.review.changed_fields %}改了 {% for field in draft.review.changed_fields %}{{ field_labels[field] }}{% if not loop.last %}、{% endif %}{% endfor %}
+              {% else %}不用改{% endif %}</div>
+            {% for field, value in draft.fields.items() %}
+            <div class="small fw-semibold">{{ field_labels[field] }}</div>{{ parts.field_value(field, value) }}
+            {% endfor %}
+            {% for field in draft.review.changed_fields %}
+            <div class="small">改成（{{ field_labels[field] }}）：{{ parts.field_value(field, draft.review.edited[field]) }}理由：{{ draft.review.reasons[field] }}</div>
+            {% endfor %}
+            {% else %}
+            {% call parts.api_form("/api/v1/cases/" ~ case.case_id ~ "/decision-suggestions/" ~ draft.suggestion_id ~ "/reviews", "審核草稿 " ~ draft.letter, button_text="送出審核") %}
+              {% set f = draft.fields %}
+              {% set p = case.comparison_case_id ~ "-" ~ draft.letter %}
+              <label class="form-label small" for="{{ p }}-title">標題</label>
+              <input class="form-control form-control-sm mb-1" id="{{ p }}-title" name="fields.title" value="{{ f.title }}">
+              <input class="form-control form-control-sm mb-2" name="reasons.title" placeholder="標題有改的話，寫理由">
+              <label class="form-label small" for="{{ p }}-priority">優先級</label>
+              <select class="form-select form-select-sm mb-1" id="{{ p }}-priority" name="fields.priority">
+                {% for value, label in priority_labels.items() %}<option value="{{ value }}"{% if value == f.priority %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+              <input class="form-control form-control-sm mb-2" name="reasons.priority" placeholder="優先級有改的話，寫理由">
+              <label class="form-label small" for="{{ p }}-description">說明</label>
+              <textarea class="form-control form-control-sm mb-1" id="{{ p }}-description" name="fields.description" rows="4">{{ f.description }}</textarea>
+              <input class="form-control form-control-sm mb-2" name="reasons.description" placeholder="說明有改的話，寫理由">
+              <label class="form-label small" for="{{ p }}-actions">建議處置（一行一項）</label>
+              <textarea class="form-control form-control-sm mb-1" id="{{ p }}-actions" name="fields.recommended_actions" rows="3" data-type="lines">{{ (f.recommended_actions or [])|join("\n") }}</textarea>
+              <input class="form-control form-control-sm mb-2" name="reasons.recommended_actions" placeholder="處置有改的話，寫理由">
+              <label class="form-label small" for="{{ p }}-safety">安全提醒（一行一項）</label>
+              <textarea class="form-control form-control-sm mb-1" id="{{ p }}-safety" name="fields.safety_notes" rows="2" data-type="lines">{{ (f.safety_notes or [])|join("\n") }}</textarea>
+              <input class="form-control form-control-sm mb-2" name="reasons.safety_notes" placeholder="安全提醒有改的話，寫理由">
+              <label class="form-label small" for="{{ p }}-confirm">都沒改的話</label>
+              <select class="form-select form-select-sm mb-1" id="{{ p }}-confirm" name="no_change_confirmed">
+                <option value="false" selected>（有改，或還沒決定）</option>
+                <option value="true">不用改</option>
+              </select>
+              <input class="form-control form-control-sm mb-2" name="note" placeholder="其他說明（選填）">
+            {% endcall %}
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
