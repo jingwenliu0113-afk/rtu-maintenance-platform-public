@@ -38,6 +38,9 @@ compare.py 的上游是依情境的 condition 產生的合成資料；這支改�
 - 每個上游、每一版做完就寫進執行紀錄：中斷了用 --resume，做完的階段照樣沿用；開始了沒做完的記成中斷、
   不重新產生答案；開始過的案件裡還沒開始的那一版也不補跑；只跑還沒開始的案件。
 - 兩種方法分開保存：AI 版出錯，規則版已經成功的輸出照樣留著；上游建不起來也記下來，統計不剔除。
+- 開跑前檢查（preflight，10/13 v2 試跑踩雷）：M4 的 embedding／reranker 模型檔要在、雜湊要對（不然 M4 會全部退回
+  關鍵字版，上游就不是正式的）；Gemma 要開著、Ollama 裡的 digest 要跟選定的一樣（不然 AI 版會全部改用模板）。
+  沒過就整輪不跑，一個案件都不建、不寫執行紀錄。
 """
 
 import argparse
@@ -196,6 +199,25 @@ def method_settings(index_version: str | None) -> dict[str, Any]:
         "m4_glossary_version": glossary.GLOSSARY_VERSION,
         "m4_baseline_version": knowledge_router.BASELINE_VERSION,
     }
+
+
+def preflight() -> None:
+    """開跑前檢查：M4 檢索模型檔和雜湊、Gemma 開著且 digest 對。沒過丟 RunRefused（訊息寫怎麼修）。"""
+    from app.modules.knowledge import models
+
+    for spec in (models.EMBEDDING, models.RERANKER):
+        try:
+            models.verify(spec)
+        except models.ModelUnavailable as error:
+            raise RunRefused(f"M4 的檢索模型不能用（{error.message}）；在這個資料夾跑會讓 M4 全部退回關鍵字版，"
+                             f"請在有 data_factory/work/m4_models 的資料夾執行") from None
+    try:
+        listed = llm.OllamaTransport().get("/api/tags", 5).get("models") or []
+    except llm.LLMUnavailable:
+        raise RunRefused("Gemma 沒開：請先執行 sh evaluation/llm_bakeoff/serve_ollama_local.sh") from None
+    digests = {item.get("digest") for item in listed if item.get("name") == llm.ACTIVE_MODEL}
+    if llm.ACTIVE_DIGEST not in digests:
+        raise RunRefused(f"Ollama 裡的 {llm.ACTIVE_MODEL} digest 跟選定的不一樣（要 {llm.ACTIVE_DIGEST[:12]}…），不跑")
 
 
 def verify_fixed(content: dict[str, Any], cases: list[dict[str, Any]], expected: list[dict[str, Any]]) -> None:
@@ -721,6 +743,7 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
         raise RunRefused(f"不能用展示資料庫 {DEMO_DATABASE} 跑")
     if index_version is None:
         raise RunRefused("這個資料庫還沒建好 M4 索引（方法設定要記下用的是哪一版索引）；請先建正式索引")
+    preflight()   # M4 檢索模型、Gemma 版本：沒過就整輪不跑
     settings = method_settings(index_version)
     if resume and not final_holdout:
         raise RunRefused("只有鎖定組（--final-holdout）可以用 --resume")

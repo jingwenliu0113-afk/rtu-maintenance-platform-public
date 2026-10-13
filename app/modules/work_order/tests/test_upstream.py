@@ -138,6 +138,26 @@ def test_suggestion_and_draft_cite_the_real_records():
     assert store.require_case(case_id) == "APPROVED"
 
 
+def test_ai_suggestion_cites_all_three_records_attached_by_the_system(fake_model):
+    """
+    提示詞 v2 起模型不輸出引用：AI 版的建議照樣引用 M1、M3、M4 三筆真的紀錄（ID、版本跟上游一樣），
+    是系統從這次讀的上游紀錄附上的，不靠模型照抄。
+    """
+    from app.modules.work_order.tests.conftest import agree
+
+    fake_model(agree)
+    case_id = new_case()
+    ids = {"intake_id": m1_intake(case_id), "fault_analysis_id": m3_analysis(case_id),
+           "knowledge_answer_id": m4_answer(case_id)}
+    act_as("supervisor_a")
+    response = client.post(f"/api/v1/cases/{case_id}/decision-suggestions", json={**ids, "evidence_ids": []})
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["method"] == "llm" and not response.json()["data"]["fallback_used"]
+    cited = {(ref["record_type"], ref["id"], ref["version"]) for ref in response.json()["evidence"]}
+    assert cited == {("intake", ids["intake_id"], "intake-v1"), ("fault_analysis", ids["fault_analysis_id"], M3_VERSION),
+                     ("knowledge_answer", ids["knowledge_answer_id"], M4_INDEX)}
+
+
 def test_suggestion_citing_a_real_record_of_another_case_returns_404():
     case_id, other_case = new_case(), new_case()
     act_as("supervisor_a")

@@ -6,6 +6,8 @@ M5 工單流程 — 展示頁面（docs/05 第 8 節）
   M3 頁面的「前往 M5 主管工單」會帶 ?case_id=…&fault_analysis_id=… 過來：上面多一塊交接區，
   看得到這筆分析、建立工單還缺哪些上游資料；資料齊了就在交接區產生建議、建立草稿（docs/03 第 7 節、docs/05 第 5.2～5.3 節）
 - 技師頁 /demo/technician/work-orders：只列出指派給登入技師的工單；開始作業、填檢查清單與處理紀錄、送交驗證
+- 主管逐案審核頁 /demo/supervisor/suggestion-reviews（組長 10/13）：development 試跑時兩種方法產生的建議，
+  逐案列成「草稿 A／B」（不顯示哪一份是 AI）、同一套判準，主管改了才改、寫理由，沒改也要確認（review.py）
 
 寫法（跟 API 用同一套規則，不另外寫一份）：
 - 畫面上的資料用 store.py 的查詢函式讀，跟 API 一樣；「技師只看得到自己的工單」這類權限只寫一次。
@@ -14,6 +16,7 @@ M5 工單流程 — 展示頁面（docs/05 第 8 節）
 - 頁面網址不在 /api 底下，也不出現在 API 文件裡（docs/06 第 2.1 節）。
 """
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +26,7 @@ from fastapi.responses import HTMLResponse
 from app import web
 from app.common.auth import DEMO_ACCOUNTS, Actor
 from app.common.errors import ApiError
-from app.modules.work_order import store, upstream
+from app.modules.work_order import review, store, upstream
 from app.modules.work_order.baseline import FAULT_RULES
 from app.modules.work_order.state_machine import RULES
 
@@ -269,3 +272,49 @@ def technician_page(request: Request) -> HTMLResponse:
     cards = [{"order": order, "actions": allowed_actions(order["case_state"], actor.role),
               "checklist": technician_checklist(order)} for order in work_orders]
     return templates.TemplateResponse(request, "work_order/technician.html", {"cards": cards})
+
+
+# ---------- 主管逐案審核（M5 比較用；組長 10/12、10/13） ----------
+
+def review_cases(run: dict[str, Any]) -> list[dict[str, Any]]:
+    """審核頁的每個案件：報修、故障分析、手冊回答給主管對照；兩份建議叫草稿 A／B（不顯示方法），附上已審的紀錄。"""
+    cases = review.reviewable_cases(run)
+    ids = [row["results"][method]["decision_suggestion_id"] for row in cases for method in review.compare.METHODS]
+    saved = review.reviews_for(ids)
+    shown = []
+    for row in cases:
+        upstream_row = row["upstream"]
+        case_id = upstream_row["case_id"]
+        try:
+            answer = upstream.get("knowledge_answer", upstream_row["knowledge_answer_id"], case_id)["data"]
+        except ApiError:
+            answer = {}
+        drafts = []
+        for letter, method in zip("AB", review.blind_order(case_id)):
+            suggestion_id = row["results"][method]["decision_suggestion_id"]
+            suggestion = store.get_suggestion(case_id, suggestion_id)
+            drafts.append({"letter": letter, "suggestion_id": suggestion_id, "review": saved.get(suggestion_id),
+                           "fields": {name: suggestion.get(key) for name, key in review.FIELDS.items()}})
+        shown.append({"comparison_case_id": row["comparison_case_id"], "case_id": case_id,
+                      "m1": upstream_row.get("m1_fields") or {}, "m3": upstream_row.get("m3") or {},
+                      "m4_query": upstream_row.get("m4_query"), "m4_status": (upstream_row.get("m4") or {}).get("answer_status"),
+                      "m4_answer": answer.get("answer"), "drafts": drafts})
+    return shown
+
+
+@pages.get("/demo/supervisor/suggestion-reviews", response_class=HTMLResponse, include_in_schema=False)
+def suggestion_review_page(request: Request, run: str | None = None) -> HTMLResponse:
+    """主管逐案審核頁。?run= 選哪一份 development 試跑結果（預設最新一份）。"""
+    actor = web.page_actor(request)
+    if actor is None or actor.role != "supervisor":
+        return web.role_required(request, actor, "主管")
+    runs = review.development_runs()
+    path = next((item for item in runs if item.name == run), None) if run else (runs[0] if runs else None)
+    context: dict[str, Any] = {"runs": [item.name for item in runs], "run_name": path.name if path else None,
+                               "cases": [], "criteria": review.CRITERIA, "field_labels": review.FIELD_LABELS}
+    if path is not None:
+        context["cases"] = review_cases(json.loads(path.read_text(encoding="utf-8")))
+    drafts = [draft for case in context["cases"] for draft in case["drafts"]]
+    context.update(total=len(drafts), reviewed=sum(draft["review"] is not None for draft in drafts))
+    return templates.TemplateResponse(request, "work_order/review.html", context,
+                                      status_code=404 if run and path is None else 200)

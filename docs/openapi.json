@@ -950,6 +950,50 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "ReviewedFields": {
+        "description": "主管審完的五個欄位（審核表單一開始就是建議的內容；有改才不一樣）。",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "recommended_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommended Actions",
+            "type": "array"
+          },
+          "safety_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Safety Notes",
+            "type": "array"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "priority"
+        ],
+        "title": "ReviewedFields",
+        "type": "object"
+      },
       "SuccessEnvelope": {
         "description": "所有成功回應的外框。五個模組共用。",
         "properties": {
@@ -1045,6 +1089,41 @@
           "model_version"
         ],
         "title": "SuccessEnvelope",
+        "type": "object"
+      },
+      "SuggestionReviewRequest": {
+        "properties": {
+          "fields": {
+            "$ref": "#/components/schemas/ReviewedFields"
+          },
+          "no_change_confirmed": {
+            "default": false,
+            "title": "No Change Confirmed",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "SuggestionReviewRequest",
         "type": "object"
       },
       "WorkOrderActionRequest": {
@@ -1365,6 +1444,89 @@
           }
         },
         "summary": "Create Decision Suggestion",
+        "tags": [
+          "M5 工單決策"
+        ]
+      }
+    },
+    "/api/v1/cases/{case_id}/decision-suggestions/{decision_suggestion_id}/reviews": {
+      "post": {
+        "description": "主管審一份決策建議：送出審完的五個欄位，伺服器比對算出改了哪些欄位（改了要寫理由；都沒改要明講不用改，也留紀錄）。\n只有主管能送，系統帳號（AI）、技師、報修者一律 403：人工修改結果不能由 AI 代填。一份建議只能審一次（409）。\n建議找不到或屬於別的案件回 404。這是比較規則版和 AI 版用的紀錄，不會改工單或案件狀態。\n要帶 Idempotency-Key：同一個 key、同樣內容重送回傳第一次的結果；同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。",
+        "operationId": "create_suggestion_review_api_v1_cases__case_id__decision_suggestions__decision_suggestion_id__reviews_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "decision_suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Suggestion Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "同一個請求重送時用同一個值",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "同一個請求重送時用同一個值",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Create Suggestion Review",
         "tags": [
           "M5 工單決策"
         ]

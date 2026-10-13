@@ -59,6 +59,8 @@ CONTRACT: list[tuple[str, str, str, int, str, str]] = [
     ("get", "/api/v1/knowledge/documents/{document_id}/chunks/{chunk_id}", "M4", 200, "開啟原文段落", "docs/04 第 4.3 節"),
     ("post", "/api/v1/knowledge/reindex", "M4", 201, "重建索引（只限管理角色）", "docs/04 第 4.3 節"),
     ("post", "/api/v1/cases/{case_id}/decision-suggestions", "M5", 200, "產生無副作用的決策建議", "docs/05 第 5.2 節"),
+    ("post", "/api/v1/cases/{case_id}/decision-suggestions/{decision_suggestion_id}/reviews", "M5", 201,
+     "主管逐案審核決策建議：記下真的改了哪些欄位和理由（只有主管；比較規則版和 AI 版用）", "docs/05 第 9 節"),
     ("post", "/api/v1/cases/{case_id}/work-order-drafts", "M5", 201, "建立待主管核准的工單草稿（更新同一張回 200）",
      "docs/05 第 5.3 節"),
     ("patch", "/api/v1/work-orders/{work_order_id}/draft", "M5", 200, "主管修改待核准的草稿（樂觀鎖）", "docs/05 第 5.4 節"),

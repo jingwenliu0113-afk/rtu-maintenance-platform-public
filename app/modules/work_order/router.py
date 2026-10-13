@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import CaseState, Evidence, SuccessEnvelope
-from app.modules.work_order import agent, store, upstream
+from app.modules.work_order import agent, review, store, upstream
 from app.modules.work_order.state_machine import MODULE, Action
 
 router = APIRouter(prefix="/api/v1", tags=["M5 工單決策"])
@@ -49,6 +49,22 @@ class DecisionSuggestionRequest(BaseModel):
     knowledge_answer_id: str
     # 選填：llm＝AI 版（預設；模型不能用時自動改用固定模板）；rule_baseline＝只用規則版（比較用）
     method: Literal["llm", "rule_baseline"] = "llm"
+
+
+class ReviewedFields(BaseModel):
+    """主管審完的五個欄位（審核表單一開始就是建議的內容；有改才不一樣）。"""
+    title: str = ""
+    priority: Priority
+    description: str = ""
+    recommended_actions: list[str] = Field(default_factory=list)
+    safety_notes: list[str] = Field(default_factory=list)
+
+
+class SuggestionReviewRequest(BaseModel):
+    fields: ReviewedFields
+    reasons: dict[str, str] = Field(default_factory=dict)   # 改了的欄位 → 理由
+    no_change_confirmed: bool = False                        # 都沒改：主管明講「不用改」
+    note: str | None = None
 
 
 class WorkOrderDraftRequest(BaseModel):
@@ -315,4 +331,27 @@ def list_work_orders(case_state: CaseState | None = None,
         data={"work_orders": store.list_work_orders(actor, case_state)},
         needs_human_review=False,
         model_version=RULES_VERSION,
+    )
+
+
+# ---------- 主管逐案審核（M5 比較用；組長 10/12、10/13） ----------
+
+@router.post("/cases/{case_id}/decision-suggestions/{decision_suggestion_id}/reviews", response_model=SuccessEnvelope,
+             status_code=201)
+def create_suggestion_review(case_id: str, decision_suggestion_id: str, body: SuggestionReviewRequest,
+                             idempotency_key: IdempotencyKey,
+                             actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """
+    主管審一份決策建議：送出審完的五個欄位，伺服器比對算出改了哪些欄位（改了要寫理由；都沒改要明講不用改，也留紀錄）。
+    只有主管能送，系統帳號（AI）、技師、報修者一律 403：人工修改結果不能由 AI 代填。一份建議只能審一次（409）。
+    建議找不到或屬於別的案件回 404。這是比較規則版和 AI 版用的紀錄，不會改工單或案件狀態。
+    要帶 Idempotency-Key：同一個 key、同樣內容重送回傳第一次的結果；同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
+    """
+    if actor.role != "supervisor":
+        raise ApiError(403, "FORBIDDEN", "只有主管可以審核建議（人工修改結果不能由 AI 或其他角色代填）", module=MODULE)
+    saved = review.save_review(case_id, decision_suggestion_id, body.fields.model_dump(), body.reasons,
+                               body.no_change_confirmed, body.note, actor, idempotency_key)
+    return SuccessEnvelope(
+        request_id=str(uuid4()), case_id=case_id, module="work_order_decision", status="success", data=saved,
+        confidence=None, evidence=[], needs_human_review=False, warnings=[], model_version=RULES_VERSION,
     )

@@ -1,0 +1,3213 @@
+{
+  "run_at": "2026-10-13T15:52:52+00:00",
+  "finished_at": "2026-10-13T16:00:19+00:00",
+  "split": "development",
+  "final_holdout": false,
+  "resumed": false,
+  "journal": "20261013T155252Z_real_development.journal.jsonl",
+  "host": "liujingwendeMacBook-Pro.local",
+  "git_commit": "5d5f84c15151d83767fab7e99afc8528e1eadcf4",
+  "database": "rtu_m5_compare",
+  "index_version": "rtu-kb-v2-8b27bab2",
+  "environment": {
+    "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+    "prompt_version": "m5-agent-prompt-v2",
+    "python": "3.13.9",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "mac_model": "Mac16,8",
+    "chip": "Apple M4 Pro",
+    "memory_bytes": "51539607552",
+    "ollama_version": "0.40.3",
+    "llm_digest": "4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+  },
+  "cases_file_sha256": "dd409caa2784efc80f86344313dac850e98cc70940f8228b56be17b98484b339",
+  "pairing_sha256": "929f5230370a94491de903b56e83a38070d6d8c1e7ba8ee331f02fad7a1e5b2d",
+  "method_settings": {
+    "m5_prompt_version": "m5-agent-prompt-v2",
+    "m5_system_prompt_sha256": "46224784aa3db3b0fddd07862f43ba5d84e91fdd9d3f32cf45a3c3c1d6419e40",
+    "m5_output_schema_sha256": "046a294947ce8d8d3d2b56e35060b25e1535c23b39dbad8b76edd30a09d4cb9a",
+    "m5_rules_version": "rule-baseline-v1",
+    "llm_model": "gemma4:12b-it-q4_K_M",
+    "llm_digest": "4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+    "m4_index_version": "rtu-kb-v2-8b27bab2",
+    "m4_rag_version": "hybrid-rerank-v1",
+    "m4_retrieval": {
+      "candidates_each": 50,
+      "rrf_k": 60,
+      "rerank_candidates": 20,
+      "rerank_min_score": 0.1,
+      "support_min_score": 0.02,
+      "auto_cite_min_score": 0.5
+    },
+    "m4_llm_settings": {
+      "passages": 3,
+      "prompt": "v4",
+      "max_answer_chars": 400,
+      "citation_mode": "drop",
+      "passage_chars": null,
+      "auto_cite": true,
+      "answer_max_length": 520,
+      "single_paragraph": true,
+      "length_in_pattern": true
+    },
+    "m4_system_prompt_sha256": "43207a2a6e82df8179d6d15e5c5213533c9c4520817451c362c4a47a868643e4",
+    "m4_embedding": "BAAI/bge-m3@5617a9f6",
+    "m4_reranker": "BAAI/bge-reranker-v2-m3@953dc6f6",
+    "m4_glossary_version": "glossary-v1",
+    "m4_baseline_version": "keyword-baseline-v1"
+  },
+  "sources": {
+    "m1_cases": {
+      "path": "data_factory/releases/draft-v001/m1/cases.jsonl",
+      "sha256": "d51db80310af9816d567f0df7a99567a8c855661599d545683cbe07e8fea6f4a"
+    },
+    "m3_manifest": {
+      "path": "data_factory/releases/draft-v001/m3/data_manifest.jsonl",
+      "sha256": "765888e2060b6ba72f7c50e26ef5a235f01a43f1b06a37b09b9ad4d0cd9a3979"
+    },
+    "m4_questions": {
+      "path": "data_factory/releases/draft-v001/m4/question_plan.jsonl",
+      "sha256": "82b2ad68ab241c636607819e71be416521570d00364fa249bfe3e1ea33a8bcc5"
+    },
+    "m5_scenarios": {
+      "path": "data_factory/releases/draft-v001/m5/scenarios.jsonl",
+      "sha256": "be5cd1297340f89da36ef9f60ca56b3e7eddc3cb71af62b51c46d303805871f0"
+    }
+  },
+  "versions": {
+    "m1_rule_version": "rule-v1",
+    "m3_feature_version": "features-v2",
+    "m3_baseline_rules_sha256": "489e3b72a1363228aea7fdafaa5085df628bec2a7721480376be850aa937c2b4",
+    "m3_model_sha256": "11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943"
+  },
+  "definitions": {
+    "fields_to_complete": "需要人工補的欄位數：上游缺、要主管補的欄位（fields_to_complete），加上「建議處置是空的」算 1 個。",
+    "draft_ms": "產生建議的時間：從送出 M5 產生建議的 API 請求到拿到回應（毫秒，記到小數第 3 位），含讀上游紀錄、呼叫模型和修復重試、存建議；不含建立草稿。用 TestClient，不經過真的網路。p95 用 nearest-rank。",
+    "fields_needing_edit_ratio": "需要人工修改的欄位比例（替代指標）：5 個可編輯欄位裡，依規則一定要主管修改的（說明裡有「（缺，待補）」、建議處置是空的）占多少。不是主管真的修改紀錄；真的比例在第 8 步用主管實際的修改（draft_history）計算。",
+    "fallback_rate": "失敗率：AI 版最後改用固定模板（fallback）的比例。",
+    "first_try_ok_rate": "AI 版第一次就合格（不用修復重試）的比例。",
+    "refs_traceable": "引用追得回去：建議引用的每一筆上游紀錄，用 M5 讀上游的同一套（upstream.get）都查得到、屬於這個案件、版本一樣，而且 M1 報修、M3 分析、M4 回答三種都有引用。",
+    "ai_schema_ok_rate": "AI 草稿 JSON Schema 合格率（含一次修復）：AI 版最後用模型的輸出（沒有因為輸出不合格改用模板）的比例；分母＝用了模型的＋輸出不合格改用模板的；模型連不上而改用模板的另外計數、不算進分母。",
+    "planned_cases": "計畫案數：配對檔裡這個 split 的全部案件，一個都不剔除。",
+    "generated": "有產生建議：那一種方法的 API 回 200、拿到建議（AI 改用固定模板也算有產生，另外計數）。上游建不起來、API 出錯、中斷沒做完的都算沒有產生（not_generated 列出案件）。",
+    "metrics_denominator": "時間、需補欄位、修改比例、引用可追溯這些指標只算有產生建議的案件，分母寫在 metrics_denominator；不是完整固定組的結果，要跟 planned 一起看。",
+    "paired_cases": "兩種方法都有產生建議的案件數（兩版直接比較只看這些）。"
+  },
+  "limitations": [
+    "M1 是「資料集第一句＋模擬追問」：第一句是資料集原文，之後 M1 的追問由模擬報修人照標準答案回答（跟 M1 評估的模擬一樣），不是原始對話逐句重播，也不是真人實驗；M1 自己解析，解析錯的照樣保留。",
+    "只比較 M1 能送出（送得到 M5）的案件；送不出的對話列在配對檔 excluded_m1。所以不代表全系統、也不代表 M1 原始對話的成功率。",
+    "上游是用資料集組出來的情境，不是同一個現場案件天然成對的觀測；故障提示一樣的對話用完時有改取的配對（配對檔的 note），不是每一案的語意都完全吻合。",
+    "M3 是 LBNL 實驗資料的 2 小時時窗；M4 的問題是用 M1 報修的症狀組成的固定句型，不是主管自己打的問題。",
+    "沒有 M2 照片（照片只補說明和警告，不改 AI 的輸入；照片流程另外由端到端測試和 Golden Case 驗證）。",
+    "「需要人工修改」仍是依規則判斷的替代指標；主管真的修改比例另外由組長在主管頁審過草稿後計算（組長 10/12）。",
+    "只代表這台 Mac、目前的模型、提示詞和各模組版本；不能換算成企業的省時或成本（docs/05 第 9 節）。"
+  ],
+  "summary": {
+    "planned_cases": 19,
+    "upstream_failed": [],
+    "methods": {
+      "rule_baseline": {
+        "planned": 19,
+        "generated": 19,
+        "not_generated": [],
+        "metrics_denominator": 19,
+        "fields_to_complete_total": 6,
+        "fields_to_complete_mean": 0.32,
+        "draft_ms_p50": 28.925,
+        "draft_ms_p95": 43.455,
+        "draft_ms_max": 43.455,
+        "fields_needing_edit_ratio": 0.032,
+        "fallback_used": 0,
+        "refs_traceable_rate": 1.0
+      },
+      "llm": {
+        "planned": 19,
+        "generated": 19,
+        "not_generated": [],
+        "metrics_denominator": 19,
+        "fields_to_complete_total": 14,
+        "fields_to_complete_mean": 0.74,
+        "draft_ms_p50": 10155.92,
+        "draft_ms_p95": 15250.979,
+        "draft_ms_max": 15250.979,
+        "fields_needing_edit_ratio": 0.116,
+        "fallback_used": 0,
+        "refs_traceable_rate": 1.0,
+        "ai_used": 19,
+        "output_invalid": 0,
+        "model_unreachable": 0,
+        "ai_schema_ok_rate": 1.0,
+        "first_try_ok": 19
+      }
+    },
+    "paired_cases": 19,
+    "m3_labels": {
+      "supply_air_temperature_sensor_bias": 14,
+      "oa_damper_stuck": 2,
+      "unknown": 3
+    },
+    "m3_low_confidence": 15,
+    "m4_answer_status": {
+      "insufficient_evidence": 7,
+      "grounded": 12
+    },
+    "m1_substituted": 5
+  },
+  "cases": [
+    {
+      "comparison_case_id": "M5-REAL-DEV-01",
+      "scenario_id": "M5-E2E-005",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-032",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200918T1000",
+        "observations_sha256": "44cdd43ae9977c79002bda52053273675eeef9e091be920dc85c5a602a3f3308",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 94 段，這個 split 要 3 個，第 1 個取第 16 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "bdc12345-03a3-485c-87e0-77d9e1c42cdc",
+        "intake_id": "32437403-8cd1-4969-a27e-5717589c7869",
+        "m1_fields": {
+          "site_code": "TY-OFFICE-01",
+          "asset_id": "RTU-02",
+          "asset_description": null,
+          "symptom_summary": "桃園辦公室 site_code 是 TY-OFFICE-01 那邊的 RTU-02 剛剛有發出異音",
+          "observed_at": "2026-09-21T18:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 1,
+        "fault_analysis_id": "52fbf966-7fe3-491a-b316-d4cdfa93e14a",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "f0d771c6-2a9c-447e-a64b-95fde116057b",
+        "m4_query": "桃園辦公室 site_code 是 TY-OFFICE-01 那邊的 RTU-02 剛剛有發出異音，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 88.588,
+          "m3_ms": 334.953,
+          "m4_ms": 22726.653
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "9a85f26c-01de-42e9-ac2c-4f51a224a452",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 43.455,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：桃園辦公室 site_code 是 TY-OFFICE-01 那邊的 RTU-02 剛剛有發出異音\n設備：RTU-02\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "32437403-8cd1-4969-a27e-5717589c7869",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "52fbf966-7fe3-491a-b316-d4cdfa93e14a",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "f0d771c6-2a9c-447e-a64b-95fde116057b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "9ac5d866-e83f-417f-9f56-36553b747698",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8572.103,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "桃園辦公室 RTU-02 異常異音檢查",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：桃園辦公室 site_code 是 TY-OFFICE-01 那邊的 RTU-02 剛剛有發出異音\n設備：RTU-02\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "32437403-8cd1-4969-a27e-5717589c7869",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "52fbf966-7fe3-491a-b316-d4cdfa93e14a",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "f0d771c6-2a9c-447e-a64b-95fde116057b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"桃園辦公室 RTU-02 異常異音檢查\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"知識證據不足，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8528
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-02",
+      "scenario_id": "M5-E2E-006",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-016",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200912T1400",
+        "observations_sha256": "4585a0a59ec5edad324ff9665b8e2f4307948cf3bf246cfed9721545aa45c207",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 1 個取第 4 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "f1054683-6574-45e2-8db6-e14368969b79",
+        "intake_id": "3a9bba34-a430-45be-bfad-f6a664010c0a",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": null,
+          "asset_description": "大廳那個空調",
+          "symptom_summary": "剛剛大廳那個空調節氣扇好像發出怪聲音",
+          "observed_at": "2026-09-21T18:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 1,
+        "fault_analysis_id": "907bca10-9c24-4eed-be80-c76c6a8a8d73",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "271f101a-2a92-4416-ae8c-5b376d7d5094",
+        "m4_query": "剛剛大廳那個空調節氣扇好像發出怪聲音，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 97.729,
+          "m3_ms": 46.008,
+          "m4_ms": 12633.131
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "0e9a8207-b303-477b-a963-5e34214e4048",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 35.988,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：剛剛大廳那個空調節氣扇好像發出怪聲音\n設備：大廳那個空調\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若發生 discharge air sensor 故障，診斷系統會顯示為 supply air sensor failure，需前往現場確認是哪一項感測器故障 [C2]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項來監測 discharge air temperature [C1]。discharge air sensor 位於 unit 的 discharge opening 中 [C1]，且在 supply fan section 中使用平均管（averaging tube）定位於 heat section 下游 [C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "3a9bba34-a430-45be-bfad-f6a664010c0a",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "907bca10-9c24-4eed-be80-c76c6a8a8d73",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "271f101a-2a92-4416-ae8c-5b376d7d5094",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "3e140957-bcc8-4d58-aac7-94d708d653a4",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 9858.708,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "大廳空調節氣扇異常噪音處理",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "若發生 discharge air sensor 故障，診斷系統會顯示為 supply air sensor failure，需前往現場確認是哪一項感測器故障"
+          ],
+          "description": "報修症狀：剛剛大廳那個空調節氣扇好像發出怪聲音\n設備：大廳那個空調\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若發生 discharge air sensor 故障，診斷系統會顯示為 supply air sensor failure，需前往現場確認是哪一項感測器故障 [C2]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項來監測 discharge air temperature [C1]。discharge air sensor 位於 unit 的 discharge opening 中 [C1]，且在 supply fan section 中使用平均管（averaging tube）定位於 heat section 下游 [C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "3a9bba34-a430-45be-bfad-f6a664010c0a",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "907bca10-9c24-4eed-be80-c76c6a8a8d73",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "271f101a-2a92-4416-ae8c-5b376d7d5094",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"大廳空調節氣扇異常噪音處理\",\n  \"suggested_actions\": [\n    \"若發生 discharge air sensor 故障，診斷系統會顯示為 supply air sensor failure，需前往現場確認是哪一項感測器故障\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心度內容需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 9817
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-03",
+      "scenario_id": "M5-E2E-007",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-036",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200914T1400",
+        "observations_sha256": "63958e7869a627293fbf80e76aeecacc73bec8aa2a3a7b61cc9f47dc00b1acbf",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 2 個取第 11 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-041",
+        "reason": "查手冊沒依據情境：題庫 development 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      },
+      "upstream": {
+        "case_id": "8fe0a8fc-376f-44f1-baf2-f07f89365ded",
+        "intake_id": "2de2636a-b123-4138-9667-902de671540f",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": "RTU-06",
+          "asset_description": null,
+          "symptom_summary": "剛 RTU-06 有發出異音喔",
+          "observed_at": "2026-09-16T13:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "d5aab9e4-230f-4330-9699-26561702559f",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "13165bb4-8ba3-4975-86ec-60ea851d6866",
+        "m4_query": "這台 RTU 的壓縮機保固還剩幾年？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 139.581,
+          "m3_ms": 44.832,
+          "m4_ms": 10839.974
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "4f8f3b0b-b592-4759-8434-0996f73cb7f1",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 27.85,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：剛 RTU-06 有發出異音喔\n設備：RTU-06\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "2de2636a-b123-4138-9667-902de671540f",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "d5aab9e4-230f-4330-9699-26561702559f",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "13165bb4-8ba3-4975-86ec-60ea851d6866",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "a288c811-6635-4e14-acaf-51f56fa53915",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8539.051,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "RTU-06 設備異音異常",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：剛 RTU-06 有發出異音喔\n設備：RTU-06\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "2de2636a-b123-4138-9667-902de671540f",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "d5aab9e4-230f-4330-9699-26561702559f",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "13165bb4-8ba3-4975-86ec-60ea851d6866",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"RTU-06 設備異音異常\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心度內容\",\n    \"知識證據不足，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8506
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-04",
+      "scenario_id": "M5-E2E-009",
+      "condition": "normal",
+      "m1": {
+        "evaluation_case_id": "M1-040",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200918T1400",
+        "observations_sha256": "1025007c8273bf64687cf4e905f08b88221d7f9ed5530f1b69ef12ca1df52647",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 3 個取第 18 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "7a63f945-130a-4171-9183-3d91c2a03c84",
+        "intake_id": "71183e2a-50f4-4810-96c7-c7427df1ecfe",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": "RTU-10",
+          "asset_description": null,
+          "symptom_summary": "RTU-10 那個設備好像有發出怪怪的異音",
+          "observed_at": "2026-09-20T17:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "73cbee2c-f6e1-448f-924b-3b6cc9a865b3",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "c89d050d-c5a2-4647-8526-75d390df1eea",
+        "m4_query": "RTU-10 那個設備好像有發出怪怪的異音，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 133.182,
+          "m3_ms": 48.11,
+          "m4_ms": 9880.696
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "40848698-a2ce-42da-bd2a-133da3c05ce4",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 28.989,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：RTU-10 那個設備好像有發出怪怪的異音\n設備：RTU-10\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "71183e2a-50f4-4810-96c7-c7427df1ecfe",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "73cbee2c-f6e1-448f-924b-3b6cc9a865b3",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "c89d050d-c5a2-4647-8526-75d390df1eea",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "d1fb36f1-29db-4a02-9e9f-5d20034c6f17",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8818.509,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "RTU-10 設備異常異音檢查",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：RTU-10 那個設備好像有發出怪怪的異音\n設備：RTU-10\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "71183e2a-50f4-4810-96c7-c7427df1ecfe",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "73cbee2c-f6e1-448f-924b-3b6cc9a865b3",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "c89d050d-c5a2-4647-8526-75d390df1eea",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"RTU-10 設備異常異音檢查\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"知識證據不足，需主管人工覆核\",\n    \"低信心度，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8779
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-05",
+      "scenario_id": "M5-E2E-010",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-005",
+        "fault_hint": "oa_damper_stuck",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 oa_damper_stuck 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_005_Spring_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_005_Spring_2021_20210403T1400",
+        "observations_sha256": "9ccf1ba7c4ddecef918137ad30c2fa4b44e31230bafc73db3c4deb4b012cb113",
+        "reason": "標籤 oa_damper_stuck 的時窗共 21 段，這個 split 要 3 個，第 1 個取第 4 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "7d8eeff3-0a99-488b-a3cb-c226bae3c4cd",
+        "intake_id": "24d789d9-034b-4e49-9708-dd38cf707938",
+        "m1_fields": {
+          "site_code": "TY-OFFICE-01",
+          "asset_id": "RTU-05",
+          "asset_description": null,
+          "symptom_summary": "送風完全不冷，裡面悶得要死啦",
+          "observed_at": "2026-09-21T18:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "medium",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "7e04c252-db22-4bd1-ab62-d54afbd245a4",
+        "m3": {
+          "label": "oa_damper_stuck",
+          "confidence": null,
+          "low_confidence": false,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "2496b047-1f60-4097-a9fa-54edc21b9c5b",
+        "m4_query": "送風完全不冷，裡面悶得要死啦，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 121.571,
+          "m3_ms": 33.083,
+          "m4_ms": 13910.508
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "696c5c30-2c95-4d37-aed1-0dcfe3bbbf93",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 28.494,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "description": "報修症狀：送風完全不冷，裡面悶得要死啦\n設備：RTU-05\n故障分析：外氣風門卡住\n手冊查證：根據手冊，若涉及 Economizer 相關故障，應檢查 Damper 的指令位置與回饋位置之差異，其指令位置是基於 2-10 Vdc 信號[C1]； 此外，Economizer Module 上的診斷 LED 燈號可作為初步判斷，正常運作時為常亮（ok to economize），閃爍則表示不符合經濟運行條件（Not ok to economize）[C3]； 若需讀取實際 Damper 位置，應讀取 2-10 Vdc 回饋輸入端子的 DC 電壓（2 Vdc）[C3]。",
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "24d789d9-034b-4e49-9708-dd38cf707938",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "7e04c252-db22-4bd1-ab62-d54afbd245a4",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "2496b047-1f60-4097-a9fa-54edc21b9c5b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "5d8a1ffb-f16c-409e-8929-a7f2553251c8",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 13579.911,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "送風不冷故障排查",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "根據手冊，若涉及 Economizer 相關故障，應檢查 Damper 的指令位置與回饋位置之差異，其指令位置是基於 2-10 Vdc 信號",
+            "此外，Economizer Module 上的診斷 LED 燈號可作為初步判斷，正常運作時為常亮（ok to economize），閃爍則表示不符合經濟運行條件（Not ok to economize）",
+            "若需讀取實際 Damper 位置，應讀取 2-10 Vdc 回饋輸入端子的 DC 電壓（2 Vdc）"
+          ],
+          "description": "報修症狀：送風完全不冷，裡面悶得要死啦\n設備：RTU-05\n故障分析：外氣風門卡住\n手冊查證：根據手冊，若涉及 Economizer 相關故障，應檢查 Damper 的指令位置與回饋位置之差異，其指令位置是基於 2-10 Vdc 信號[C1]； 此外，Economizer Module 上的診斷 LED 燈號可作為初步判斷，正常運作時為常亮（ok to economize），閃爍則表示不符合經濟運行條件（Not ok to economize）[C3]； 若需讀取實際 Damper 位置，應讀取 2-10 Vdc 回饋輸入端子的 DC 電壓（2 Vdc）[C3]。",
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "24d789d9-034b-4e49-9708-dd38cf707938",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "7e04c252-db22-4bd1-ab62-d54afbd245a4",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "2496b047-1f60-4097-a9fa-54edc21b9c5b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"送風不冷故障排查\",\n  \"suggested_actions\": [\n    \"根據手冊，若涉及 Economizer 相關故障，應檢查 Damper 的指令位置與回饋位置之差異，其指令位置是基於 2-10 Vdc 信號\",\n    \"此外，Economizer Module 上的診斷 LED 燈號可作為初步判斷，正常運作時為常亮（ok to economize），閃爍則表示不符合經濟運行條件（Not ok to economize）\",\n    \"若需讀取實際 Damper 位置，應讀取 2-10 Vdc 回饋輸入端子的 DC 電壓（2 Vdc）\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": []\n}",
+              "processing_ms": 13536
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-06",
+      "scenario_id": "M5-E2E-011",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-026",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Spring_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_-2_Spring_2021_20210413T1400",
+        "observations_sha256": "51312f846480fe723a85da6ad6fe0c3c37a9588115fc768b917f0e0e3e0f9bdc",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 21 段，這個 split 要 3 個，第 1 個取第 4 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "7383acd3-6df2-488c-a104-b0324038ac42",
+        "intake_id": "2c2d01a6-fff9-4b8a-a6f1-333c0c294037",
+        "m1_fields": {
+          "site_code": "TY-OFFICE-01",
+          "asset_id": "RTU-06",
+          "asset_description": null,
+          "symptom_summary": "早晚會過冷，中午又降不下來...",
+          "observed_at": "2026-09-06T13:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "medium",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "77781189-e732-4f8f-ad2b-b3b08a9b8f9a",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "52efda23-0edd-4813-83de-ef9c8842d9e0",
+        "m4_query": "早晚會過冷，中午又降不下來...，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 142.64,
+          "m3_ms": 37.895,
+          "m4_ms": 15114.794
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "88aaa03e-d42d-4f45-acbb-0d8654fe9b2a",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 27.171,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：早晚會過冷，中午又降不下來...\n設備：RTU-06\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統在特定時段出現溫度控制異常，應確認是否與 Supply air tempering 功能相關，該功能在 heat mode 或 inactive cool mode 時可維持 supply air temperature 在最低限制以上[C3]；若系統使用 BAYSENS019*/AYSTAT666*、BAYSENS006-11/AYSTAT661-664 或 Trane ICS system，則需確認是否配備 RTOM 模組與 BAYTUBE discharge air sensing kit[C3]；若系統未安裝 economizer，則必須有 discharge air sensor 選項以監測 discharge air temperature，且該感測器必須與 RTOM 模組配合使用[C1]；若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出現故障[C2]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "2c2d01a6-fff9-4b8a-a6f1-333c0c294037",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "77781189-e732-4f8f-ad2b-b3b08a9b8f9a",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "52efda23-0edd-4813-83de-ef9c8842d9e0",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "8e2e3cb1-e32e-43ec-b3cd-74fe5a9cb507",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 15029.322,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "早晚過冷且中午溫度無法下降之異常",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "若系統在特定時段出現溫度控制異常，應確認是否與 Supply air tempering 功能相關，該功能在 heat mode 或 inactive cool mode 時可維持 supply air temperature 在最低限制以上",
+            "若系統使用 BAYSENS019*/AYSTAT666*、BAYSENS006-11/AYSTAT661-664 或 Trane ICS system，則需確認是否配備 RTOM 模組與 BAYTUBE discharge air sensing kit",
+            "若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出現故障"
+          ],
+          "description": "報修症狀：早晚會過冷，中午又降不下來...\n設備：RTU-06\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統在特定時段出現溫度控制異常，應確認是否與 Supply air tempering 功能相關，該功能在 heat mode 或 inactive cool mode 時可維持 supply air temperature 在最低限制以上[C3]；若系統使用 BAYSENS019*/AYSTAT666*、BAYSENS006-11/AYSTAT661-664 或 Trane ICS system，則需確認是否配備 RTOM 模組與 BAYTUBE discharge air sensing kit[C3]；若系統未安裝 economizer，則必須有 discharge air sensor 選項以監測 discharge air temperature，且該感測器必須與 RTOM 模組配合使用[C1]；若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出現故障[C2]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "2c2d01a6-fff9-4b8a-a6f1-333c0c294037",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "77781189-e732-4f8f-ad2b-b3b08a9b8f9a",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "52efda23-0edd-4813-83de-ef9c8842d9e0",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"早晚過冷且中午溫度無法下降之異常\",\n  \"suggested_actions\": [\n    \"若系統在特定時段出現溫度控制異常，應確認是否與 Supply air tempering 功能相關，該功能在 heat mode 或 inactive cool mode 時可維持 supply air temperature 在最低限制以上\",\n    \"若系統使用 BAYSENS019*/AYSTAT666*、BAYSENS006-11/AYSTAT661-664 或 Trane ICS system，則需確認是否配備 RTOM 模組與 BAYTUBE discharge air sensing kit\",\n    \"若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出現故障\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"warnings\": [\n    \"低信心度內容，需主管人工覆核。\"\n  ]\n}",
+              "processing_ms": 14997
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-07",
+      "scenario_id": "M5-E2E-012",
+      "condition": "supply_air_temperature_sensor_bias",
+      "m1": {
+        "evaluation_case_id": "M1-003",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 supply_air_temperature_sensor_bias 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/SA_temp_bias_-2_Fall_2020.csv",
+        "label": "supply_air_temperature_sensor_bias",
+        "telemetry_window_id": "SA_temp_bias_-2_Fall_2020_20201001T1800",
+        "observations_sha256": "b7a557472b3cd715c187dba23f56a370a012127ca9783f835a0031e21b92e48f",
+        "reason": "標籤 supply_air_temperature_sensor_bias 的時窗共 21 段，這個 split 要 2 個，第 1 個取第 6 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "936b1e73-dd2b-4cc0-9013-cbc58ba53c86",
+        "intake_id": "baa42d13-265f-4bd0-88ab-aa8192c808e8",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": "RTU-03",
+          "asset_description": null,
+          "symptom_summary": "畫面溫度跟現場差很多",
+          "observed_at": null,
+          "observed_at_unknown": true,
+          "impact_level": "high",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 2,
+        "fault_analysis_id": "c1d513a1-a61e-49ab-9ddd-862a7c5d81fb",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": false,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "585b41ed-85ee-4ed3-a643-2ac95f68f84a",
+        "m4_query": "畫面溫度跟現場差很多，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 98.6,
+          "m3_ms": 42.369,
+          "m4_ms": 13320.328
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "cdeeafb0-b4de-4709-b305-0b84530cece1",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 28.925,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：畫面溫度跟現場差很多\n設備：RTU-03\n故障分析：送風溫度感測器偏移\n手冊查證：若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端來讀取，並在 ICS 顯示圖形中顯示為 SAS [C1]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項來監測 discharge air temperature [C1]。若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷資訊將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障 [C3]。",
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "baa42d13-265f-4bd0-88ab-aa8192c808e8",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "c1d513a1-a61e-49ab-9ddd-862a7c5d81fb",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "585b41ed-85ee-4ed3-a643-2ac95f68f84a",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "729c040b-887e-42d3-9243-a16466ae55c4",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 12619.074,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "畫面溫度與現場溫度差異過大 (supply_air_temperature_sensor_bias)",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端來讀取，並在 ICS 顯示圖形中顯示為 SAS",
+            "若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷資訊將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障"
+          ],
+          "description": "報修症狀：畫面溫度跟現場差很多\n設備：RTU-03\n故障分析：送風溫度感測器偏移\n手冊查證：若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端來讀取，並在 ICS 顯示圖形中顯示為 SAS [C1]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項來監測 discharge air temperature [C1]。若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷資訊將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障 [C3]。",
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "baa42d13-265f-4bd0-88ab-aa8192c808e8",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "c1d513a1-a61e-49ab-9ddd-862a7c5d81fb",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "585b41ed-85ee-4ed3-a643-2ac95f68f84a",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"畫面溫度與現場溫度差異過大 (supply_air_temperature_sensor_bias)\",\n  \"suggested_actions\": [\n    \"若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端來讀取，並在 ICS 顯示圖形中顯示為 SAS\",\n    \"若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷資訊將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障\"\n  ],\n  \"safety_notes\": [\n    \"無明顯安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"warnings\": []\n}",
+              "processing_ms": 12580
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-08",
+      "scenario_id": "M5-E2E-013",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-048",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201009T2000",
+        "observations_sha256": "327da828d521773f1a862c6461d62749eb6eebd6101f9a24f68f182ad2d5ebf0",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 94 段，這個 split 要 3 個，第 2 個取第 48 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "6caa357d-c719-4481-a208-968a90cb939d",
+        "intake_id": "620c0d91-0af7-4a97-a6f4-a3ae70783fd8",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": "RTU-08",
+          "asset_description": null,
+          "symptom_summary": "剛剛台中倉庫 RTU-08 那邊有聽聞異音",
+          "observed_at": "2026-09-21T18:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 1,
+        "fault_analysis_id": "6528dbb3-11c4-4cfd-a5fb-8656022a24fc",
+        "m3": {
+          "label": "unknown",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "0a5fa28b-b3b7-49b7-92ac-c6023009941b",
+        "m4_query": "剛剛台中倉庫 RTU-08 那邊有聽聞異音，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "hybrid-rerank-v1"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 89.422,
+          "m3_ms": 48.808,
+          "m4_ms": 1099.808
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "416afac7-5e59-4a23-be64-0dce88410750",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 25.825,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "RTU 異常待確認（故障分析沒有結果）",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀，補齊缺少的資料",
+            "由主管判斷故障類別後，再決定維修項目"
+          ],
+          "description": "報修症狀：剛剛台中倉庫 RTU-08 那邊有聽聞異音\n設備：RTU-08\n故障分析：（缺，待補），信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "620c0d91-0af7-4a97-a6f4-a3ae70783fd8",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "6528dbb3-11c4-4cfd-a5fb-8656022a24fc",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "0a5fa28b-b3b7-49b7-92ac-c6023009941b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "6b2c768e-59e1-4338-9feb-29e59f72be89",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8896.768,
+          "fields_to_complete": 2,
+          "fields_needing_edit": [
+            "description",
+            "recommended_actions"
+          ],
+          "suggested_title": "台中倉庫 RTU-08 異音異常確認",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：剛剛台中倉庫 RTU-08 那邊有聽聞異音\n設備：RTU-08\n故障分析：（缺，待補），信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "620c0d91-0af7-4a97-a6f4-a3ae70783fd8",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "6528dbb3-11c4-4cfd-a5fb-8656022a24fc",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "0a5fa28b-b3b7-49b7-92ac-c6023009941b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"台中倉庫 RTU-08 異音異常確認\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心/未知資訊，需主管人工覆核\",\n    \"知識證據不足，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8858
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-09",
+      "scenario_id": "M5-E2E-015",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-064",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200920T1400",
+        "observations_sha256": "aa234f01520735b79a506bc689d6b9b63dfb4c43439de19f3cbfbf914faaddb3",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 4 個取第 25 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-042",
+        "reason": "查手冊沒依據情境：題庫 development 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      },
+      "upstream": {
+        "case_id": "b43c1c6f-5657-4237-9492-46fb37b7cd93",
+        "intake_id": "35aa6404-e78c-47d0-9d87-07ade3f67a5f",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": "RTU-04",
+          "asset_description": null,
+          "symptom_summary": "桃園一廠那個 RTU-04 剛剛有發出異音",
+          "observed_at": "2026-09-21T18:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 1,
+        "fault_analysis_id": "480030a2-eaca-44b1-b5c7-386d335f722c",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "539d426f-2379-4138-9830-1dfa996f741b",
+        "m4_query": "更換一片 ReliaTel RTRM 控制板，零件和工時費用大約多少錢？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 84.267,
+          "m3_ms": 43.004,
+          "m4_ms": 11792.855
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "d028379a-f5cf-488f-b11c-71460c4eb3d7",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 30.305,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：桃園一廠那個 RTU-04 剛剛有發出異音\n設備：RTU-04\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "35aa6404-e78c-47d0-9d87-07ade3f67a5f",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "480030a2-eaca-44b1-b5c7-386d335f722c",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "539d426f-2379-4138-9830-1dfa996f741b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "0f7264dd-1ca1-4e31-9310-fd717260bbfe",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8873.095,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "桃園一廠 RTU-04 異音異常",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：桃園一廠那個 RTU-04 剛剛有發出異音\n設備：RTU-04\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "35aa6404-e78c-47d0-9d87-07ade3f67a5f",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "480030a2-eaca-44b1-b5c7-386d335f722c",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "539d426f-2379-4138-9830-1dfa996f741b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"桃園一廠 RTU-04 異音異常\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"知識證據不足，需主管人工覆核\",\n    \"低信心度，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8822
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-10",
+      "scenario_id": "M5-E2E-017",
+      "condition": "normal",
+      "m1": {
+        "evaluation_case_id": "M1-007",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201005T1400",
+        "observations_sha256": "126886f0289827791f080ef3b2ab051d14b3277549b600fbf3298f4696eef262",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 5 個取第 31 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "0149de46-85d6-4ae1-957d-8830ecfb3a7d",
+        "intake_id": "ff9fa79c-cad0-461b-b0d8-ab2bb9351108",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": "RTU-07",
+          "asset_description": null,
+          "symptom_summary": "畫面溫度跟現場差很多耶",
+          "observed_at": null,
+          "observed_at_unknown": true,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "6f2d2809-27f1-4498-9bd8-4d0176a640ac",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "cc438a89-68ab-421b-9bd0-01e851d19263",
+        "m4_query": "畫面溫度跟現場差很多耶，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 134.137,
+          "m3_ms": 38.349,
+          "m4_ms": 13025.946
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "ad93efde-0c0b-43fe-b40d-bb2010ad566a",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 30.038,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：畫面溫度跟現場差很多耶\n設備：RTU-07\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統使用 COMM3/4 通訊，ICS 顯示的 discharge air temperature 實際上是來自 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入，並在顯示上標示為 SAS (supply air sensor) [C1]；若系統使用 LonTalk® 與 LCI，則具備查看 mixed air 與 discharge air 兩項溫度的能力 [C1]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項並搭配 RTOM 模組來監測 discharge air 溫度 [C1]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "ff9fa79c-cad0-461b-b0d8-ab2bb9351108",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "6f2d2809-27f1-4498-9bd8-4d0176a640ac",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "cc438a89-68ab-421b-9bd0-01e851d19263",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "d58aafd2-a6e6-4b77-89c4-3226df16452e",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8173.513,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "recommended_actions"
+          ],
+          "suggested_title": "供應空氣溫度感測器偏差問題",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：畫面溫度跟現場差很多耶\n設備：RTU-07\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統使用 COMM3/4 通訊，ICS 顯示的 discharge air temperature 實際上是來自 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入，並在顯示上標示為 SAS (supply air sensor) [C1]；若系統使用 LonTalk® 與 LCI，則具備查看 mixed air 與 discharge air 兩項溫度的能力 [C1]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項並搭配 RTOM 模組來監測 discharge air 溫度 [C1]。",
+          "warning_codes": [
+            "low_confidence",
+            "no_supported_actions"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "ff9fa79c-cad0-461b-b0d8-ab2bb9351108",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "6f2d2809-27f1-4498-9bd8-4d0176a640ac",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "cc438a89-68ab-421b-9bd0-01e851d19263",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"供應空氣溫度感測器偏差問題\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心度內容，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8136
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-11",
+      "scenario_id": "M5-E2E-018",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-015",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_010_Summer_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_010_Summer_2021_20210606T1400",
+        "observations_sha256": "b369e0b132cf5783cc0b3855dcdfbfaa0471f1fa8e348a0915744402db0b344b",
+        "reason": "標籤 oa_damper_stuck 的時窗共 21 段，這個 split 要 3 個，第 2 個取第 11 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "7bf104ee-c995-4963-9566-1a14065c079f",
+        "intake_id": "7aa295f3-d855-4f0b-ae15-cf1fd31ef92c",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": "RTU-05",
+          "asset_description": null,
+          "symptom_summary": "畫面溫度跟現場體感差很多",
+          "observed_at": null,
+          "observed_at_unknown": true,
+          "impact_level": "high",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 2,
+        "fault_analysis_id": "22479a2d-8fdd-4e40-b818-f14c98362257",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "70d078a5-3fee-4b94-a057-732832bfc4b4",
+        "m4_query": "畫面溫度跟現場體感差很多，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 112.027,
+          "m3_ms": 46.785,
+          "m4_ms": 12848.398
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "ffd50ac4-f119-44bd-b169-14bcf47f7f1c",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 26.857,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：畫面溫度跟現場體感差很多\n設備：RTU-05\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端讀取，並在 ICS 顯示圖形中顯示為 SAS (supply air sensor) [C1]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項來監測 discharge air temperature [C1]。若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷結果將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障 [C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "7aa295f3-d855-4f0b-ae15-cf1fd31ef92c",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "22479a2d-8fdd-4e40-b818-f14c98362257",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "70d078a5-3fee-4b94-a057-732832bfc4b4",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "362e60fc-7acc-4fb0-a416-f15d08073ab0",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 12986.246,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "供應空氣溫度感測器偏差異常",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端讀取，並在 ICS 顯示圖形中顯示為 SAS (supply air sensor)",
+            "若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷結果將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障"
+          ],
+          "description": "報修症狀：畫面溫度跟現場體感差很多\n設備：RTU-05\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端讀取，並在 ICS 顯示圖形中顯示為 SAS (supply air sensor) [C1]。若系統未安裝 economizer，則必須使用 discharge air sensor 選項來監測 discharge air temperature [C1]。若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷結果將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障 [C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "7aa295f3-d855-4f0b-ae15-cf1fd31ef92c",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "22479a2d-8fdd-4e40-b818-f14c98362257",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "70d078a5-3fee-4b94-a057-732832bfc4b4",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"供應空氣溫度感測器偏差異常\",\n  \"suggested_actions\": [\n    \"若使用 COMM3/4 通訊的設備，其顯示的 discharge air temperature 是透過 ECA 或 RTEM 模組上標記為 MAT 的 mixed air sensor 輸入端讀取，並在 ICS 顯示圖形中顯示為 SAS (supply air sensor)\",\n    \"若 mixed air sensor 或 discharge air sensor 其中任何一個發生故障，診斷結果將會顯示為 supply air sensor failure，此時需前往現場確認是哪一個感測器故障\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"warnings\": [\n    \"低信心數據，需主管人工覆核。\"\n  ]\n}",
+              "processing_ms": 12944
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-12",
+      "scenario_id": "M5-E2E-019",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-030",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Summer_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_-2_Summer_2021_20210615T1400",
+        "observations_sha256": "98772445ba9d3f3dd2ac69dd5cb911afe7430b473b45c7dce239b5728c720053",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 21 段，這個 split 要 3 個，第 2 個取第 11 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "2b4dcca0-d8d8-4f55-81c8-388907e0b83e",
+        "intake_id": "d8a666bc-b851-421a-a20a-f965b511df6f",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": "RTU-10",
+          "asset_description": null,
+          "symptom_summary": "早晚會過冷，中午又降不下來",
+          "observed_at": "2026-09-10T17:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "high",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "7fc660c9-ca51-4852-af62-4b7d08476f1a",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "4a09bd6a-cf0d-4527-9412-2e2bd478f6d3",
+        "m4_query": "早晚會過冷，中午又降不下來，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 115.198,
+          "m3_ms": 44.972,
+          "m4_ms": 17839.822
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "ad6abc1e-9cc5-4262-a0d8-fd1ed2726c3e",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 28.348,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：早晚會過冷，中午又降不下來\n設備：RTU-10\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統涉及供應空氣溫度控制（Supply air tempering），則需確認是否使用 BAYSENS019*/AYSTAT666* 可程式化區域感測器、BAYSENS006-11/AYSTAT661-664 機械式區域感測器或 Trane ICS 系統 [C2]；且該功能需搭配 RTOM 選配模組與 BAYTUBE 出口空氣感測套件，且不可與傳統恆溫器搭配使用 [C2]。若系統使用 COMM3/4 通訊，僅能透過 ECA 或 RTEM 模組上標示為 MAT 的混合空氣感測器輸入點來觀測出氣溫度，此輸入在 ICS 顯示圖形上顯示為 SAS (supply air sensor) [C1]。若未安裝節流器（economizer），則必須具備出氣感測器選項以監測出氣溫度，且該感測器必須與 RTOM 模組配合使用 [C1]。若混合空氣感測器或出氣感測器任一項發生故障，診斷結果將顯示為供應空氣感測器故障（supply air sensor failure），需前往現場確認是哪一項感測器故障 [C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "d8a666bc-b851-421a-a20a-f965b511df6f",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "7fc660c9-ca51-4852-af62-4b7d08476f1a",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "4a09bd6a-cf0d-4527-9412-2e2bd478f6d3",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "acfd1de1-86f2-4696-8adc-3de94974f8d9",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 15014.096,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "供應空氣溫度感測器偏差導致早晚過冷、中午降溫異常",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "若系統涉及供應空氣溫度控制（Supply air tempering），則需確認是否使用 BAYSENS019*/AYSTAT666* 可程式化區域感測器、BAYSENS006-11/AYSTAT661-664 機械式區域感測器或 Trane ICS 系統",
+            "若混合空氣感測器或出氣感測器任一項發生故障，診斷結果將顯示為供應空氣感測器故障（supply air sensor failure），需前往現場確認是哪一項感測器故障"
+          ],
+          "description": "報修症狀：早晚會過冷，中午又降不下來\n設備：RTU-10\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統涉及供應空氣溫度控制（Supply air tempering），則需確認是否使用 BAYSENS019*/AYSTAT666* 可程式化區域感測器、BAYSENS006-11/AYSTAT661-664 機械式區域感測器或 Trane ICS 系統 [C2]；且該功能需搭配 RTOM 選配模組與 BAYTUBE 出口空氣感測套件，且不可與傳統恆溫器搭配使用 [C2]。若系統使用 COMM3/4 通訊，僅能透過 ECA 或 RTEM 模組上標示為 MAT 的混合空氣感測器輸入點來觀測出氣溫度，此輸入在 ICS 顯示圖形上顯示為 SAS (supply air sensor) [C1]。若未安裝節流器（economizer），則必須具備出氣感測器選項以監測出氣溫度，且該感測器必須與 RTOM 模組配合使用 [C1]。若混合空氣感測器或出氣感測器任一項發生故障，診斷結果將顯示為供應空氣感測器故障（supply air sensor failure），需前往現場確認是哪一項感測器故障 [C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "d8a666bc-b851-421a-a20a-f965b511df6f",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "7fc660c9-ca51-4852-af62-4b7d08476f1a",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "4a09bd6a-cf0d-4527-9412-2e2bd478f6d3",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"供應空氣溫度感測器偏差導致早晚過冷、中午降溫異常\",\n  \"suggested_actions\": [\n    \"若系統涉及供應空氣溫度控制（Supply air tempering），則需確認是否使用 BAYSENS019*/AYSTAT666* 可程式化區域感測器、BAYSENS006-11/AYSTAT661-664 機械式區域感測器或 Trane ICS 系統\",\n    \"若混合空氣感測器或出氣感測器任一項發生故障，診斷結果將顯示為供應空氣感測器故障（supply air sensor failure），需前往現場確認是哪一項感測器故障\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場標準作業程序處理。\"\n  ],\n  \"warnings\": [\n    \"低信心度內容：故障分析信心度為空且標記為低信心，需主管人工覆核。\"\n  ]\n}",
+              "processing_ms": 14973
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-13",
+      "scenario_id": "M5-E2E-020",
+      "condition": "supply_air_temperature_sensor_bias",
+      "m1": {
+        "evaluation_case_id": "M1-019",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 supply_air_temperature_sensor_bias 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/SA_temp_bias_-4_Spring_2021.csv",
+        "label": "supply_air_temperature_sensor_bias",
+        "telemetry_window_id": "SA_temp_bias_-4_Spring_2021_20210410T1000",
+        "observations_sha256": "21ea81d4a734867c36fb5c162501e90790ed589e872ae0a3a635d6dc07716c82",
+        "reason": "標籤 supply_air_temperature_sensor_bias 的時窗共 21 段，這個 split 要 2 個，第 2 個取第 16 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "5275541c-b1c4-4a8a-a458-3fabb8a441ea",
+        "intake_id": "a1ebc83c-6d4e-499f-9982-efd0a1a1c295",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": "RTU-09",
+          "asset_description": null,
+          "symptom_summary": "畫面溫度跟現場感覺差很多啦",
+          "observed_at": null,
+          "observed_at_unknown": true,
+          "impact_level": "low",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "5890a102-28c4-49d4-9d75-fb5162b85a61",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": false,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "9c3c984c-cd57-40bc-ae59-9c4cf70bff43",
+        "m4_query": "畫面溫度跟現場感覺差很多啦，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 132.219,
+          "m3_ms": 48.232,
+          "m4_ms": 11243.332
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "065401a3-1fb2-4093-9787-eed56b6786cd",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 29.351,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：畫面溫度跟現場感覺差很多啦\n設備：RTU-09\n故障分析：送風溫度感測器偏移\n手冊查證：若發生混合空氣感測器（mixed air sensor）或排氣感測器（discharge air sensor）故障，系統診斷將顯示為供應空氣感測器（supply air sensor）故障，需前往現場確認是哪一項感測器發生故障[C3]。",
+          "warning_codes": [],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "a1ebc83c-6d4e-499f-9982-efd0a1a1c295",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "5890a102-28c4-49d4-9d75-fb5162b85a61",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "9c3c984c-cd57-40bc-ae59-9c4cf70bff43",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "af16daeb-3b35-4c9b-86bc-26905f37ee22",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 10681.254,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "供應空氣溫度感測器偏差 (supply_air_temperature_sensor_bias)",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "若發生混合空氣感測器（mixed air sensor）或排氣感測器（discharge air sensor）故障，系統診斷將顯示為供應空氣感測器（supply air sensor）故障，需前往現場確認是哪一項感測器發生故障"
+          ],
+          "description": "報修症狀：畫面溫度跟現場感覺差很多啦\n設備：RTU-09\n故障分析：送風溫度感測器偏移\n手冊查證：若發生混合空氣感測器（mixed air sensor）或排氣感測器（discharge air sensor）故障，系統診斷將顯示為供應空氣感測器（supply air sensor）故障，需前往現場確認是哪一項感測器發生故障[C3]。",
+          "warning_codes": [],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "a1ebc83c-6d4e-499f-9982-efd0a1a1c295",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "5890a102-28c4-49d4-9d75-fb5162b85a61",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "9c3c984c-cd57-40bc-ae59-9c4cf70bff43",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"供應空氣溫度感測器偏差 (supply_air_temperature_sensor_bias)\",\n  \"suggested_actions\": [\n    \"若發生混合空氣感測器（mixed air sensor）或排氣感測器（discharge air sensor）故障，系統診斷將顯示為供應空氣感測器（supply air sensor）故障，需前往現場確認是哪一項感測器發生故障\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": []\n}",
+              "processing_ms": 10643
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-14",
+      "scenario_id": "M5-E2E-022",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-018",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201007T1400",
+        "observations_sha256": "17fa7254a2b434db3b3bd5d5d1440c92e3fa6ade99177fd12a4477eafb0f5af1",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 6 個取第 38 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "9f87f7cd-11fd-4529-a1ba-4bdcff2ebcbb",
+        "intake_id": "d688e412-1a8d-4443-8a4c-0d9c5040c780",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": null,
+          "asset_description": "二樓會議區那個空調箱",
+          "symptom_summary": "這台早晚會過冷，中午又降不下來",
+          "observed_at": "2026-09-17T19:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "high",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "34bc1143-89aa-49cc-b954-7f6b1aac70a9",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "f3c3a3c2-887c-4ba8-81ac-613242d1fc4f",
+        "m4_query": "這台早晚會過冷，中午又降不下來，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 139.782,
+          "m3_ms": 42.313,
+          "m4_ms": 14804.837
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "4c71d7f2-baa4-4eb0-9cfc-3052ee24c1c4",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 27.282,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：這台早晚會過冷，中午又降不下來\n設備：二樓會議區那個空調箱\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：此功能在特定模式下可維持 supply air 溫度不低於下限，且需搭配 BAYSENS019*/AYSTAT666*、BAYSENS006-11/AYSTAT661-664 或 Trane ICS 系統，並需配備 RTOM 模組與 BAYTUBE discharge air sensing kit，且不可使用傳統 thermostat [C3]。若系統使用 COMM3/4 通訊，且未安裝 economizer，則必須有 discharge air sensor 選項以監測 discharge air 溫度，該感測器需與 RTOM 模組配合使用 [C1]。若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題 [C2]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "d688e412-1a8d-4443-8a4c-0d9c5040c780",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "34bc1143-89aa-49cc-b954-7f6b1aac70a9",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "f3c3a3c2-887c-4ba8-81ac-613242d1fc4f",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "98811300-192c-4470-b6eb-3f0f4b199ac0",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 10155.92,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "供應空氣溫度感測器偏差導致溫度控制異常",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題"
+          ],
+          "description": "報修症狀：這台早晚會過冷，中午又降不下來\n設備：二樓會議區那個空調箱\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：此功能在特定模式下可維持 supply air 溫度不低於下限，且需搭配 BAYSENS019*/AYSTAT666*、BAYSENS006-11/AYSTAT661-664 或 Trane ICS 系統，並需配備 RTOM 模組與 BAYTUBE discharge air sensing kit，且不可使用傳統 thermostat [C3]。若系統使用 COMM3/4 通訊，且未安裝 economizer，則必須有 discharge air sensor 選項以監測 discharge air 溫度，該感測器需與 RTOM 模組配合使用 [C1]。若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題 [C2]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "d688e412-1a8d-4443-8a4c-0d9c5040c780",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "34bc1143-89aa-49cc-b954-7f6b1aac70a9",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "f3c3a3c2-887c-4ba8-81ac-613242d1fc4f",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"供應空氣溫度感測器偏差導致溫度控制異常\",\n  \"suggested_actions\": [\n    \"若發生 sensor 故障，系統會回報為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"warnings\": [\n    \"低信心度內容，需主管人工覆核。\"\n  ]\n}",
+              "processing_ms": 10113
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-15",
+      "scenario_id": "M5-E2E-025",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-031",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_100_Spring_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_100_Spring_2021_20210406T1400",
+        "observations_sha256": "c9368e6666272a0a5e24a2aef8445a7d05935097247105cbc29869c3fd5218dd",
+        "reason": "標籤 oa_damper_stuck 的時窗共 21 段，這個 split 要 3 個，第 3 個取第 18 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "211e4183-914f-4ba8-bdb0-f8982f088a20",
+        "intake_id": "44bb83c5-26cc-461f-92cf-694cb9d16d7e",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": "RTU-01",
+          "asset_description": null,
+          "symptom_summary": "畫面溫度跟現場體感差很多啊",
+          "observed_at": "2026-09-21T08:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "unknown",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 2,
+        "fault_analysis_id": "6f993c2c-d5c7-42a0-9aaa-b626d4922edf",
+        "m3": {
+          "label": "oa_damper_stuck",
+          "confidence": null,
+          "low_confidence": false,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "01b9001b-8e5a-41c1-ac90-a2ea903af60b",
+        "m4_query": "畫面溫度跟現場體感差很多啊，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 106.515,
+          "m3_ms": 41.294,
+          "m4_ms": 16610.494
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "5c8ae0a4-bdd4-400d-be7e-c88f1aa72461",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 27.909,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 外氣風門作動",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認外氣風門的命令和回授是否一致",
+            "檢查致動器連桿與機械阻塞",
+            "手動操作風門，確認可以全開、全關",
+            "修復後確認混合風溫度恢復正常"
+          ],
+          "description": "報修症狀：畫面溫度跟現場體感差很多啊\n設備：RTU-01\n故障分析：外氣風門卡住\n手冊查證：根據手冊，若涉及 Economizer 相關功能，應檢查 Economizer module 的 diagnostic LED 狀態，正常運作時應為常亮（ok to economize），若為閃爍則表示不適合進行 economizing [C2, C3]；此外，可透過讀取 2-10 Vdc feedback input 端子的 DC 電壓來確認實際的 damper position，其中 2 Vdc 代表關閉，10 Vdc 代表 100% 開啟 [C2, C3]；若涉及故障診斷，應根據 damper 的 commanded position 與 feedback position 的對比來判斷，並參考 Table 17 中針對不同運作模式（如 Cooling、Heating 或 Dehumidification）下的特定判斷條件 [C1]。",
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "44bb83c5-26cc-461f-92cf-694cb9d16d7e",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "6f993c2c-d5c7-42a0-9aaa-b626d4922edf",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "01b9001b-8e5a-41c1-ac90-a2ea903af60b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "577dedc1-c464-464e-9f5b-dcf91a8c662e",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 15250.979,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [],
+          "suggested_title": "畫面溫度與現場體感差異異常檢查",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "根據手冊，若涉及 Economizer 相關功能，應檢查 Economizer module 的 diagnostic LED 狀態，正常運作時應為常亮（ok to economize），若為閃爍則表示不適合進行 economizing",
+            "此外，可透過讀取 2-10 Vdc feedback input 端子的 DC 電壓來確認實際的 damper position，其中 2 Vdc 代表關閉，10 Vdc 代表 100% 開啟",
+            "若涉及故障診斷，應根據 damper 的 commanded position 與 feedback position 的對比來判斷，並參考 Table 17 中針對不同運作模式（如 Cooling、Heating 或 Dehumidification）下的特定判斷條件"
+          ],
+          "description": "報修症狀：畫面溫度跟現場體感差很多啊\n設備：RTU-01\n故障分析：外氣風門卡住\n手冊查證：根據手冊，若涉及 Economizer 相關功能，應檢查 Economizer module 的 diagnostic LED 狀態，正常運作時應為常亮（ok to economize），若為閃爍則表示不適合進行 economizing [C2, C3]；此外，可透過讀取 2-10 Vdc feedback input 端子的 DC 電壓來確認實際的 damper position，其中 2 Vdc 代表關閉，10 Vdc 代表 100% 開啟 [C2, C3]；若涉及故障診斷，應根據 damper 的 commanded position 與 feedback position 的對比來判斷，並參考 Table 17 中針對不同運作模式（如 Cooling、Heating 或 Dehumidification）下的特定判斷條件 [C1]。",
+          "warning_codes": [
+            "missing_upstream_data"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "44bb83c5-26cc-461f-92cf-694cb9d16d7e",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "6f993c2c-d5c7-42a0-9aaa-b626d4922edf",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "01b9001b-8e5a-41c1-ac90-a2ea903af60b",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"畫面溫度與現場體感差異異常檢查\",\n  \"suggested_actions\": [\n    \"根據手冊，若涉及 Economizer 相關功能，應檢查 Economizer module 的 diagnostic LED 狀態，正常運作時應為常亮（ok to economize），若為閃爍則表示不適合進行 economizing\",\n    \"此外，可透過讀取 2-10 Vdc feedback input 端子的 DC 電壓來確認實際的 damper position，其中 2 Vdc 代表關閉，10 Vdc 代表 100% 開啟\",\n    \"若涉及故障診斷，應根據 damper 的 commanded position 與 feedback position 的對比來判斷，並參考 Table 17 中針對不同運作模式（如 Cooling、Heating 或 Dehumidification）下的特定判斷條件\"\n  ],\n  \"safety_notes\": [\n    \"請依照現場核准 SOP 處理。\"\n  ],\n  \"warnings\": [\n    \"影響程度為未知，請主管人工覆核。\"\n  ]\n}",
+              "processing_ms": 15212
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-16",
+      "scenario_id": "M5-E2E-026",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-038",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Spring_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_2_Spring_2021_20210411T1400",
+        "observations_sha256": "043e3a15c3cf9cd3b60739a603b91dc381fe466f8f9e5c4d0acec1dc55abcad6",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 21 段，這個 split 要 3 個，第 3 個取第 18 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "5f5a4f0c-0203-46e9-a91e-df99f44bf7c8",
+        "intake_id": "baa85a77-a525-4cf3-b6e4-4a3797cbde40",
+        "m1_fields": {
+          "site_code": "TY-OFFICE-01",
+          "asset_id": "RTU-08",
+          "asset_description": null,
+          "symptom_summary": "這台早晚會過冷喔，中午又降不下來啦",
+          "observed_at": "2026-09-18T15:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "medium",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "9ca31eb9-7451-4f89-90c1-a9ddea030f70",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "9af5c252-12c4-4ec1-9079-b32244b1f61e",
+        "m4_query": "這台早晚會過冷喔，中午又降不下來啦，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 115.874,
+          "m3_ms": 32.341,
+          "m4_ms": 12841.09
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "c3636a18-ed8c-4d57-a55d-88b02cb3f46f",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 26.717,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：這台早晚會過冷喔，中午又降不下來啦\n設備：RTU-08\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統出現相關感測器故障，診斷資訊會顯示為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題[C2]；若為特定感測器通訊問題，應檢查 unit 端子 11 與 12 是否有約 30 Vdc 的穩定電壓，若電壓穩定則需檢查線路是否為 open circuit[C3]；若為特定功能異常，如 buzzer 提示系統故障，應檢查 filter 或執行相關維護[C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "baa85a77-a525-4cf3-b6e4-4a3797cbde40",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "9ca31eb9-7451-4f89-90c1-a9ddea030f70",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "9af5c252-12c4-4ec1-9079-b32244b1f61e",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "13520a05-5b22-44b3-ba41-43098c375f63",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 14029.447,
+          "fields_to_complete": 0,
+          "fields_needing_edit": [],
+          "suggested_title": "供應空氣溫度感測器偏差導致溫度控制異常",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "若系統出現相關感測器故障，診斷資訊會顯示為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題",
+            "若為特定感測器通訊問題，應檢查 unit 端子 11 與 12 是否有約 30 Vdc 的穩定電壓，若電壓穩定則需檢查線路是否為 open circuit",
+            "若為特定功能異常，如 buzzer 提示系統故障，應檢查 filter 或執行相關維護"
+          ],
+          "description": "報修症狀：這台早晚會過冷喔，中午又降不下來啦\n設備：RTU-08\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若系統出現相關感測器故障，診斷資訊會顯示為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題[C2]；若為特定感測器通訊問題，應檢查 unit 端子 11 與 12 是否有約 30 Vdc 的穩定電壓，若電壓穩定則需檢查線路是否為 open circuit[C3]；若為特定功能異常，如 buzzer 提示系統故障，應檢查 filter 或執行相關維護[C3]。",
+          "warning_codes": [
+            "low_confidence"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "baa85a77-a525-4cf3-b6e4-4a3797cbde40",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "9ca31eb9-7451-4f89-90c1-a9ddea030f70",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "9af5c252-12c4-4ec1-9079-b32244b1f61e",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"供應空氣溫度感測器偏差導致溫度控制異常\",\n  \"suggested_actions\": [\n    \"若系統出現相關感測器故障，診斷資訊會顯示為 supply air sensor failure，需前往現場確認是 mixed air sensor 或 discharge air sensor 出問題\",\n    \"若為特定感測器通訊問題，應檢查 unit 端子 11 與 12 是否有約 30 Vdc 的穩定電壓，若電壓穩定則需檢查線路是否為 open circuit\",\n    \"若為特定功能異常，如 buzzer 提示系統故障，應檢查 filter 或執行相關維護\"\n  ],\n  \"safety_notes\": [\n    \"無特定安全風險，請依現場核准 SOP 處理。\"\n  ],\n  \"warnings\": [\n    \"低信心度內容，需主管人工覆核。\"\n  ]\n}",
+              "processing_ms": 13991
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-17",
+      "scenario_id": "M5-E2E-028",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-043",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_010_Summer_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_010_Summer_2021_20210606T1200",
+        "observations_sha256": "53df9bf5631d95118dce04a7f682335ac7982a53f1c069b46585fd60648203f6",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 94 段，這個 split 要 3 個，第 3 個取第 79 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "1aa8fbe8-a989-4573-8415-82ca853bd08a",
+        "intake_id": "5545f70c-c2f1-4239-9aa5-e5bf580b71e6",
+        "m1_fields": {
+          "site_code": "TY-PLANT-01",
+          "asset_id": "RTU-03",
+          "asset_description": null,
+          "symptom_summary": "剛才看畫面溫度跟現場體感差很多",
+          "observed_at": "2026-09-21T10:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "unknown",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 2,
+        "fault_analysis_id": "b59dd848-e8df-4b4d-a5d8-f1abb5aa12f6",
+        "m3": {
+          "label": "supply_air_temperature_sensor_bias",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "e4a594c3-da28-4396-8bb5-6265b21ae55e",
+        "m4_query": "剛才看畫面溫度跟現場體感差很多，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "grounded",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 116.484,
+          "m3_ms": 39.493,
+          "m4_ms": 15992.82
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "45f4ba6e-1e4b-436f-94e5-eb1a3523ce1f",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 29.147,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [],
+          "suggested_title": "檢查 RTU 送風溫度感測器",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "用校正過的溫度計比對送風溫度",
+            "檢查感測器的安裝位置與接線",
+            "偏差超過容許值時，校正或更換感測器"
+          ],
+          "description": "報修症狀：剛才看畫面溫度跟現場體感差很多\n設備：RTU-03\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若發生感測溫度與現場體感差異，應確認相關感測器狀態：若使用 COMM3/4 通訊，系統僅能透過 ECA 或 RTEM 模組上標示為 MAT 的 mixed air sensor 輸入來讀取 discharge air temperature，並在 ICS 顯示圖形上顯示為 SAS [C1]；若未安裝 economizer，則必須使用 discharge air sensor 選項並搭配 RTOM 模組來監測 discharge air temperature [C1]；若 mixed air sensor 或 discharge air sensor 其中一項發生故障，診斷將顯示為 supply air sensor failure，此時需前往現場確認是哪一項感測器故障 [C2]；此外，discharge air sensor 位於 supply fan section 的 discharge opening 中，並使用位於 heat section 下游的 averaging tube [C1, C3]。",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "5545f70c-c2f1-4239-9aa5-e5bf580b71e6",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "b59dd848-e8df-4b4d-a5d8-f1abb5aa12f6",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "e4a594c3-da28-4396-8bb5-6265b21ae55e",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "557e48e4-c7ac-491d-8feb-3ac00bfe25c2",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 13451.887,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [],
+          "suggested_title": "現場體感與畫面顯示溫度差異異常",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "若發生感測溫度與現場體感差異，應確認相關感測器狀態：若使用 COMM3/4 通訊，系統僅能透過 ECA 或 RTEM 模組上標示為 MAT 的 mixed air sensor 輸入來讀取 discharge air temperature，並在 ICS 顯示圖形上顯示為 SAS",
+            "若 mixed air sensor 或 discharge air sensor 其中一項發生故障，診斷將顯示為 supply air sensor failure，此時需前往現場確認是哪一項感測器故障"
+          ],
+          "description": "報修症狀：剛才看畫面溫度跟現場體感差很多\n設備：RTU-03\n故障分析：送風溫度感測器偏移，信心不足\n手冊查證：若發生感測溫度與現場體感差異，應確認相關感測器狀態：若使用 COMM3/4 通訊，系統僅能透過 ECA 或 RTEM 模組上標示為 MAT 的 mixed air sensor 輸入來讀取 discharge air temperature，並在 ICS 顯示圖形上顯示為 SAS [C1]；若未安裝 economizer，則必須使用 discharge air sensor 選項並搭配 RTOM 模組來監測 discharge air temperature [C1]；若 mixed air sensor 或 discharge air sensor 其中一項發生故障，診斷將顯示為 supply air sensor failure，此時需前往現場確認是哪一項感測器故障 [C2]；此外，discharge air sensor 位於 supply fan section 的 discharge opening 中，並使用位於 heat section 下游的 averaging tube [C1, C3]。",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "5545f70c-c2f1-4239-9aa5-e5bf580b71e6",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "b59dd848-e8df-4b4d-a5d8-f1abb5aa12f6",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "e4a594c3-da28-4396-8bb5-6265b21ae55e",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"現場體感與畫面顯示溫度差異異常\",\n  \"suggested_actions\": [\n    \"若發生感測溫度與現場體感差異，應確認相關感測器狀態：若使用 COMM3/4 通訊，系統僅能透過 ECA 或 RTEM 模組上標示為 MAT 的 mixed air sensor 輸入來讀取 discharge air temperature，並在 ICS 顯示圖形上顯示為 SAS\",\n    \"若 mixed air sensor 或 discharge air sensor 其中一項發生故障，診斷將顯示為 supply air sensor failure，此時需前往現場確認是哪一項感測器故障\"\n  ],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心數據，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 13412
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-18",
+      "scenario_id": "M5-E2E-029",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-024",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201009T1400",
+        "observations_sha256": "4e77b8fcae2c0adbf60b5603235b3308b96a95c2dc4e4424f8128b58f878d7b1",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 7 個取第 45 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      },
+      "upstream": {
+        "case_id": "d189713d-bcf9-4e8e-bfd8-5800f141e853",
+        "intake_id": "23ebb571-658d-4be2-8112-c650bc5d3ac7",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": null,
+          "asset_description": "倉庫一樓大廳的空調",
+          "symptom_summary": "剛剛台中倉庫一樓大廳的空調有發出異音",
+          "observed_at": "2026-09-21T18:00:00+08:00",
+          "observed_at_unknown": false,
+          "impact_level": "high",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 1,
+        "fault_analysis_id": "cf9f1d9d-33e4-4e52-a25f-f0aa67bce372",
+        "m3": {
+          "label": "unknown",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "f5a0d4aa-9460-4b90-998b-a4417ec154f1",
+        "m4_query": "剛剛台中倉庫一樓大廳的空調有發出異音，依手冊要先檢查哪些項目？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "hybrid-rerank-v1"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 86.439,
+          "m3_ms": 39.078,
+          "m4_ms": 1015.716
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "fd771571-33a3-4161-be72-dd0e97f5dbe7",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 29.4,
+          "fields_to_complete": 1,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "RTU 異常待確認（故障分析沒有結果）",
+          "suggested_priority": "high",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀，補齊缺少的資料",
+            "由主管判斷故障類別後，再決定維修項目"
+          ],
+          "description": "報修症狀：剛剛台中倉庫一樓大廳的空調有發出異音\n設備：倉庫一樓大廳的空調\n故障分析：（缺，待補），信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "23ebb571-658d-4be2-8112-c650bc5d3ac7",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "cf9f1d9d-33e4-4e52-a25f-f0aa67bce372",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "f5a0d4aa-9460-4b90-998b-a4417ec154f1",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "0721baff-be9a-4481-a1de-239ab2d0773b",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 8903.079,
+          "fields_to_complete": 2,
+          "fields_needing_edit": [
+            "description",
+            "recommended_actions"
+          ],
+          "suggested_title": "台中倉庫一樓大廳空調發出異音",
+          "suggested_priority": "high",
+          "suggested_actions": [],
+          "description": "報修症狀：剛剛台中倉庫一樓大廳的空調有發出異音\n設備：倉庫一樓大廳的空調\n故障分析：（缺，待補），信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "23ebb571-658d-4be2-8112-c650bc5d3ac7",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "cf9f1d9d-33e4-4e52-a25f-f0aa67bce372",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "f5a0d4aa-9460-4b90-998b-a4417ec154f1",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"high\",\n  \"suggested_title\": \"台中倉庫一樓大廳空調發出異音\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心/未知資訊，需主管人工覆核\",\n    \"知識證據不足，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 8862
+            }
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-19",
+      "scenario_id": "M5-E2E-030",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-051",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201012T1400",
+        "observations_sha256": "54d467ef181d82b6db75c52bb759e9e19e8a1d29635ec7ddf745b8222a8af72d",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 8 個取第 52 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-043",
+        "reason": "查手冊沒依據情境：題庫 development 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      },
+      "upstream": {
+        "case_id": "d1601b57-8734-4217-8a58-95a9e084518f",
+        "intake_id": "a6939717-57ca-49f8-a649-da7b14733dd1",
+        "m1_fields": {
+          "site_code": "TC-WH-01",
+          "asset_id": "RTU-01",
+          "asset_description": null,
+          "symptom_summary": "那個 RTU-01 溫控器現在畫面溫度跟現場差超多啦",
+          "observed_at": null,
+          "observed_at_unknown": true,
+          "impact_level": "unknown",
+          "safety_concern": false,
+          "evidence_ids": [],
+          "reporter_id": "reporter_a"
+        },
+        "m1_followups": 3,
+        "fault_analysis_id": "ec022e6a-386d-456b-b8a6-9f3db163af42",
+        "m3": {
+          "label": "unknown",
+          "confidence": null,
+          "low_confidence": true,
+          "method": "rule_based",
+          "fallback_used": null,
+          "model_version": "rule-baseline-v1"
+        },
+        "knowledge_answer_id": "4352d0b0-e44c-4df8-9755-54c0e371fe68",
+        "m4_query": "Carrier 48TC 屋頂機出現錯誤碼 31，要怎麼排除？",
+        "m4": {
+          "answer_status": "insufficient_evidence",
+          "method": "rag",
+          "fallback_used": false,
+          "model_version": "hybrid-rerank-v1"
+        },
+        "versions": {
+          "intake": "intake-v1",
+          "fault_analysis": "rule-baseline-v1",
+          "knowledge_answer": "rtu-kb-v2-8b27bab2"
+        },
+        "timings_ms": {
+          "m1_ms": 138.893,
+          "m3_ms": 46.642,
+          "m4_ms": 1309.477
+        }
+      },
+      "results": {
+        "rule_baseline": {
+          "status_code": 200,
+          "decision_suggestion_id": "57761ea2-008e-4fcd-9d04-e8242d442742",
+          "method": "rule_baseline",
+          "fallback_used": false,
+          "model_version": "rule-baseline-v1",
+          "draft_ms": 33.528,
+          "fields_to_complete": 2,
+          "fields_needing_edit": [
+            "description"
+          ],
+          "suggested_title": "RTU 異常待確認（故障分析沒有結果）",
+          "suggested_priority": "medium",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀，補齊缺少的資料",
+            "由主管判斷故障類別後，再決定維修項目"
+          ],
+          "description": "報修症狀：那個 RTU-01 溫控器現在畫面溫度跟現場差超多啦\n設備：RTU-01\n故障分析：（缺，待補），信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "attempts": 0,
+          "first_try_ok": false,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "a6939717-57ca-49f8-a649-da7b14733dd1",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "ec022e6a-386d-456b-b8a6-9f3db163af42",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "4352d0b0-e44c-4df8-9755-54c0e371fe68",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": []
+        },
+        "llm": {
+          "status_code": 200,
+          "decision_suggestion_id": "e99aff44-58c6-445e-b8f3-e7c3ff499488",
+          "method": "llm",
+          "fallback_used": false,
+          "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c",
+          "draft_ms": 9115.79,
+          "fields_to_complete": 3,
+          "fields_needing_edit": [
+            "description",
+            "recommended_actions"
+          ],
+          "suggested_title": "RTU-01 溫控器顯示溫度與現場溫度偏差過大",
+          "suggested_priority": "medium",
+          "suggested_actions": [],
+          "description": "報修症狀：那個 RTU-01 溫控器現在畫面溫度跟現場差超多啦\n設備：RTU-01\n故障分析：（缺，待補），信心不足\n手冊查證：沒有足夠依據，請主管確認",
+          "warning_codes": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "attempts": 1,
+          "first_try_ok": true,
+          "evidence_refs": [
+            {
+              "record_type": "intake",
+              "id": "a6939717-57ca-49f8-a649-da7b14733dd1",
+              "version": "intake-v1"
+            },
+            {
+              "record_type": "fault_analysis",
+              "id": "ec022e6a-386d-456b-b8a6-9f3db163af42",
+              "version": "rule-baseline-v1"
+            },
+            {
+              "record_type": "knowledge_answer",
+              "id": "4352d0b0-e44c-4df8-9755-54c0e371fe68",
+              "version": "rtu-kb-v2-8b27bab2"
+            }
+          ],
+          "refs_traceable": true,
+          "agent_trace": [
+            {
+              "error": null,
+              "problems": [],
+              "repaired": false,
+              "raw_output": "{\n  \"suggested_priority\": \"medium\",\n  \"suggested_title\": \"RTU-01 溫控器顯示溫度與現場溫度偏差過大\",\n  \"suggested_actions\": [],\n  \"safety_notes\": [\n    \"請依現場核准 SOP 處理\"\n  ],\n  \"warnings\": [\n    \"低信心/未知資訊，需主管人工覆核\",\n    \"知識證據不足，需主管人工覆核\"\n  ]\n}",
+              "processing_ms": 9068
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
