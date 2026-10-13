@@ -19,10 +19,10 @@ import json
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
-from app.common import db
+from app.common import db, llm
 from app.modules.knowledge import index
 from app.modules.knowledge.tests.synthetic_corpus import write_corpus
-from app.modules.work_order import compare, real_compare
+from app.modules.work_order import agent, compare, real_compare
 
 FAULTS = ("oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias")
 
@@ -353,7 +353,9 @@ class FakeRun:
 
 
 @pytest.fixture
-def fake_run(use_test_database, monkeypatch, golden_window):
+def fake_run(use_test_database, monkeypatch, golden_window, tmp_path_factory):
+    # 方法設定要封存 M4 索引版本；迷你手冊放另一個暫存資料夾，不混進結果資料夾
+    index.build_index("real_compare", *write_corpus(tmp_path_factory.mktemp("m4_corpus")))
     return FakeRun(monkeypatch)
 
 
@@ -433,6 +435,9 @@ def test_the_holdout_run_keeps_a_journal_case_by_case(fake_run, golden_window, t
     assert header["planned"] == ["M5-REAL-HOLD-01", "M5-REAL-HOLD-02"]
     assert header["pairing_sha256"] == real_compare.pairing_fingerprint(content, "holdout")
     assert header["versions"] == content["versions"]
+    settings = header["method_settings"]   # M5 提示詞、模型 digest、M4 設定與索引（組長 10/13 複查）
+    assert settings["m5_prompt_version"] == agent.PROMPT_VERSION and settings["llm_digest"] == llm.ACTIVE_DIGEST
+    assert settings["m4_index_version"] and settings["m4_llm_settings"] and settings["m4_rag_version"]
     assert list(tmp_path.glob("*_real_holdout.json"))
 
 
@@ -511,6 +516,49 @@ def test_resume_refuses_a_pairing_changed_after_the_first_start(fake_run, golden
     assert fake_run.calls == before
     real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
     assert fake_run.calls[len(before):] and all(case_id == "M5-REAL-HOLD-03" for case_id, _ in fake_run.calls[len(before):])
+
+
+def test_resume_refuses_changed_m4_or_m5_settings(fake_run, golden_window, tmp_path, monkeypatch):
+    """
+    中斷後改了 M5 提示詞版本（配對、來源、M1／M3 都沒變）：續跑要拒絕，零建案、零模型呼叫，
+    免得前後兩段用不同方法設定；改回原本的設定就正常續跑。
+    """
+    cases = three_holdout_cases(golden_window)
+    content = content_for(cases, golden_window)
+    before = interrupt_first_run(fake_run, content, cases, tmp_path, ("M5-REAL-HOLD-02", "llm"))
+    original = agent.PROMPT_VERSION
+    monkeypatch.setattr(agent, "PROMPT_VERSION", "m5-agent-prompt-v2")
+    with pytest.raises(real_compare.RunRefused, match="封存.*m5_prompt_version|m5_prompt_version.*封存"):
+        real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert fake_run.calls == before
+    monkeypatch.setattr(agent, "PROMPT_VERSION", original)
+    report = real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert {case_id for case_id, _ in fake_run.calls[len(before):]} == {"M5-REAL-HOLD-03"}
+    assert report["method_settings"]["m5_prompt_version"] == original
+
+
+def test_resume_refuses_a_journal_without_the_sealed_settings(fake_run, golden_window, tmp_path):
+    """舊的執行紀錄沒有封存方法設定（不知道第一次用哪一版提示詞、模型、索引）：不能續跑。"""
+    cases = three_holdout_cases(golden_window)
+    content = content_for(cases, golden_window)
+    before = interrupt_first_run(fake_run, content, cases, tmp_path, ("M5-REAL-HOLD-02", "llm"))
+    path = tmp_path / real_compare.HOLDOUT_JOURNAL
+    lines = path.read_text(encoding="utf-8").splitlines()
+    header = json.loads(lines[0])
+    del header["method_settings"]
+    path.write_text("\n".join([json.dumps(header, ensure_ascii=False)] + lines[1:]) + "\n", encoding="utf-8")
+    with pytest.raises(real_compare.RunRefused, match="封存"):
+        real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert fake_run.calls == before
+
+
+def test_a_run_needs_the_m4_index(use_test_database, golden_window, monkeypatch, tmp_path):
+    """資料庫還沒建 M4 索引：不跑（方法設定要記下用的是哪一版索引），一個案件都不建。"""
+    fake = FakeRun(monkeypatch)
+    cases = two_cases(golden_window)
+    with pytest.raises(real_compare.RunRefused, match="索引"):
+        real_compare.run("development", content_for(cases, golden_window), tmp_path, expected=planned(cases))
+    assert fake.calls == []
 
 
 def test_resume_refuses_a_journal_without_the_sealed_pairing(fake_run, golden_window, tmp_path):
