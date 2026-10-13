@@ -201,7 +201,7 @@ def test_committed_cases_follow_the_scenarios_and_the_upstream_splits():
     for name, path in real_compare.SOURCE_FILES.items():   # 配的時候用的資料檔，現在還是同一份
         assert committed["sources"][name] == {"path": str(path.relative_to(real_compare.ROOT)),
                                               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}, name
-    assert committed["versions"]["m1_rule_version"] and committed["versions"]["m3_model_version"]
+    assert committed["versions"] == real_compare.current_versions()   # M1 規則版本、M3 特徵版本、規則檔和模型檔的雜湊
     m1_split = {row["evaluation_case_id"]: row["split"] for row in real_compare.read_jsonl(real_compare.M1_CASES)}
     m3_split = {row["archive_member"]: (row["split"], row["label"]) for row in real_compare.read_jsonl(real_compare.M3_MANIFEST)}
     m4 = {row["question_id"]: row for row in real_compare.read_jsonl(real_compare.M4_QUESTIONS)}
@@ -253,7 +253,7 @@ def make_case(number, golden, split="development", m1=None):
 
 def content_for(cases, golden):
     """配對檔的內容：現在的來源雜湊和版本，加上這些案件。"""
-    return {"sources": real_compare.current_sources(), "versions": real_compare.current_versions(golden["observations"]),
+    return {"sources": real_compare.current_sources(), "versions": real_compare.current_versions(),
             "cases": cases}
 
 
