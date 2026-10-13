@@ -295,7 +295,8 @@ def test_a_case_builds_real_upstream_records_and_compares_both_methods(one_case,
     assert all(summary["methods"][method]["generated"] == 1 and summary["methods"][method]["refs_traceable_rate"] == 1.0
                for method in compare.METHODS)
     assert report["split"] == "development" and report["definitions"] and report["limitations"]
-    assert any("模擬" in item and "送" in item for item in report["limitations"])
+    assert any("模擬追問" in item for item in report["limitations"])          # 組長 10/13：報告要註明
+    assert any("送得到 M5" in item and "成功率" in item for item in report["limitations"])
     saved_text = report["path"].read_text(encoding="utf-8")
     saved = json.loads(saved_text)
     assert saved["cases"][0]["comparison_case_id"] == "M5-REAL-DEV-01"
@@ -333,6 +334,10 @@ class FakeRun:
         self.calls.append((built["comparison_case_id"], method))
         if (built["comparison_case_id"], method) in self.broken_methods:
             raise RuntimeError("M5 產生建議（llm） 回 500")
+        return self.result(method)
+
+    @staticmethod
+    def result(method):
         return {"method": method, "fallback_used": False, "draft_ms": 10.0, "fields_to_complete": 0,
                 "fields_needing_edit": [], "first_try_ok": True, "refs_traceable": True, "warning_codes": []}
 
@@ -431,7 +436,7 @@ def test_an_interrupted_holdout_never_regenerates_answers(fake_run, golden_windo
     只跑還沒開始的。
     """
     cases = two_cases(golden_window, "holdout") + [make_case(3, golden_window, "holdout")]
-    done = {"comparison_case_id": "M5-REAL-HOLD-01", "results": {"rule_baseline": {"method": "rule_baseline"}}}
+    done = {"comparison_case_id": "M5-REAL-HOLD-01", "results": {method: FakeRun.result(method) for method in compare.METHODS}}
     journal = [{"kind": "header", "planned": [case["comparison_case_id"] for case in cases]},
                {"kind": "started", "comparison_case_id": "M5-REAL-HOLD-01"}, {"kind": "finished", "row": done},
                {"kind": "started", "comparison_case_id": "M5-REAL-HOLD-02"}]

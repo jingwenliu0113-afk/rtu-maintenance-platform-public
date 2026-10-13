@@ -27,13 +27,23 @@ compare.py 的上游是依情境的 condition 產生的合成資料；這支改�
     python -m app.modules.work_order.real_compare --write-cases          # 配對（只做一次，結果提交；要 M3 的 LBNL 原始檔）
     DATABASE_URL=…/rtu_m5_compare python -m app.modules.work_order.real_compare --split development
     DATABASE_URL=…/rtu_m5_compare python -m app.modules.work_order.real_compare --split holdout --final-holdout   # 只跑一次
-結果存在 app/modules/work_order/comparison/<時間>_real_<split>.json。
+結果存在 app/modules/work_order/comparison/<時間>_real_<split>.json；每個案件做完就先寫進執行紀錄（<…>.journal.jsonl）。
+
+保護（組長 10/13 審 #90）：
+- 資料庫名稱用 PostgreSQL 自己的解析（URL、keyword 寫法、% 編碼都一樣），沒明確寫或是展示資料庫就不跑；結果只記名稱。
+- 跑之前核對配對檔記的來源雜湊、M1／M3 版本、案件跟情境一致、時窗雜湊，有一項不符整輪不跑。
+- 鎖定組（--final-holdout）在第一個案件之前就建執行紀錄並鎖住：已經開始過不能重新開始，同時第二個不能跑；
+  中斷了用 --resume 只跑還沒開始的，開始了沒做完的記成中斷、不重跑（不重新產生答案）。
+- 兩種方法分開保存：AI 版出錯，規則版已經成功的輸出照樣留著；上游建不起來也記下來，統計不剔除。
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 import socket
+import statistics
 import subprocess
 import sys
 import time
@@ -42,10 +52,10 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 from data_factory.common import read_jsonl
+from psycopg.conninfo import conninfo_to_dict
 
 from app.common import db, llm
 from app.common.errors import ApiError
@@ -60,6 +70,7 @@ M4_QUESTIONS = ROOT / "data_factory/releases/draft-v001/m4/question_plan.jsonl"
 SOURCE_FILES = {"m1_cases": M1_CASES, "m3_manifest": M3_MANIFEST, "m4_questions": M4_QUESTIONS,
                 "m5_scenarios": compare.SCENARIOS_FILE}
 DEMO_DATABASE = "rtu_platform"
+HOLDOUT_JOURNAL = "real_holdout.journal.jsonl"
 SPLITS = ("development", "holdout")
 FAULTS = ("oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias")
 
@@ -82,10 +93,20 @@ DEFINITIONS = {
     "refs_traceable": "引用追得回去：建議引用的每一筆上游紀錄，用 M5 讀上游的同一套（upstream.get）都查得到、屬於這個案件、"
                       "版本一樣，而且 M1 報修、M3 分析、M4 回答三種都有引用。",
     "ai_schema_ok_rate": "AI 草稿 JSON Schema 合格率（含一次修復）：AI 版最後用模型的輸出（沒有因為輸出不合格改用模板）的比例；"
-                         "模型連不上而改用模板的不算進分母。",
+                         "分母＝用了模型的＋輸出不合格改用模板的；模型連不上而改用模板的另外計數、不算進分母。",
+    "planned_cases": "計畫案數：配對檔裡這個 split 的全部案件，一個都不剔除。",
+    "generated": "有產生建議：那一種方法的 API 回 200、拿到建議（AI 改用固定模板也算有產生，另外計數）。"
+                 "上游建不起來、API 出錯、中斷沒做完的都算沒有產生（not_generated 列出案件）。",
+    "metrics_denominator": "時間、需補欄位、修改比例、引用可追溯這些指標只算有產生建議的案件，分母寫在 metrics_denominator；"
+                           "不是完整固定組的結果，要跟 planned 一起看。",
+    "paired_cases": "兩種方法都有產生建議的案件數（兩版直接比較只看這些）。",
 }
 LIMITATIONS = [
-    "M1 的報修只用資料集的第一句，之後由模擬報修人照標準答案回答 M1 的追問（跟 M1 評估的模擬一樣），不是真人對話。",
+    "M1 是「資料集第一句＋模擬追問」：第一句是資料集原文，之後 M1 的追問由模擬報修人照標準答案回答（跟 M1 評估的模擬一樣），"
+    "不是原始對話逐句重播，也不是真人實驗；M1 自己解析，解析錯的照樣保留。",
+    "只比較 M1 能送出（送得到 M5）的案件；送不出的對話列在配對檔 excluded_m1。所以不代表全系統、也不代表 M1 原始對話的成功率。",
+    "上游是用資料集組出來的情境，不是同一個現場案件天然成對的觀測；故障提示一樣的對話用完時有改取的配對（配對檔的 note），"
+    "不是每一案的語意都完全吻合。",
     "M3 是 LBNL 實驗資料的 2 小時時窗；M4 的問題是用 M1 報修的症狀組成的固定句型，不是主管自己打的問題。",
     "沒有 M2 照片（照片只補說明和警告，不改 AI 的輸入；照片流程另外由端到端測試和 Golden Case 驗證）。",
     "「需要人工修改」仍是依規則判斷的替代指標；主管真的修改比例另外由組長在主管頁審過草稿後計算（組長 10/12）。",
@@ -95,6 +116,65 @@ LIMITATIONS = [
 
 class SelectionError(ValueError):
     """上游資料不夠配、或配對檔記的內容跟現在讀到的不一樣：不跑，說明缺什麼。"""
+
+
+class RunRefused(RuntimeError):
+    """保護擋下來：資料庫不對、鎖定組已經開始過或正在跑。"""
+
+
+def database_name(url: str | None) -> str | None:
+    """用 PostgreSQL 自己的解析取得要連的資料庫名稱（URL、keyword 寫法、% 編碼都一樣）；沒寫或解析不了回 None。"""
+    if not url:
+        return None
+    try:
+        return conninfo_to_dict(url).get("dbname") or None
+    except Exception:   # 連線文字格式不對
+        return None
+
+
+def check_database(url: str | None) -> str:
+    """沒明確寫資料庫名稱、或是展示資料庫，就不跑（訊息不帶連線文字，免得印出密碼）。回傳資料庫名稱。"""
+    name = database_name(url)
+    if not name:
+        raise RunRefused("還沒設定 DATABASE_URL，或連線文字沒有明確寫資料庫名稱（要指到另外開的資料庫）")
+    if name == DEMO_DATABASE:
+        raise RunRefused(f"不能用展示資料庫 {DEMO_DATABASE} 跑，會留下比較用的案件；請另開一個資料庫")
+    return name
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def current_sources() -> dict[str, dict[str, str]]:
+    """配對要用的資料檔現在的雜湊。"""
+    return {name: {"path": str(path.relative_to(ROOT)), "sha256": _sha256(path)} for name, path in SOURCE_FILES.items()}
+
+
+def current_versions() -> dict[str, str]:
+    """配對和上游會用到的模組版本：M1 規則版本、M3 特徵版本、M3 規則檔和模型檔的雜湊。"""
+    from app.modules.fault_analysis.features import FEATURE_VERSION
+    from app.modules.fault_analysis.model import MODEL_PATH
+    from app.modules.intake.draft import RULE_VERSION
+    return {"m1_rule_version": RULE_VERSION, "m3_feature_version": FEATURE_VERSION,
+            "m3_baseline_rules_sha256": _sha256(MODEL_PATH.parent / "baseline_rules.json"),
+            "m3_model_sha256": _sha256(MODEL_PATH)}
+
+
+def verify_fixed(content: dict[str, Any], cases: list[dict[str, Any]], expected: list[dict[str, Any]]) -> None:
+    """跑之前核對：來源雜湊、模組版本跟配對時一樣，案件跟這個 split 的情境一一對應。有一項不符整輪不跑。"""
+    problems = [f"來源 {name} 的檔案跟配對時不一樣（{info['path']}）"
+                for name, info in current_sources().items() if (content.get("sources") or {}).get(name) != info]
+    recorded = content.get("versions") or {}
+    problems += [f"版本 {key}：配對時是 {recorded.get(key)}，現在是 {value}"
+                 for key, value in current_versions().items() if recorded.get(key) != value]
+    if [(case["scenario_id"], case["condition"]) for case in cases] != [
+            (item["scenario_id"], item["condition"]) for item in expected]:
+        problems.append("配對清單跟這個 split 的情境對不上（少了、多了或 condition 不同）")
+    if len({case["comparison_case_id"] for case in cases}) != len(cases):
+        problems.append("配對清單有重複的案件編號")
+    if problems:
+        raise SelectionError("；".join(problems) + "。整輪不跑")
 
 
 def observations_sha256(observations: list[dict[str, Any]]) -> str:
@@ -291,11 +371,7 @@ def write_cases(path: Path = CASES_FILE) -> dict[str, Any]:
     """照規則配好 development、holdout 的案件，寫進配對檔（只做一次；檔案已經有了就不寫）。"""
     if path.exists():
         raise SelectionError(f"配對檔已經有了（{path.name}）：配好就不重新挑，要重配請先跟組長確認再刪掉")
-    from app.modules.fault_analysis import service
-    from app.modules.fault_analysis.features import FEATURE_VERSION
-    from app.modules.fault_analysis.pipeline import adapter
     from app.modules.intake import evaluate
-    from app.modules.intake.draft import RULE_VERSION
 
     sources = RealSources()
     cases = [case for split in SPLITS for case in select(split, comparison_scenarios(split), sources)]
@@ -306,16 +382,11 @@ def write_cases(path: Path = CASES_FILE) -> dict[str, Any]:
         excluded[split] = {"evaluation_case_ids": sorted(pool - usable),
                            "reason": "照 M1 的追問模擬回答後，M1 還是不能送出（needs_information），案件到不了 M5；"
                                      "只看 M1 能不能送出，沒有看 M5 的結果"}
-    first = cases[0]["m3"]
-    m3_record = service.analyze("00000000-0000-4000-8000-000000000000", adapter.DATASET_ID, first["telemetry_window_id"],
-                                load_window(first["archive_member"], first["telemetry_window_id"]), [])
     content = {
         "rules": "見 app/modules/work_order/real_compare.py 開頭；組長 10/12 決定 holdout 用各模組已跑完的鎖定資料",
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "sources": {name: {"path": str(source.relative_to(ROOT)), "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
-                    for name, source in SOURCE_FILES.items()},
-        "versions": {"m1_rule_version": RULE_VERSION, "m3_feature_version": FEATURE_VERSION,
-                     "m3_model_version": m3_record["model_version"]},
+        "sources": current_sources(),
+        "versions": current_versions(),
         "excluded_m1": excluded,
         "cases": cases,
     }
@@ -450,68 +521,179 @@ def suggest(app, built: dict[str, Any], method: str) -> dict[str, Any]:
     }
 
 
-def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    done = [row for row in rows if "results" in row]
-    summary = compare.summarize(done) if done else {"sample_size": 0, "methods": {}}
-    results = [result for row in done for result in row["results"].values()]
-    ai = [row["results"]["llm"] for row in done]
-    judged = [result for result in ai if result["method"] == "llm" or "llm_output_invalid" in result["warning_codes"]]
-    summary.update({
-        "failed_cases": [row["comparison_case_id"] for row in rows if "error" in row],
-        "refs_traceable_rate": round(sum(result["refs_traceable"] for result in results) / len(results), 3) if results else None,
-        "ai_schema_ok_rate": round(sum(result["method"] == "llm" for result in judged) / len(judged), 3) if judged else None,
-        "m3_labels": dict(Counter(row["upstream"]["m3"]["label"] for row in done)),
-        "m3_low_confidence": sum(bool(row["upstream"]["m3"]["low_confidence"]) for row in done),
-        "m4_answer_status": dict(Counter(row["upstream"]["m4"]["answer_status"] for row in done)),
-        "m1_substituted": sum(row["m1"]["note"] is not None for row in rows),
-    })
+def _result(row: dict[str, Any], method: str) -> dict[str, Any] | None:
+    """這個案件這種方法有產生建議就回傳結果；上游沒建起來、出錯、中斷都回 None。"""
+    result = (row.get("results") or {}).get(method)
+    return None if result is None or "error" in result else result
+
+
+def _method_summary(rows: list[dict[str, Any]], method: str) -> dict[str, Any]:
+    results = [result for row in rows if (result := _result(row, method))]
+    summary: dict[str, Any] = {
+        "planned": len(rows), "generated": len(results),
+        "not_generated": [row["comparison_case_id"] for row in rows if not _result(row, method)],
+        "metrics_denominator": len(results),
+    }
+    if results:
+        times = [result["draft_ms"] for result in results]
+        summary.update({
+            "fields_to_complete_total": sum(result["fields_to_complete"] for result in results),
+            "fields_to_complete_mean": round(statistics.mean(result["fields_to_complete"] for result in results), 2),
+            "draft_ms_p50": round(statistics.median(times), 3), "draft_ms_p95": compare._p95(times), "draft_ms_max": max(times),
+            "fields_needing_edit_ratio": round(sum(len(result["fields_needing_edit"]) for result in results)
+                                               / (len(results) * len(store.EDITABLE_FIELDS)), 3),
+            "fallback_used": sum(bool(result["fallback_used"]) for result in results),
+            "refs_traceable_rate": round(sum(bool(result["refs_traceable"]) for result in results) / len(results), 3),
+        })
+    if method == "llm":
+        used = sum(result["method"] == "llm" for result in results)
+        invalid = sum("llm_output_invalid" in result["warning_codes"] for result in results)
+        summary.update({
+            "ai_used": used, "output_invalid": invalid,
+            "model_unreachable": sum("llm_unavailable" in result["warning_codes"] for result in results),
+            "ai_schema_ok_rate": round(used / (used + invalid), 3) if used + invalid else None,
+            "first_try_ok": sum(bool(result["first_try_ok"]) for result in results),
+        })
     return summary
 
 
-def run(split: str, cases: list[dict[str, Any]], out_dir: Path = OUTPUT_DIR, final_holdout: bool = False
-        ) -> dict[str, Any]:
-    """照配對檔跑這個 split 的案件：每個案件真的建上游，兩種方法各產生一次建議。結果寫成一個 JSON 檔。"""
+def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """統計：計畫的案件一個都不剔除；各方法寫成功／失敗幾案和指標的分母。"""
+    built = [row["upstream"] for row in rows if row.get("upstream")]
+    return {
+        "planned_cases": len(rows),
+        "upstream_failed": [row["comparison_case_id"] for row in rows if "upstream_error" in row],
+        "methods": {method: _method_summary(rows, method) for method in compare.METHODS},
+        "paired_cases": sum(all(_result(row, method) for method in compare.METHODS) for row in rows),
+        "m3_labels": dict(Counter(upstream["m3"]["label"] for upstream in built)),
+        "m3_low_confidence": sum(bool(upstream["m3"]["low_confidence"]) for upstream in built),
+        "m4_answer_status": dict(Counter(upstream["m4"]["answer_status"] for upstream in built)),
+        "m1_substituted": sum((row.get("m1") or {}).get("note") is not None for row in rows),
+    }
+
+
+def _run_case(app, case: dict[str, Any], observations: list[dict[str, Any]], row: dict[str, Any]) -> None:
+    """建上游，再兩種方法分開產生建議；哪一步出錯就記在那一步，已經成功的照樣留著。"""
+    try:
+        row["upstream"] = build_upstream(app, case, observations)
+    except Exception as error:   # 上游建不起來，M5 沒辦法跑：記下來，統計算兩版都沒產生
+        row["upstream_error"] = f"{type(error).__name__}: {error}"
+        return
+    row["results"] = {}
+    for method in compare.METHODS:
+        try:
+            row["results"][method] = suggest(app, row["upstream"], method)
+        except Exception as error:   # 一版出錯不影響另一版
+            row["results"][method] = {"error": f"{type(error).__name__}: {error}"}
+
+
+def _scrub(text: str) -> str:
+    """寫進檔案前，把連線密碼遮掉（萬一錯誤訊息裡有）。"""
+    password = (conninfo_to_dict(db.database_url() or "") if database_name(db.database_url()) else {}).get("password")
+    return text.replace(password, "***") if password else text
+
+
+def _append(journal, line: dict[str, Any]) -> None:
+    journal.write(_scrub(json.dumps(line, ensure_ascii=False)) + "\n")
+    journal.flush()
+    os.fsync(journal.fileno())
+
+
+def _progress(row: dict[str, Any]) -> str:
+    if "upstream_error" in row:
+        return "上游沒建起來 " + row["upstream_error"]
+    return " ／ ".join(f"{method} 出錯" if "error" in result else f"{method} {result['draft_ms'] / 1000:.1f} 秒"
+                      for method, result in row["results"].items())
+
+
+def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_holdout: bool = False, resume: bool = False,
+        expected: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """
+    照配對檔跑這個 split：每個案件真的建上游，兩種方法各產生一次建議。
+    跑之前先核對（資料庫、時窗雜湊、來源雜湊、版本、案件跟情境一致），有一項不符整輪不跑、什麼都不建。
+    每個案件開始、做完都馬上寫進執行紀錄；全部做完再寫結果檔。expected：預期的情境（預設是這個 split 的比較用情境）。
+    """
     from app.main import app
     from app.modules.knowledge import index
 
+    check_database(db.database_url())
+    with db.connect() as conn:   # 實際連到的資料庫再確認一次
+        database = conn.execute("SELECT current_database()").fetchone()[0]
+    if database == DEMO_DATABASE:
+        raise RunRefused(f"不能用展示資料庫 {DEMO_DATABASE} 跑")
+    if resume and not final_holdout:
+        raise RunRefused("只有鎖定組（--final-holdout）可以用 --resume")
+
+    cases = [case for case in content["cases"] if case["split"] == split]
     windows = {}
-    for case in cases:   # 先全部核對時窗，有一個不對就整個不跑（不會跑到一半）
+    for case in cases:   # 先全部核對，有一個不對就整個不跑（不會跑到一半）
         observations = load_window(case["m3"]["archive_member"], case["m3"]["telemetry_window_id"])
         if observations_sha256(observations) != case["m3"]["observations_sha256"]:
             raise SelectionError(f"{case['comparison_case_id']}：時窗內容跟配對檔記的雜湊不一樣，原始檔可能被換過")
         windows[case["comparison_case_id"]] = observations
+    verify_fixed(content, cases, comparison_scenarios(split) if expected is None else expected)
+    if final_holdout and any(out_dir.glob("*_real_holdout.json")):
+        raise RunRefused("已經有 holdout 的結果了，鎖定驗收只能跑一次")
 
-    started_at = datetime.now(timezone.utc)
-    rows = []
-    for case in cases:
-        row = {key: case[key] for key in ("comparison_case_id", "scenario_id", "condition", "m1", "m3", "m4")}
-        try:
-            row["upstream"] = build_upstream(app, case, windows[case["comparison_case_id"]])
-            row["results"] = {method: suggest(app, row["upstream"], method) for method in compare.METHODS}
-        except Exception as error:   # 記下來、接著跑下一個（holdout 只能跑一次，不能因為一個案件整個重來）
-            row["error"] = f"{type(error).__name__}: {error}"
-        rows.append(row)
-        print(f"{case['comparison_case_id']} {case['condition']}：" + ("出錯 " + row["error"] if "error" in row else
-              " ／ ".join(f"{method} {result['draft_ms'] / 1000:.1f} 秒" for method, result in row["results"].items())),
-              flush=True)
-
-    with db.connect() as conn:
-        index_version = index.active_version(conn)
-    url = db.database_url() or ""
-    report = {
-        "run_at": started_at.isoformat(timespec="seconds"), "split": split, "final_holdout": final_holdout,
-        "host": socket.gethostname(), "git_commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True,
-                                     text=True).stdout.strip() or None,
-        "database": urlsplit(url).path.lstrip("/") or None, "index_version": index_version,
-        "environment": {**compare.collect_environment(check_ollama=True), "llm_digest": llm.ACTIVE_DIGEST,
-                        "prompt_version": agent.PROMPT_VERSION},
-        "cases_file_sha256": hashlib.sha256(CASES_FILE.read_bytes()).hexdigest() if CASES_FILE.exists() else None,
-        "definitions": DEFINITIONS, "limitations": LIMITATIONS,
-        "summary": summarize(rows), "cases": rows,
-    }
+    now = datetime.now(timezone.utc)
+    journal_path = out_dir / (HOLDOUT_JOURNAL if final_holdout else f"{now.strftime('%Y%m%dT%H%M%SZ')}_real_{split}.journal.jsonl")
+    if resume and not journal_path.exists():
+        raise RunRefused("沒有鎖定組的執行紀錄，不能用 --resume")
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{started_at.strftime('%Y%m%dT%H%M%SZ')}_real_{split}.json"
-    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with journal_path.open("a+", encoding="utf-8") as journal:
+        try:   # 鎖住執行紀錄到跑完；程式中斷時系統會自動放開
+            fcntl.flock(journal, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RunRefused("另一個鎖定組正在跑（執行紀錄被鎖住），不能同時跑兩個") from None
+        journal.seek(0)
+        previous = [json.loads(line) for line in journal.read().splitlines() if line.strip()]
+        if previous and not resume:
+            raise RunRefused("鎖定組已經開始過（有執行紀錄），不能重新開始；中斷了要用 --resume 接著跑還沒開始的案件")
+        if previous:
+            header = previous[0]
+        else:
+            header = {"kind": "header", "run_at": now.isoformat(timespec="seconds"), "split": split,
+                      "final_holdout": final_holdout, "planned": [case["comparison_case_id"] for case in cases],
+                      "cases_file_sha256": _sha256(CASES_FILE) if CASES_FILE.exists() else None}
+            _append(journal, header)
+        finished = {line["row"]["comparison_case_id"]: line["row"] for line in previous if line.get("kind") == "finished"}
+        started = {line["comparison_case_id"] for line in previous if line.get("kind") == "started"}
+
+        rows = []
+        for case in cases:
+            case_id = case["comparison_case_id"]
+            if case_id in finished:   # 上次已經做完：沿用，不重跑
+                rows.append(finished[case_id])
+                continue
+            row = {key: case[key] for key in ("comparison_case_id", "scenario_id", "condition", "m1", "m3", "m4")}
+            if case_id in started:   # 上次開始了卻沒做完，可能已經產生過答案：記成中斷，不重新產生
+                row["upstream_error"] = "上次執行中斷在這個案件（可能已經產生過答案），鎖定組不重跑"
+            else:
+                _append(journal, {"kind": "started", "comparison_case_id": case_id})
+                _run_case(app, case, windows[case_id], row)
+            _append(journal, {"kind": "finished", "row": row})
+            rows.append(row)
+            print(f"{case_id} {case['condition']}：{_progress(row)}", flush=True)
+
+        with db.connect() as conn:
+            index_version = index.active_version(conn)
+        report = {
+            "run_at": header.get("run_at"), "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "split": split, "final_holdout": final_holdout, "resumed": bool(previous), "journal": journal_path.name,
+            "host": socket.gethostname(), "git_commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True,
+                                                                       text=True).stdout.strip() or None,
+            "database": database, "index_version": index_version,
+            "environment": {**compare.collect_environment(check_ollama=True), "llm_digest": llm.ACTIVE_DIGEST,
+                            "prompt_version": agent.PROMPT_VERSION},
+            "cases_file_sha256": header.get("cases_file_sha256"), "sources": content.get("sources"),
+            "versions": content.get("versions"),
+            "definitions": DEFINITIONS, "limitations": LIMITATIONS,
+            "summary": summarize(rows), "cases": rows,
+        }
+        stamp = datetime.fromisoformat(header["run_at"]).strftime("%Y%m%dT%H%M%SZ") if header.get("run_at") else \
+            now.strftime("%Y%m%dT%H%M%SZ")
+        path = out_dir / f"{stamp}_real_{split}.json"
+        path.write_text(_scrub(json.dumps(report, ensure_ascii=False, indent=2)) + "\n", encoding="utf-8")
     return {**report, "path": path}
 
 
@@ -520,6 +702,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--write-cases", action="store_true", help="照規則配好案件，寫進配對檔（只做一次）")
     parser.add_argument("--split", choices=SPLITS)
     parser.add_argument("--final-holdout", action="store_true", help="holdout 是 M5 最後的鎖定驗收，只跑一次")
+    parser.add_argument("--resume", action="store_true", help="鎖定組中斷後接著跑還沒開始的案件（不重跑、不重新產生答案）")
     return parser.parse_args(argv)
 
 
@@ -536,32 +719,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.split is None:
         print("沒有完成：要指定 --split development 或 --split holdout（或 --write-cases）", file=sys.stderr)
         return 1
-    url = db.database_url()
-    name = urlsplit(url).path.lstrip("/") if url else None
-    if not name:
-        print("沒有完成：還沒設定 DATABASE_URL（要指到一個另外開的資料庫）", file=sys.stderr)
-        return 1
-    if name == DEMO_DATABASE:
-        print(f"沒有完成：不能用展示資料庫 {DEMO_DATABASE} 跑，會留下比較用的案件；請另開一個資料庫", file=sys.stderr)
-        return 1
-    if args.split == "holdout":
-        if not args.final_holdout:
-            print("沒有完成：holdout 是 M5 最後的鎖定驗收，要加 --final-holdout 明講這是最後一次", file=sys.stderr)
-            return 1
-        if any(OUTPUT_DIR.glob("*_real_holdout.json")):
-            print("沒有完成：已經有 holdout 的結果了，鎖定驗收只能跑一次", file=sys.stderr)
-            return 1
     try:
-        cases = [case for case in json.loads(CASES_FILE.read_text(encoding="utf-8"))["cases"] if case["split"] == args.split]
-        report = run(args.split, cases, OUTPUT_DIR, final_holdout=args.final_holdout)
-    except (OSError, SelectionError) as error:
+        check_database(db.database_url())
+        if args.split == "holdout":
+            if not args.final_holdout:
+                raise RunRefused("holdout 是 M5 最後的鎖定驗收，要加 --final-holdout 明講這是最後一次")
+            if any(OUTPUT_DIR.glob("*_real_holdout.json")):
+                raise RunRefused("已經有 holdout 的結果了，鎖定驗收只能跑一次")
+        content = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+        report = run(args.split, content, OUTPUT_DIR, final_holdout=args.final_holdout, resume=args.resume)
+    except (OSError, SelectionError, RunRefused) as error:
         print(f"沒有完成：{error}", file=sys.stderr)
         return 1
     summary = report["summary"]
-    print(f"{args.split}：{summary['sample_size']} 個案件、出錯 {len(summary['failed_cases'])} 個｜"
-          f"引用追得回去 {summary['refs_traceable_rate']}｜AI 合格率 {summary['ai_schema_ok_rate']}｜"
+    methods = "｜".join(f"{method} 產生 {item['generated']}／{item['planned']}" for method, item in summary["methods"].items())
+    print(f"{args.split}：計畫 {summary['planned_cases']} 案、上游沒建起來 {len(summary['upstream_failed'])} 案｜{methods}｜"
           f"結果 {report['path'].relative_to(ROOT)}")
-    return 0 if not summary["failed_cases"] else 1
+    failed = summary["upstream_failed"] or any(item["not_generated"] for item in summary["methods"].values())
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

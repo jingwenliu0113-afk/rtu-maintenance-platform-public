@@ -1,6 +1,6 @@
 {
   "rules": "見 app/modules/work_order/real_compare.py 開頭；組長 10/12 決定 holdout 用各模組已跑完的鎖定資料",
-  "created_at": "2026-10-12T15:52:09+00:00",
+  "created_at": "2026-10-13T00:52:31+00:00",
   "sources": {
     "m1_cases": {
       "path": "data_factory/releases/draft-v001/m1/cases.jsonl",
@@ -22,7 +22,8 @@
   "versions": {
     "m1_rule_version": "rule-v1",
     "m3_feature_version": "features-v2",
-    "m3_model_version": "rule-baseline-v1"
+    "m3_baseline_rules_sha256": "489e3b72a1363228aea7fdafaa5085df628bec2a7721480376be850aa937c2b4",
+    "m3_model_sha256": "11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943"
   },
   "excluded_m1": {
     "development": {
