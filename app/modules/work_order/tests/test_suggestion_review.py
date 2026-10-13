@@ -5,8 +5,11 @@ M5 主管逐案審核（組長 10/12、10/13）：組長當主管，用同一套
   不靠前端或 AI 填；改了的欄位每一個都要寫理由；都沒改要明講「不用改」，沒改也留紀錄。
 - 只有主管（真人帳號）能送：系統帳號（AI）、技師、報修者一律 403——不能由 AI 代填人工修改結果。
 - 紀錄只能新增，不能修改或刪除。
+- 重送安全（docs/05 第 5.1 節，跟 M5 其他會改資料的 API 一樣）：一定要帶 Idempotency-Key；同一個 key、同樣內容重送，
+  回傳第一次成功的結果、不多存一筆；同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
 - 審核頁不透露哪一份是 AI：每案兩份叫「草稿 A／B」，順序依案件固定但各案不同；兩份同一套判準。
-- 統計（審完才揭曉方法）：各方法計畫幾份、審了幾份、改了幾個欄位、修改比例、各欄位改了幾次、理由。
+- 統計審完才揭曉方法：還有沒審的就只給進度（已審幾份／共幾份），不分方法、也不能另存；全部審完才列
+  各方法計畫幾份、審了幾份、改了幾個欄位、修改比例、各欄位改了幾次、理由（組長 #96：審到一半就分方法列，會透露 A／B 是誰）。
 """
 
 import json
@@ -115,6 +118,55 @@ def test_no_change_must_be_confirmed_and_is_recorded(two_suggestions):
     assert (saved.json()["data"]["changed_fields"], saved.json()["data"]["note"]) == ([], "內容正確")
 
 
+def test_a_review_needs_an_idempotency_key(two_suggestions):
+    """沒帶 Idempotency-Key 回 400（跟 M5 其他會改資料的 API 一樣），也沒存任何紀錄。"""
+    case_id, made, supervisor = two_suggestions
+    response = supervisor.post(review_url(case_id, made["llm"]),
+                               json={"fields": fields_of(made["llm"]), "no_change_confirmed": True})
+    assert response.status_code == 400, response.text
+    assert {"field": "header.Idempotency-Key", "problem": "missing"} in response.json()["error"]["details"]["fields"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM suggestion_reviews").fetchone()[0] == 0
+
+
+def test_resending_with_the_same_key_returns_the_first_result(two_suggestions):
+    """網路斷掉重送（同一個 key、同樣內容）：回傳第一次成功的結果，不會回「已經審過」，也不多存一筆。"""
+    case_id, made, supervisor = two_suggestions
+    rule = made["rule_baseline"]
+    body = {"fields": {**fields_of(rule), "title": "新標題"}, "reasons": {"title": "太籠統"}}
+    same = key()
+    first = supervisor.post(review_url(case_id, rule), headers=same, json=body)
+    again = supervisor.post(review_url(case_id, rule), headers=same, json=body)
+    assert (first.status_code, again.status_code) == (201, 201), again.text
+    assert again.json()["data"] == first.json()["data"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM suggestion_reviews").fetchone()[0] == 1
+
+
+def test_the_same_key_with_a_different_body_is_refused(two_suggestions):
+    """同一個 key 換了內容：409 IDEMPOTENCY_KEY_REUSED，第一次存的那筆不變。"""
+    case_id, made, supervisor = two_suggestions
+    ai = made["llm"]
+    same = key()
+    first = supervisor.post(review_url(case_id, ai), headers=same, json={"fields": fields_of(ai), "no_change_confirmed": True})
+    assert first.status_code == 201, first.text
+    changed = supervisor.post(review_url(case_id, ai), headers=same, json={
+        "fields": {**fields_of(ai), "title": "新標題"}, "reasons": {"title": "太籠統"}})
+    assert changed.status_code == 409 and changed.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+    assert review.reviews_for([ai["decision_suggestion_id"]])[ai["decision_suggestion_id"]]["changed_fields"] == []
+
+
+def test_a_refused_review_does_not_use_up_the_key(two_suggestions):
+    """審核頁的 key 每次打開頁面才換：第一次送出被擋（少了理由），補好再用同一個 key 送，要能存。"""
+    case_id, made, supervisor = two_suggestions
+    ai = made["llm"]
+    same = key()
+    fields = {**fields_of(ai), "title": "新標題"}
+    assert supervisor.post(review_url(case_id, ai), headers=same, json={"fields": fields}).status_code == 400
+    fixed = supervisor.post(review_url(case_id, ai), headers=same, json={"fields": fields, "reasons": {"title": "太籠統"}})
+    assert fixed.status_code == 201, fixed.text
+
+
 def test_each_suggestion_is_reviewed_once(two_suggestions):
     case_id, made, supervisor = two_suggestions
     ai = made["llm"]
@@ -212,17 +264,57 @@ def test_blind_order_is_fixed_per_case_but_not_always_the_same():
 
 # ---------- 統計（審完才揭曉方法） ----------
 
-def test_summary_counts_reviews_per_method_and_keeps_unreviewed_ones(two_suggestions, tmp_path):
-    """統計：每個方法計畫幾份、審了幾份、沒審的是哪幾份；修改比例＝改了的欄位數 ÷（審了的份數 × 5）；理由照列。"""
+def test_summary_only_shows_progress_until_every_draft_is_reviewed(two_suggestions, tmp_path):
+    """還有沒審的：只給進度（已審幾份／共幾份），不分方法、不列沒審的是哪幾份，看不出 A／B 哪份是 AI。"""
     case_id, made, supervisor = two_suggestions
-    rule = made["rule_baseline"]
-    supervisor.post(review_url(case_id, rule), headers=key(), json={
-        "fields": {**fields_of(rule), "title": "新標題"}, "reasons": {"title": "太籠統"}})
+    first, _ = review.blind_order(case_id)
+    supervisor.post(review_url(case_id, made[first]), headers=key(), json={
+        "fields": {**fields_of(made[first]), "title": "新標題"}, "reasons": {"title": "太籠統"}})
     run = json.loads(write_run(tmp_path, case_id, made).read_text(encoding="utf-8"))
     summary = review.summarize(run)
+    assert (summary["complete"], summary["reviewed"], summary["total"]) == (False, 1, 2)
+    assert "methods" not in summary
+    text = json.dumps(summary, ensure_ascii=False)
+    for revealing in ("rule_baseline", "llm", "M5-REAL-DEV-01", made[first]["decision_suggestion_id"], "太籠統"):
+        assert revealing not in text, revealing
+
+
+def test_summary_reveals_methods_once_every_draft_is_reviewed(two_suggestions, tmp_path):
+    """全部審完才揭曉：每個方法計畫幾份、審了幾份；修改比例＝改了的欄位數 ÷（審了的份數 × 5）；理由照列。"""
+    case_id, made, supervisor = two_suggestions
+    rule, ai = made["rule_baseline"], made["llm"]
+    supervisor.post(review_url(case_id, rule), headers=key(), json={
+        "fields": {**fields_of(rule), "title": "新標題"}, "reasons": {"title": "太籠統"}})
+    supervisor.post(review_url(case_id, ai), headers=key(), json={"fields": fields_of(ai), "no_change_confirmed": True})
+    run = json.loads(write_run(tmp_path, case_id, made).read_text(encoding="utf-8"))
+    summary = review.summarize(run)
+    assert (summary["complete"], summary["reviewed"], summary["total"]) == (True, 2, 2)
     assert summary["methods"]["rule_baseline"] == {
         "planned": 1, "reviewed": 1, "not_reviewed": [], "changed_fields": 1, "edit_ratio": round(1 / 5, 3),
         "no_change": 0, "by_field": {"title": 1}, "reasons": [{"case": "M5-REAL-DEV-01", "field": "title", "reason": "太籠統"}]}
-    assert summary["methods"]["llm"]["reviewed"] == 0 and summary["methods"]["llm"]["not_reviewed"] == ["M5-REAL-DEV-01"]
-    assert summary["methods"]["llm"]["edit_ratio"] is None
+    assert summary["methods"]["llm"] == {
+        "planned": 1, "reviewed": 1, "not_reviewed": [], "changed_fields": 0, "edit_ratio": 0.0,
+        "no_change": 1, "by_field": {}, "reasons": []}
     assert summary["reviewers"] == ["supervisor_a"]
+
+
+def test_the_summary_command_cannot_save_or_reveal_before_every_draft_is_reviewed(two_suggestions, tmp_path,
+                                                                                 monkeypatch, capsys):
+    """統計指令：沒審完只印進度、不能另存（--write 不存檔、結束代碼 1）；審完才印各方法、才能另存。"""
+    case_id, made, supervisor = two_suggestions
+    monkeypatch.setattr(real_compare, "OUTPUT_DIR", tmp_path)
+    path = write_run(tmp_path, case_id, made)
+    saved = path.with_name(path.stem + "_reviews.json")
+    first, second = review.blind_order(case_id)
+    supervisor.post(review_url(case_id, made[first]), headers=key(),
+                    json={"fields": fields_of(made[first]), "no_change_confirmed": True})
+    assert review.main([]) == 0
+    assert review.main(["--write"]) == 1
+    out = capsys.readouterr()
+    assert "已審 1／2" in out.out and not saved.exists()
+    assert "rule_baseline" not in out.out + out.err and "llm" not in out.out + out.err
+    supervisor.post(review_url(case_id, made[second]), headers=key(),
+                    json={"fields": fields_of(made[second]), "no_change_confirmed": True})
+    assert review.main(["--write"]) == 0
+    assert "rule_baseline" in capsys.readouterr().out and saved.exists()
+    assert json.loads(saved.read_text(encoding="utf-8"))["complete"] is True
