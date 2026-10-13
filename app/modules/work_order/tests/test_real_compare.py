@@ -11,6 +11,7 @@ M5 工單流程｜規則版和 AI 版的比較，改用真的上游（real_compa
 合成迷你手冊，模型不能用時 M4、M5 會改用固定模板（不連真的 Ollama）。
 """
 
+import copy
 import fcntl
 import hashlib
 import json
@@ -315,16 +316,23 @@ def test_a_changed_sensor_window_is_refused(one_case, golden_window, tmp_path):
 
 # ---------- 執行前核對固定的來源（替身的上游和建議，不呼叫真的 API） ----------
 
+class Interrupted(BaseException):
+    """模擬程式在某一步被強制中斷（Ctrl-C、當機）：不是一般的錯誤，比較工具攔不到。"""
+
+
 class FakeRun:
-    """替身：記下呼叫了哪些案件和方法；可以指定哪個案件的上游、哪個方法出錯。"""
+    """替身：記下呼叫了哪些案件和方法；可以指定哪個案件的上游、哪個方法出錯，或在哪一步中斷。"""
 
     def __init__(self, monkeypatch):
         self.calls, self.broken_upstream, self.broken_methods = [], set(), set()
+        self.interrupt_at = None   # (案件編號, "upstream" 或方法)
         monkeypatch.setattr(real_compare, "build_upstream", self.build_upstream)
         monkeypatch.setattr(real_compare, "suggest", self.suggest)
 
     def build_upstream(self, app, case, observations):
         self.calls.append((case["comparison_case_id"], "upstream"))
+        if self.interrupt_at == (case["comparison_case_id"], "upstream"):
+            raise Interrupted
         if case["comparison_case_id"] in self.broken_upstream:
             raise RuntimeError("M3 故障分析 回 500")
         return {"comparison_case_id": case["comparison_case_id"], "case_id": "c", "m1_fields": {},
@@ -332,6 +340,8 @@ class FakeRun:
 
     def suggest(self, app, built, method):
         self.calls.append((built["comparison_case_id"], method))
+        if self.interrupt_at == (built["comparison_case_id"], method):
+            raise Interrupted
         if (built["comparison_case_id"], method) in self.broken_methods:
             raise RuntimeError("M5 產生建議（llm） 回 500")
         return self.result(method)
@@ -409,12 +419,20 @@ def test_an_upstream_failure_counts_against_both_methods(fake_run, golden_window
 # ---------- 鎖定組只能跑一次 ----------
 
 def test_the_holdout_run_keeps_a_journal_case_by_case(fake_run, golden_window, tmp_path):
-    """鎖定組一開始就留下執行紀錄（第一個案件之前），每個案件開始、做完都馬上存。"""
+    """
+    鎖定組一開始就留下執行紀錄（第一個案件之前），封存配對清單的雜湊、計畫案件和版本；
+    每個案件的上游、每一版開始和做完都馬上存。
+    """
     cases = two_cases(golden_window, "holdout")
-    real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True, expected=planned(cases))
+    content = content_for(cases, golden_window)
+    real_compare.run("holdout", content, tmp_path, final_holdout=True, expected=planned(cases))
     lines = [json.loads(line) for line in (tmp_path / real_compare.HOLDOUT_JOURNAL).read_text(encoding="utf-8").splitlines()]
-    assert [line["kind"] for line in lines] == ["header", "started", "finished", "started", "finished"]
-    assert lines[0]["planned"] == ["M5-REAL-HOLD-01", "M5-REAL-HOLD-02"]
+    one_case_lines = ["started", "upstream", "method_started", "method", "method_started", "method", "finished"]
+    assert [line["kind"] for line in lines] == ["header"] + one_case_lines * 2
+    header = lines[0]
+    assert header["planned"] == ["M5-REAL-HOLD-01", "M5-REAL-HOLD-02"]
+    assert header["pairing_sha256"] == real_compare.pairing_fingerprint(content, "holdout")
+    assert header["versions"] == content["versions"]
     assert list(tmp_path.glob("*_real_holdout.json"))
 
 
@@ -430,24 +448,80 @@ def test_the_holdout_cannot_start_again_once_it_has_started(fake_run, golden_win
     assert fake_run.calls == []
 
 
-def test_an_interrupted_holdout_never_regenerates_answers(fake_run, golden_window, tmp_path):
+def three_holdout_cases(golden):
+    return [make_case(number, golden, "holdout") for number in (1, 2, 3)]
+
+
+def interrupt_first_run(fake_run, content, cases, tmp_path, at):
+    """第一次跑在 at 那一步被強制中斷；回傳中斷前呼叫過的步驟。"""
+    fake_run.interrupt_at = at
+    with pytest.raises(Interrupted):
+        real_compare.run("holdout", content, tmp_path, final_holdout=True, expected=planned(cases))
+    fake_run.interrupt_at = None
+    return list(fake_run.calls)
+
+
+def test_an_interruption_keeps_every_finished_stage_and_never_calls_twice(fake_run, golden_window, tmp_path):
     """
-    中斷後接著跑（--resume）：已經做完的案件直接沿用；開始了卻沒做完的案件（可能已經產生過答案）記成中斷、不重跑；
-    只跑還沒開始的。
+    第 2 案規則版做完、AI 版跑到一半中斷：續跑時第 1 案整案、第 2 案的上游和規則版都沿用；
+    第 2 案的 AI 版開始了沒做完（可能已經產生過答案），記成中斷、不重新產生；只跑還沒開始的第 3 案。統計都保留。
     """
-    cases = two_cases(golden_window, "holdout") + [make_case(3, golden_window, "holdout")]
-    done = {"comparison_case_id": "M5-REAL-HOLD-01", "results": {method: FakeRun.result(method) for method in compare.METHODS}}
-    journal = [{"kind": "header", "planned": [case["comparison_case_id"] for case in cases]},
-               {"kind": "started", "comparison_case_id": "M5-REAL-HOLD-01"}, {"kind": "finished", "row": done},
-               {"kind": "started", "comparison_case_id": "M5-REAL-HOLD-02"}]
-    (tmp_path / real_compare.HOLDOUT_JOURNAL).write_text("".join(json.dumps(line) + "\n" for line in journal), encoding="utf-8")
-    report = real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True, resume=True,
-                              expected=planned(cases))
-    assert {case_id for case_id, _ in fake_run.calls} == {"M5-REAL-HOLD-03"}
+    cases = three_holdout_cases(golden_window)
+    content = content_for(cases, golden_window)
+    before = interrupt_first_run(fake_run, content, cases, tmp_path, ("M5-REAL-HOLD-02", "llm"))
+    assert before[-3:] == [("M5-REAL-HOLD-02", "upstream"), ("M5-REAL-HOLD-02", "rule_baseline"), ("M5-REAL-HOLD-02", "llm")]
+    report = real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert fake_run.calls[len(before):] == [("M5-REAL-HOLD-03", "upstream"), ("M5-REAL-HOLD-03", "rule_baseline"),
+                                            ("M5-REAL-HOLD-03", "llm")]
+    assert len(fake_run.calls) == len(set(fake_run.calls)), "同一步不能呼叫兩次"
+    second = {row["comparison_case_id"]: row for row in report["cases"]}["M5-REAL-HOLD-02"]
+    assert "upstream_error" not in second and second["upstream"]["comparison_case_id"] == "M5-REAL-HOLD-02"
+    assert second["results"]["rule_baseline"] == FakeRun.result("rule_baseline")
+    assert "中斷" in second["results"]["llm"]["error"]
+    summary = report["summary"]
+    assert summary["planned_cases"] == 3 and summary["upstream_failed"] == [] and summary["paired_cases"] == 2
+    assert summary["methods"]["rule_baseline"]["generated"] == 3
+    assert summary["methods"]["llm"]["generated"] == 2 and summary["methods"]["llm"]["not_generated"] == ["M5-REAL-HOLD-02"]
+
+
+def test_an_interruption_while_building_the_upstream_is_not_retried(fake_run, golden_window, tmp_path):
+    """建上游時中斷（M4 可能已經用模型產生過回答）：續跑時記成中斷、兩版都不跑，只跑還沒開始的案件。"""
+    cases = three_holdout_cases(golden_window)
+    content = content_for(cases, golden_window)
+    before = interrupt_first_run(fake_run, content, cases, tmp_path, ("M5-REAL-HOLD-02", "upstream"))
+    report = real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert {case_id for case_id, _ in fake_run.calls[len(before):]} == {"M5-REAL-HOLD-03"}
     rows = {row["comparison_case_id"]: row for row in report["cases"]}
-    assert rows["M5-REAL-HOLD-01"]["results"] == done["results"]
     assert "中斷" in rows["M5-REAL-HOLD-02"]["upstream_error"]
-    assert report["summary"]["planned_cases"] == 3 and report["summary"]["upstream_failed"] == ["M5-REAL-HOLD-02"]
+    assert report["summary"]["upstream_failed"] == ["M5-REAL-HOLD-02"]
+
+
+def test_resume_refuses_a_pairing_changed_after_the_first_start(fake_run, golden_window, tmp_path):
+    """
+    中斷後換了配對清單（例如第 3 案改用別段 M1 對話；來源雜湊和情境都還對得上）：續跑要拒絕，什麼都不呼叫，
+    免得舊結果和新資料混在一起；清單沒變就正常續跑。
+    """
+    cases = three_holdout_cases(golden_window)
+    content = content_for(cases, golden_window)
+    before = interrupt_first_run(fake_run, content, cases, tmp_path, ("M5-REAL-HOLD-02", "llm"))
+    changed = copy.deepcopy(content)
+    changed["cases"][2]["m1"]["evaluation_case_id"] = "M1-099"
+    with pytest.raises(real_compare.RunRefused, match="封存"):
+        real_compare.run("holdout", changed, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert fake_run.calls == before
+    real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    assert fake_run.calls[len(before):] and all(case_id == "M5-REAL-HOLD-03" for case_id, _ in fake_run.calls[len(before):])
+
+
+def test_resume_refuses_a_journal_without_the_sealed_pairing(fake_run, golden_window, tmp_path):
+    """執行紀錄缺封存的配對清單雜湊、計畫案件或版本（不知道第一次用的是哪一份）：不能續跑。"""
+    cases = three_holdout_cases(golden_window)
+    (tmp_path / real_compare.HOLDOUT_JOURNAL).write_text(
+        json.dumps({"kind": "header", "planned": [case["comparison_case_id"] for case in cases]}) + "\n", encoding="utf-8")
+    with pytest.raises(real_compare.RunRefused, match="封存"):
+        real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True, resume=True,
+                         expected=planned(cases))
+    assert fake_run.calls == []
 
 
 def test_two_holdout_runs_at_once_are_refused(fake_run, golden_window, tmp_path):
