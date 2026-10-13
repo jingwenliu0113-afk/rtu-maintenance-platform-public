@@ -1,0 +1,750 @@
+{
+  "rules": "見 app/modules/work_order/real_compare.py 開頭；組長 10/12 決定 holdout 用各模組已跑完的鎖定資料",
+  "created_at": "2026-10-13T00:52:31+00:00",
+  "sources": {
+    "m1_cases": {
+      "path": "data_factory/releases/draft-v001/m1/cases.jsonl",
+      "sha256": "d51db80310af9816d567f0df7a99567a8c855661599d545683cbe07e8fea6f4a"
+    },
+    "m3_manifest": {
+      "path": "data_factory/releases/draft-v001/m3/data_manifest.jsonl",
+      "sha256": "765888e2060b6ba72f7c50e26ef5a235f01a43f1b06a37b09b9ad4d0cd9a3979"
+    },
+    "m4_questions": {
+      "path": "data_factory/releases/draft-v001/m4/question_plan.jsonl",
+      "sha256": "82b2ad68ab241c636607819e71be416521570d00364fa249bfe3e1ea33a8bcc5"
+    },
+    "m5_scenarios": {
+      "path": "data_factory/releases/draft-v001/m5/scenarios.jsonl",
+      "sha256": "be5cd1297340f89da36ef9f60ca56b3e7eddc3cb71af62b51c46d303805871f0"
+    }
+  },
+  "versions": {
+    "m1_rule_version": "rule-v1",
+    "m3_feature_version": "features-v2",
+    "m3_baseline_rules_sha256": "489e3b72a1363228aea7fdafaa5085df628bec2a7721480376be850aa937c2b4",
+    "m3_model_sha256": "11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943"
+  },
+  "excluded_m1": {
+    "development": {
+      "evaluation_case_ids": [
+        "M1-001",
+        "M1-006",
+        "M1-008",
+        "M1-009",
+        "M1-012",
+        "M1-013",
+        "M1-017",
+        "M1-021",
+        "M1-023",
+        "M1-025",
+        "M1-028",
+        "M1-034",
+        "M1-035",
+        "M1-039",
+        "M1-044",
+        "M1-045",
+        "M1-050",
+        "M1-052",
+        "M1-053",
+        "M1-056",
+        "M1-061",
+        "M1-063",
+        "M1-065",
+        "M1-068",
+        "M1-069",
+        "M1-072",
+        "M1-077",
+        "M1-078",
+        "M1-080"
+      ],
+      "reason": "照 M1 的追問模擬回答後，M1 還是不能送出（needs_information），案件到不了 M5；只看 M1 能不能送出，沒有看 M5 的結果"
+    },
+    "holdout": {
+      "evaluation_case_ids": [
+        "M1-029",
+        "M1-033",
+        "M1-037",
+        "M1-041",
+        "M1-049",
+        "M1-057",
+        "M1-073"
+      ],
+      "reason": "照 M1 的追問模擬回答後，M1 還是不能送出（needs_information），案件到不了 M5；只看 M1 能不能送出，沒有看 M5 的結果"
+    }
+  },
+  "cases": [
+    {
+      "comparison_case_id": "M5-REAL-DEV-01",
+      "split": "development",
+      "scenario_id": "M5-E2E-005",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-032",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200918T1000",
+        "observations_sha256": "44cdd43ae9977c79002bda52053273675eeef9e091be920dc85c5a602a3f3308",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 94 段，這個 split 要 3 個，第 1 個取第 16 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-02",
+      "split": "development",
+      "scenario_id": "M5-E2E-006",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-016",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200912T1400",
+        "observations_sha256": "4585a0a59ec5edad324ff9665b8e2f4307948cf3bf246cfed9721545aa45c207",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 1 個取第 4 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-03",
+      "split": "development",
+      "scenario_id": "M5-E2E-007",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-036",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200914T1400",
+        "observations_sha256": "63958e7869a627293fbf80e76aeecacc73bec8aa2a3a7b61cc9f47dc00b1acbf",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 2 個取第 11 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-041",
+        "reason": "查手冊沒依據情境：題庫 development 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-04",
+      "split": "development",
+      "scenario_id": "M5-E2E-009",
+      "condition": "normal",
+      "m1": {
+        "evaluation_case_id": "M1-040",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200918T1400",
+        "observations_sha256": "1025007c8273bf64687cf4e905f08b88221d7f9ed5530f1b69ef12ca1df52647",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 3 個取第 18 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-05",
+      "split": "development",
+      "scenario_id": "M5-E2E-010",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-005",
+        "fault_hint": "oa_damper_stuck",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 oa_damper_stuck 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_005_Spring_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_005_Spring_2021_20210403T1400",
+        "observations_sha256": "9ccf1ba7c4ddecef918137ad30c2fa4b44e31230bafc73db3c4deb4b012cb113",
+        "reason": "標籤 oa_damper_stuck 的時窗共 21 段，這個 split 要 3 個，第 1 個取第 4 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-06",
+      "split": "development",
+      "scenario_id": "M5-E2E-011",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-026",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Spring_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_-2_Spring_2021_20210413T1400",
+        "observations_sha256": "51312f846480fe723a85da6ad6fe0c3c37a9588115fc768b917f0e0e3e0f9bdc",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 21 段，這個 split 要 3 個，第 1 個取第 4 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-07",
+      "split": "development",
+      "scenario_id": "M5-E2E-012",
+      "condition": "supply_air_temperature_sensor_bias",
+      "m1": {
+        "evaluation_case_id": "M1-003",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 supply_air_temperature_sensor_bias 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/SA_temp_bias_-2_Fall_2020.csv",
+        "label": "supply_air_temperature_sensor_bias",
+        "telemetry_window_id": "SA_temp_bias_-2_Fall_2020_20201001T1800",
+        "observations_sha256": "b7a557472b3cd715c187dba23f56a370a012127ca9783f835a0031e21b92e48f",
+        "reason": "標籤 supply_air_temperature_sensor_bias 的時窗共 21 段，這個 split 要 2 個，第 1 個取第 6 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-08",
+      "split": "development",
+      "scenario_id": "M5-E2E-013",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-048",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201009T2000",
+        "observations_sha256": "327da828d521773f1a862c6461d62749eb6eebd6101f9a24f68f182ad2d5ebf0",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 94 段，這個 split 要 3 個，第 2 個取第 48 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-09",
+      "split": "development",
+      "scenario_id": "M5-E2E-015",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-064",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20200920T1400",
+        "observations_sha256": "aa234f01520735b79a506bc689d6b9b63dfb4c43439de19f3cbfbf914faaddb3",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 4 個取第 25 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-042",
+        "reason": "查手冊沒依據情境：題庫 development 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-10",
+      "split": "development",
+      "scenario_id": "M5-E2E-017",
+      "condition": "normal",
+      "m1": {
+        "evaluation_case_id": "M1-007",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201005T1400",
+        "observations_sha256": "126886f0289827791f080ef3b2ab051d14b3277549b600fbf3298f4696eef262",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 5 個取第 31 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-11",
+      "split": "development",
+      "scenario_id": "M5-E2E-018",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-015",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_010_Summer_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_010_Summer_2021_20210606T1400",
+        "observations_sha256": "b369e0b132cf5783cc0b3855dcdfbfaa0471f1fa8e348a0915744402db0b344b",
+        "reason": "標籤 oa_damper_stuck 的時窗共 21 段，這個 split 要 3 個，第 2 個取第 11 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-12",
+      "split": "development",
+      "scenario_id": "M5-E2E-019",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-030",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_-2_Summer_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_-2_Summer_2021_20210615T1400",
+        "observations_sha256": "98772445ba9d3f3dd2ac69dd5cb911afe7430b473b45c7dce239b5728c720053",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 21 段，這個 split 要 3 個，第 2 個取第 11 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-13",
+      "split": "development",
+      "scenario_id": "M5-E2E-020",
+      "condition": "supply_air_temperature_sensor_bias",
+      "m1": {
+        "evaluation_case_id": "M1-019",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 supply_air_temperature_sensor_bias 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/SA_temp_bias_-4_Spring_2021.csv",
+        "label": "supply_air_temperature_sensor_bias",
+        "telemetry_window_id": "SA_temp_bias_-4_Spring_2021_20210410T1000",
+        "observations_sha256": "21ea81d4a734867c36fb5c162501e90790ed589e872ae0a3a635d6dc07716c82",
+        "reason": "標籤 supply_air_temperature_sensor_bias 的時窗共 21 段，這個 split 要 2 個，第 2 個取第 16 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-14",
+      "split": "development",
+      "scenario_id": "M5-E2E-022",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-018",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201007T1400",
+        "observations_sha256": "17fa7254a2b434db3b3bd5d5d1440c92e3fa6ade99177fd12a4477eafb0f5af1",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 6 個取第 38 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-15",
+      "split": "development",
+      "scenario_id": "M5-E2E-025",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-031",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_100_Spring_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_100_Spring_2021_20210406T1400",
+        "observations_sha256": "c9368e6666272a0a5e24a2aef8445a7d05935097247105cbc29869c3fd5218dd",
+        "reason": "標籤 oa_damper_stuck 的時窗共 21 段，這個 split 要 3 個，第 3 個取第 18 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-16",
+      "split": "development",
+      "scenario_id": "M5-E2E-026",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-038",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Spring_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_2_Spring_2021_20210411T1400",
+        "observations_sha256": "043e3a15c3cf9cd3b60739a603b91dc381fe466f8f9e5c4d0acec1dc55abcad6",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 21 段，這個 split 要 3 個，第 3 個取第 18 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-17",
+      "split": "development",
+      "scenario_id": "M5-E2E-028",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-043",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_010_Summer_2021.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_010_Summer_2021_20210606T1200",
+        "observations_sha256": "53df9bf5631d95118dce04a7f682335ac7982a53f1c069b46585fd60648203f6",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 94 段，這個 split 要 3 個，第 3 個取第 79 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-18",
+      "split": "development",
+      "scenario_id": "M5-E2E-029",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-024",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201009T1400",
+        "observations_sha256": "4e77b8fcae2c0adbf60b5603235b3308b96a95c2dc4e4424f8128b58f878d7b1",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 7 個取第 45 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-19",
+      "split": "development",
+      "scenario_id": "M5-E2E-030",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-051",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Fall_2020.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Fall_2020_20201012T1400",
+        "observations_sha256": "54d467ef181d82b6db75c52bb759e9e19e8a1d29635ec7ddf745b8222a8af72d",
+        "reason": "標籤 normal 的時窗共 55 段，這個 split 要 8 個，第 8 個取第 52 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-043",
+        "reason": "查手冊沒依據情境：題庫 development 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-01",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-001",
+      "condition": "normal",
+      "m1": {
+        "evaluation_case_id": "M1-060",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Summer_2021.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Summer_2021_20210604T1000",
+        "observations_sha256": "1b2a865a8fc438b2e5efa109b617d29e9d20a30fcb40c23fa479d1c41206412a",
+        "reason": "標籤 normal 的時窗共 14 段，這個 split 要 4 個，第 1 個取第 2 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-02",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-002",
+      "condition": "oa_damper_stuck",
+      "m1": {
+        "evaluation_case_id": "M1-011",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 oa_damper_stuck 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_010_Fall_2020.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_010_Fall_2020_20200915T0800",
+        "observations_sha256": "c990f781cbf550f91f8680b995ea9cf20eaa5f756c599d5ff891fdf41318481d",
+        "reason": "標籤 oa_damper_stuck 的時窗共 27 段，這個 split 要 1 個，第 1 個取第 14 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-03",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-003",
+      "condition": "incorrect_economizer_setpoint",
+      "m1": {
+        "evaluation_case_id": "M1-042",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 incorrect_economizer_setpoint 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/Inc_Eco_SP_2_Summer_2021.csv",
+        "label": "incorrect_economizer_setpoint",
+        "telemetry_window_id": "Inc_Eco_SP_2_Summer_2021_20210613T0800",
+        "observations_sha256": "22f853fbb41043aa136048f999f00bfa25276626afb2f0888751a34fe882e6b5",
+        "reason": "標籤 incorrect_economizer_setpoint 的時窗共 28 段，這個 split 要 1 個，第 1 個取第 15 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-04",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-004",
+      "condition": "supply_air_temperature_sensor_bias",
+      "m1": {
+        "evaluation_case_id": "M1-027",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 supply_air_temperature_sensor_bias 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/SA_temp_bias_4_Fall_2020.csv",
+        "label": "supply_air_temperature_sensor_bias",
+        "telemetry_window_id": "SA_temp_bias_4_Fall_2020_20200926T0800",
+        "observations_sha256": "bca9c7f8092de4d8e8ea837aae71056a62d0489edbc5a3e1750462b86b271bac",
+        "reason": "標籤 supply_air_temperature_sensor_bias 的時窗共 28 段，這個 split 要 2 個，第 1 個取第 8 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-05",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-014",
+      "condition": "missing_data",
+      "m1": {
+        "evaluation_case_id": "M1-002",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": true,
+        "note": null,
+        "reason": "缺資料情境：M1 送出後沒有設備編號（只有設備描述），照編號取第一個沒用過的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Summer_2021.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Summer_2021_20210604T1800",
+        "observations_sha256": "4b39549c74a3bd711401213599d429c87faf2320c0c600dbcf481bee3438bbc5",
+        "reason": "標籤 normal 的時窗共 14 段，這個 split 要 4 個，第 2 個取第 6 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-06",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-021",
+      "condition": "low_confidence",
+      "m1": {
+        "evaluation_case_id": "M1-076",
+        "fault_hint": "normal_or_other",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 normal_or_other 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/OA_damper_stuck_005_Fall_2020.csv",
+        "label": "oa_damper_stuck",
+        "telemetry_window_id": "OA_damper_stuck_005_Fall_2020_20200913T1400",
+        "observations_sha256": "d4df2f0cb1bb169aac51e348c306784c92ab25f44642907b98102c2d80875371",
+        "reason": "M3 判斷低信心的時窗（不看本來的標籤）共 78 段，這個 split 要 1 個，第 1 個取第 40 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-07",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-023",
+      "condition": "rag_insufficient_evidence",
+      "m1": {
+        "evaluation_case_id": "M1-046",
+        "fault_hint": "incorrect_economizer_setpoint",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 incorrect_economizer_setpoint）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 incorrect_economizer_setpoint）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Summer_2021.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Summer_2021_20210617T1000",
+        "observations_sha256": "33d0084a2334e584d4b7beb11ce7d9302425a8c4e06ae19d4fe5c9dba8e03416",
+        "reason": "標籤 normal 的時窗共 14 段，這個 split 要 4 個，第 3 個取第 9 段"
+      },
+      "m4": {
+        "question_id": "M4-Q-047",
+        "reason": "查手冊沒依據情境：題庫 holdout 裡應該拒答（insufficient_evidence）的題目，照編號取第一個沒用過的"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-08",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-024",
+      "condition": "normal",
+      "m1": {
+        "evaluation_case_id": "M1-047",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）",
+        "reason": "故障提示是 normal_or_other 的對話用完了，改取下一個可以送出的（故障提示 supply_air_temperature_sensor_bias）"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/ERTU_Summer_2021.csv",
+        "label": "normal",
+        "telemetry_window_id": "ERTU_Summer_2021_20210617T1800",
+        "observations_sha256": "407ff9794bde0aba216a37d6a26d9a8c23870d703f1d18a172e2c7dd6624c167",
+        "reason": "標籤 normal 的時窗共 14 段，這個 split 要 4 個，第 4 個取第 13 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-HOLD-09",
+      "split": "holdout",
+      "scenario_id": "M5-E2E-027",
+      "condition": "supply_air_temperature_sensor_bias",
+      "m1": {
+        "evaluation_case_id": "M1-055",
+        "fault_hint": "supply_air_temperature_sensor_bias",
+        "asset_id_missing": false,
+        "note": null,
+        "reason": "資料集故障提示 supply_air_temperature_sensor_bias 跟情境要的一樣，照編號取第一個沒用過、M1 送得出的"
+      },
+      "m3": {
+        "archive_member": "ORNL_RTU/SA_temp_bias_4_Summer_2021.csv",
+        "label": "supply_air_temperature_sensor_bias",
+        "telemetry_window_id": "SA_temp_bias_4_Summer_2021_20210610T0800",
+        "observations_sha256": "0c3adb1d48474b9a313ec1a7c31ac5c9d2e7c9fa36f1d63fa938827053538f39",
+        "reason": "標籤 supply_air_temperature_sensor_bias 的時窗共 28 段，這個 split 要 2 個，第 2 個取第 22 段"
+      },
+      "m4": {
+        "question_from": "m1_symptom",
+        "reason": "用 M1 報修的症狀問「依手冊要先檢查哪些項目」，帶 M3 的分析（跟主管頁一樣）"
+      }
+    }
+  ]
+}
