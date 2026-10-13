@@ -119,6 +119,7 @@ python -m app.modules.evidence_ocr.evaluation --split validation
 ```
 
 - holdout 只在最後由組長正式評分時跑（`--split holdout --final-holdout`），跑過就不能再調任何規則或門檻。
+  2026-10-13 組長已在正式 Mac 跑過首次正式評分，結果在 `REPORT.md` 第 9 節（彙總在 `reports/holdout/`）。
 - 逐張輸出存在 `runtime\m2_evaluation\`（只留自己電腦）；加 `--publish` 另存要提交的版本到 `reports\<split>\`。
 - 文字欄位（docs/02 第 4.2 節）：`raw_text`／`tesseract_text` 是 Tesseract 原文；`recognized_text` 是點陣模板在同一個位置換字後的完整全文；
   每個重辨識的字記在 `text_rereads`。評估報兩種 CER：完整文字（`recognized_text`，主要）和 Tesseract 原文（對照），
