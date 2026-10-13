@@ -33,13 +33,15 @@ compare.py 的上游是依情境的 condition 產生的合成資料；這支改�
 - 資料庫名稱用 PostgreSQL 自己的解析（URL、keyword 寫法、% 編碼都一樣），沒明確寫或是展示資料庫就不跑；結果只記名稱。
 - 跑之前核對配對檔記的來源雜湊、M1／M3 版本、案件跟情境一致、時窗雜湊，有一項不符整輪不跑。
 - 鎖定組（--final-holdout）在第一個案件之前就建執行紀錄並鎖住：已經開始過不能重新開始，同時第二個不能跑；
-  執行紀錄開頭封存配對清單的雜湊、計畫案件和版本，續跑前核對，不一樣或缺封存資訊就不續跑（組長 10/13 複查）。
+  執行紀錄開頭封存配對清單的雜湊、計畫案件、版本和 M4／M5 方法設定（M5 提示詞、模型 digest、M4 設定與索引），
+  續跑前核對，不一樣或缺封存資訊就不續跑（組長 10/13 複查）。
 - 每個上游、每一版做完就寫進執行紀錄：中斷了用 --resume，做完的階段照樣沿用；開始了沒做完的記成中斷、
   不重新產生答案；開始過的案件裡還沒開始的那一版也不補跑；只跑還沒開始的案件。
 - 兩種方法分開保存：AI 版出錯，規則版已經成功的輸出照樣留著；上游建不起來也記下來，統計不剔除。
 """
 
 import argparse
+import dataclasses
 import fcntl
 import hashlib
 import json
@@ -61,7 +63,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from app.common import db, llm
 from app.common.errors import ApiError
-from app.modules.work_order import agent, compare, store, upstream
+from app.modules.work_order import agent, baseline, compare, store, upstream
 
 ROOT = Path(__file__).resolve().parents[3]
 CASES_FILE = Path(__file__).resolve().parent / "comparison" / "real_upstream_cases.json"
@@ -161,6 +163,39 @@ def current_versions() -> dict[str, str]:
     return {"m1_rule_version": RULE_VERSION, "m3_feature_version": FEATURE_VERSION,
             "m3_baseline_rules_sha256": _sha256(MODEL_PATH.parent / "baseline_rules.json"),
             "m3_model_sha256": _sha256(MODEL_PATH)}
+
+
+def _text_sha256(value: Any) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def method_settings(index_version: str | None) -> dict[str, Any]:
+    """
+    會影響這一輪結果的 M4／M5 方法設定：M5 提示詞版本和內容、輸出格式、規則版版本，語言模型和 digest，
+    M4 的索引版本、檢索和重新排序的設定、交給模型的方式、提示詞內容、embedding／reranker 模型、詞彙表、規則版版本。
+    第一次開始時封存在執行紀錄，續跑前核對。
+    """
+    from app.modules.knowledge import glossary, models, rag
+    from app.modules.knowledge import router as knowledge_router
+
+    return {
+        "m5_prompt_version": agent.PROMPT_VERSION,
+        "m5_system_prompt_sha256": _text_sha256(agent.SYSTEM_PROMPT),
+        "m5_output_schema_sha256": _text_sha256(agent.OUTPUT_SCHEMA),
+        "m5_rules_version": baseline.RULES_VERSION,
+        "llm_model": llm.ACTIVE_MODEL, "llm_digest": llm.ACTIVE_DIGEST,
+        "m4_index_version": index_version,
+        "m4_rag_version": rag.RAG_VERSION,
+        "m4_retrieval": {"candidates_each": rag.CANDIDATES_EACH, "rrf_k": rag.RRF_K,
+                         "rerank_candidates": rag.RERANK_CANDIDATES, "rerank_min_score": rag.RERANK_MIN_SCORE,
+                         "support_min_score": rag.SUPPORT_MIN_SCORE, "auto_cite_min_score": rag.AUTO_CITE_MIN_SCORE},
+        "m4_llm_settings": dataclasses.asdict(rag.DEFAULT_LLM_SETTINGS),
+        "m4_system_prompt_sha256": _text_sha256(rag.SYSTEM_PROMPT),
+        "m4_embedding": models.EMBEDDING.version, "m4_reranker": models.RERANKER.version,
+        "m4_glossary_version": glossary.GLOSSARY_VERSION,
+        "m4_baseline_version": knowledge_router.BASELINE_VERSION,
+    }
 
 
 def verify_fixed(content: dict[str, Any], cases: list[dict[str, Any]], expected: list[dict[str, Any]]) -> None:
@@ -628,19 +663,24 @@ def _resumed_row(row: dict[str, Any], lines: list[dict[str, Any]]) -> None:
         row["results"][method] = done["result"] if done else {"error": INTERRUPTED if started else NOT_STARTED}
 
 
-def _check_sealed(header: dict[str, Any], content: dict[str, Any], split: str, cases: list[dict[str, Any]]) -> None:
-    """續跑前核對：這次的配對清單、計畫案件、版本，跟第一次開始時封存在執行紀錄開頭的一樣。"""
-    sealed = {key: header.get(key) for key in ("pairing_sha256", "planned", "versions")}
+def _check_sealed(header: dict[str, Any], content: dict[str, Any], split: str, cases: list[dict[str, Any]],
+                  settings: dict[str, Any]) -> None:
+    """續跑前核對：這次的配對清單、計畫案件、版本、M4／M5 方法設定，跟第一次開始時封存在執行紀錄開頭的一樣。"""
+    sealed = {key: header.get(key) for key in ("pairing_sha256", "planned", "versions", "method_settings")}
     if header.get("kind") != "header" or any(value is None for value in sealed.values()):
-        raise RunRefused("執行紀錄缺少第一次開始時封存的配對清單資訊（清單雜湊、計畫案件、版本），"
-                         "不知道第一次用的是哪一份，不能續跑")
+        raise RunRefused("執行紀錄缺少第一次開始時封存的資訊（配對清單雜湊、計畫案件、版本、M4／M5 方法設定），"
+                         "不知道第一次用的是哪一份、哪一套設定，不能續跑")
     changed = [name for name, same in (
         ("配對清單的雜湊", sealed["pairing_sha256"] == pairing_fingerprint(content, split)),
         ("計畫案件", sealed["planned"] == [case["comparison_case_id"] for case in cases]),
         ("模組版本", sealed["versions"] == current_versions())) if not same]
+    different = sorted(key for key in set(sealed["method_settings"]) | set(settings)
+                       if sealed["method_settings"].get(key) != settings.get(key))
+    if different:
+        changed.append("方法設定（" + "、".join(different) + "）")
     if changed:
         raise RunRefused("跟第一次開始時封存的不一樣：" + "、".join(changed)
-                         + "；換過配對清單不能續跑，免得舊結果和新資料混在一起")
+                         + "；換過配對清單或方法設定不能續跑，免得前後兩段的結果混在一起")
 
 
 def _scrub(text: str) -> str:
@@ -676,8 +716,12 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
     check_database(db.database_url())
     with db.connect() as conn:   # 實際連到的資料庫再確認一次
         database = conn.execute("SELECT current_database()").fetchone()[0]
+        index_version = index.active_version(conn)
     if database == DEMO_DATABASE:
         raise RunRefused(f"不能用展示資料庫 {DEMO_DATABASE} 跑")
+    if index_version is None:
+        raise RunRefused("這個資料庫還沒建好 M4 索引（方法設定要記下用的是哪一版索引）；請先建正式索引")
+    settings = method_settings(index_version)
     if resume and not final_holdout:
         raise RunRefused("只有鎖定組（--final-holdout）可以用 --resume")
 
@@ -708,11 +752,12 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
             raise RunRefused("鎖定組已經開始過（有執行紀錄），不能重新開始；中斷了要用 --resume 接著跑還沒開始的案件")
         if previous:
             header = previous[0]
-            _check_sealed(header, content, split, cases)   # 在任何建案或模型呼叫之前
+            _check_sealed(header, content, split, cases, settings)   # 在任何建案或模型呼叫之前
         else:
             header = {"kind": "header", "run_at": now.isoformat(timespec="seconds"), "split": split,
                       "final_holdout": final_holdout, "planned": [case["comparison_case_id"] for case in cases],
                       "pairing_sha256": pairing_fingerprint(content, split), "versions": content.get("versions"),
+                      "method_settings": settings,
                       "cases_file_sha256": _sha256(CASES_FILE) if CASES_FILE.exists() else None}
             _append(journal, header)
         finished = {line["row"]["comparison_case_id"]: line["row"] for line in previous if line.get("kind") == "finished"}
@@ -737,8 +782,6 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
             rows.append(row)
             print(f"{case_id} {case['condition']}：{_progress(row)}", flush=True)
 
-        with db.connect() as conn:
-            index_version = index.active_version(conn)
         report = {
             "run_at": header.get("run_at"), "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "split": split, "final_holdout": final_holdout, "resumed": bool(previous), "journal": journal_path.name,
@@ -748,6 +791,7 @@ def run(split: str, content: dict[str, Any], out_dir: Path = OUTPUT_DIR, final_h
             "environment": {**compare.collect_environment(check_ollama=True), "llm_digest": llm.ACTIVE_DIGEST,
                             "prompt_version": agent.PROMPT_VERSION},
             "cases_file_sha256": header.get("cases_file_sha256"), "pairing_sha256": header.get("pairing_sha256"),
+            "method_settings": header.get("method_settings"),
             "sources": content.get("sources"),
             "versions": content.get("versions"),
             "definitions": DEFINITIONS, "limitations": LIMITATIONS,
