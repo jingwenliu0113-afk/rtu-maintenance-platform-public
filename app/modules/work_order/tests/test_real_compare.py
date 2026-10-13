@@ -11,10 +11,12 @@ M5 工單流程｜規則版和 AI 版的比較，改用真的上游（real_compa
 合成迷你手冊，模型不能用時 M4、M5 會改用固定模板（不連真的 Ollama）。
 """
 
+import fcntl
 import hashlib
 import json
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from app.common import db
 from app.modules.knowledge import index
@@ -228,26 +230,49 @@ def test_committed_cases_follow_the_scenarios_and_the_upstream_splits():
 
 # ---------- 真的跑一個案件（_test 資料庫） ----------
 
+GOLDEN_WINDOW = real_compare.ROOT / "fixtures/golden_case_001/inputs/m3_sensor_fragment_oa_damper_stuck.json"
+
+
 @pytest.fixture
-def one_case(use_test_database, tmp_path, monkeypatch):
-    """一個 development 案件：真的 M1 對話（第一個可以送出的）、Golden 的外氣風門感測片段、合成迷你手冊。"""
-    db.seed(use_test_database)
-    index.build_index("real_compare", *write_corpus(tmp_path / "m4_corpus"))
-    golden = json.loads((real_compare.ROOT / "fixtures/golden_case_001/inputs/m3_sensor_fragment_oa_damper_stuck.json")
-                        .read_text(encoding="utf-8"))
+def golden_window(monkeypatch):
+    """所有時窗都用 Golden 的外氣風門感測片段（測試沒有 LBNL 原始檔）。"""
+    golden = json.loads(GOLDEN_WINDOW.read_text(encoding="utf-8"))
     monkeypatch.setattr(real_compare, "load_window", lambda archive_member, window_id: golden["observations"])
-    m1 = real_compare.RealSources().m1_candidates(real_compare.POOLS["development"]["m1"])[0]
-    return {"comparison_case_id": "M5-REAL-DEV-01", "split": "development", "scenario_id": "M5-E2E-001",
-            "condition": "oa_damper_stuck", "m1": {**m1, "note": None},
+    return golden
+
+
+def make_case(number, golden, split="development", m1=None):
+    prefix = "DEV" if split == "development" else "HOLD"
+    return {"comparison_case_id": f"M5-REAL-{prefix}-{number:02d}", "split": split, "scenario_id": f"M5-E2E-{number:03d}",
+            "condition": "oa_damper_stuck", "m1": m1 or {"evaluation_case_id": "M1-001", "note": None},
             "m3": {"archive_member": "OA_damper_stuck_100_Spring_2021.csv", "label": "oa_damper_stuck",
                    "telemetry_window_id": golden["telemetry_window_id"],
                    "observations_sha256": real_compare.observations_sha256(golden["observations"])},
             "m4": {"question_from": "m1_symptom"}}
 
 
-def test_a_case_builds_real_upstream_records_and_compares_both_methods(one_case, tmp_path):
+def content_for(cases, golden):
+    """配對檔的內容：現在的來源雜湊和版本，加上這些案件。"""
+    return {"sources": real_compare.current_sources(), "versions": real_compare.current_versions(golden["observations"]),
+            "cases": cases}
+
+
+def planned(cases):
+    return [{"scenario_id": case["scenario_id"], "condition": case["condition"]} for case in cases]
+
+
+@pytest.fixture
+def one_case(use_test_database, tmp_path, golden_window):
+    """一個 development 案件：真的 M1 對話（第一個可以送出的）、Golden 的外氣風門感測片段、合成迷你手冊。"""
+    db.seed(use_test_database)
+    index.build_index("real_compare", *write_corpus(tmp_path / "m4_corpus"))
+    m1 = real_compare.RealSources().m1_candidates(real_compare.POOLS["development"]["m1"])[0]
+    return make_case(1, golden_window, m1={**m1, "note": None})
+
+
+def test_a_case_builds_real_upstream_records_and_compares_both_methods(one_case, golden_window, tmp_path):
     """真的建 M1 報修、M3 分析、M4 回答三筆紀錄（同一個案件），M5 兩種方法各產生一次建議；引用都追得回去。"""
-    report = real_compare.run("development", [one_case], tmp_path)
+    report = real_compare.run("development", content_for([one_case], golden_window), tmp_path, expected=planned([one_case]))
     [row] = report["cases"]
     upstream = row["upstream"]
     with db.connect() as conn:
@@ -265,27 +290,195 @@ def test_a_case_builds_real_upstream_records_and_compares_both_methods(one_case,
     for result in row["results"].values():
         assert result["status_code"] == 200 and result["refs_traceable"] is True
         assert result["draft_ms"] > 0 and isinstance(result["fields_to_complete"], int)
-    assert report["summary"]["sample_size"] == 1 and report["summary"]["refs_traceable_rate"] == 1.0
+    summary = report["summary"]
+    assert summary["planned_cases"] == 1 and summary["upstream_failed"] == []
+    assert all(summary["methods"][method]["generated"] == 1 and summary["methods"][method]["refs_traceable_rate"] == 1.0
+               for method in compare.METHODS)
     assert report["split"] == "development" and report["definitions"] and report["limitations"]
-    saved = json.loads(report["path"].read_text(encoding="utf-8"))
+    assert any("模擬" in item and "送" in item for item in report["limitations"])
+    saved_text = report["path"].read_text(encoding="utf-8")
+    saved = json.loads(saved_text)
     assert saved["cases"][0]["comparison_case_id"] == "M5-REAL-DEV-01"
+    # 結果檔只記資料庫名稱，連線密碼不能寫進去
+    connection = conninfo_to_dict(db.database_url())
+    assert saved["database"] == connection["dbname"]
+    assert connection["password"] not in saved_text
 
 
-def test_a_changed_sensor_window_is_refused(one_case, tmp_path):
+def test_a_changed_sensor_window_is_refused(one_case, golden_window, tmp_path):
     """時窗內容跟配對檔記的雜湊不一樣（原始檔被換過）：不跑。"""
     one_case["m3"]["observations_sha256"] = "0" * 64
     with pytest.raises(real_compare.SelectionError, match="雜湊"):
-        real_compare.run("development", [one_case], tmp_path)
+        real_compare.run("development", content_for([one_case], golden_window), tmp_path, expected=planned([one_case]))
+
+
+# ---------- 執行前核對固定的來源（替身的上游和建議，不呼叫真的 API） ----------
+
+class FakeRun:
+    """替身：記下呼叫了哪些案件和方法；可以指定哪個案件的上游、哪個方法出錯。"""
+
+    def __init__(self, monkeypatch):
+        self.calls, self.broken_upstream, self.broken_methods = [], set(), set()
+        monkeypatch.setattr(real_compare, "build_upstream", self.build_upstream)
+        monkeypatch.setattr(real_compare, "suggest", self.suggest)
+
+    def build_upstream(self, app, case, observations):
+        self.calls.append((case["comparison_case_id"], "upstream"))
+        if case["comparison_case_id"] in self.broken_upstream:
+            raise RuntimeError("M3 故障分析 回 500")
+        return {"comparison_case_id": case["comparison_case_id"], "case_id": "c", "m1_fields": {},
+                "m3": {"label": "oa_damper_stuck", "low_confidence": False}, "m4": {"answer_status": "grounded"}}
+
+    def suggest(self, app, built, method):
+        self.calls.append((built["comparison_case_id"], method))
+        if (built["comparison_case_id"], method) in self.broken_methods:
+            raise RuntimeError("M5 產生建議（llm） 回 500")
+        return {"method": method, "fallback_used": False, "draft_ms": 10.0, "fields_to_complete": 0,
+                "fields_needing_edit": [], "first_try_ok": True, "refs_traceable": True, "warning_codes": []}
+
+
+@pytest.fixture
+def fake_run(use_test_database, monkeypatch, golden_window):
+    return FakeRun(monkeypatch)
+
+
+def two_cases(golden, split="development"):
+    return [make_case(1, golden, split), make_case(2, golden, split)]
+
+
+def test_changed_source_files_stop_the_whole_run(fake_run, golden_window, tmp_path):
+    """配對檔記的來源雜湊跟現在的檔案不一樣（M1、M3 清冊、M4、M5 情境被改過）：整輪不跑，一個案件都不建。"""
+    cases = two_cases(golden_window)
+    content = content_for(cases, golden_window)
+    content["sources"]["m1_cases"]["sha256"] = "0" * 64
+    with pytest.raises(real_compare.SelectionError, match="來源"):
+        real_compare.run("development", content, tmp_path, expected=planned(cases))
+    assert fake_run.calls == [] and list(tmp_path.iterdir()) == []
+
+
+def test_changed_module_versions_stop_the_whole_run(fake_run, golden_window, tmp_path):
+    cases = two_cases(golden_window)
+    content = content_for(cases, golden_window)
+    content["versions"]["m1_rule_version"] = "rule-v0"
+    with pytest.raises(real_compare.SelectionError, match="版本"):
+        real_compare.run("development", content, tmp_path, expected=planned(cases))
+    assert fake_run.calls == []
+
+
+def test_cases_that_do_not_match_the_scenarios_stop_the_whole_run(fake_run, golden_window, tmp_path):
+    """配對檔的案件跟這個 split 的情境對不上（少了、多了、condition 不同）：整輪不跑。"""
+    cases = two_cases(golden_window)
+    with pytest.raises(real_compare.SelectionError, match="配對"):
+        real_compare.run("development", content_for(cases[:1], golden_window), tmp_path, expected=planned(cases))
+    assert fake_run.calls == []
+
+
+# ---------- 失敗照實保存 ----------
+
+def test_an_ai_failure_keeps_the_rule_output_and_stays_in_the_counts(fake_run, golden_window, tmp_path):
+    """AI 版出錯：規則版已經成功的輸出照樣保存；兩版的錯誤分開記；統計寫清楚計畫幾案、各版成功／失敗幾案。"""
+    cases = two_cases(golden_window)
+    fake_run.broken_methods.add(("M5-REAL-DEV-02", "llm"))
+    report = real_compare.run("development", content_for(cases, golden_window), tmp_path, expected=planned(cases))
+    second = report["cases"][1]
+    assert "error" not in second["results"]["rule_baseline"] and second["results"]["rule_baseline"]["method"] == "rule_baseline"
+    assert "500" in second["results"]["llm"]["error"]
+    summary = report["summary"]
+    assert summary["planned_cases"] == 2
+    assert summary["methods"]["rule_baseline"]["generated"] == 2 and summary["methods"]["rule_baseline"]["not_generated"] == []
+    assert summary["methods"]["llm"]["generated"] == 1 and summary["methods"]["llm"]["not_generated"] == ["M5-REAL-DEV-02"]
+    assert summary["methods"]["llm"]["planned"] == 2 and summary["paired_cases"] == 1
+
+
+def test_an_upstream_failure_counts_against_both_methods(fake_run, golden_window, tmp_path):
+    """上游建不起來（M5 沒辦法跑）：不從統計拿掉，兩版都算沒有產生。"""
+    cases = two_cases(golden_window)
+    fake_run.broken_upstream.add("M5-REAL-DEV-01")
+    report = real_compare.run("development", content_for(cases, golden_window), tmp_path, expected=planned(cases))
+    assert "500" in report["cases"][0]["upstream_error"] and "results" not in report["cases"][0]
+    summary = report["summary"]
+    assert summary["planned_cases"] == 2 and summary["upstream_failed"] == ["M5-REAL-DEV-01"]
+    assert all(summary["methods"][method]["not_generated"] == ["M5-REAL-DEV-01"] for method in compare.METHODS)
+
+
+# ---------- 鎖定組只能跑一次 ----------
+
+def test_the_holdout_run_keeps_a_journal_case_by_case(fake_run, golden_window, tmp_path):
+    """鎖定組一開始就留下執行紀錄（第一個案件之前），每個案件開始、做完都馬上存。"""
+    cases = two_cases(golden_window, "holdout")
+    real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True, expected=planned(cases))
+    lines = [json.loads(line) for line in (tmp_path / real_compare.HOLDOUT_JOURNAL).read_text(encoding="utf-8").splitlines()]
+    assert [line["kind"] for line in lines] == ["header", "started", "finished", "started", "finished"]
+    assert lines[0]["planned"] == ["M5-REAL-HOLD-01", "M5-REAL-HOLD-02"]
+    assert list(tmp_path.glob("*_real_holdout.json"))
+
+
+def test_the_holdout_cannot_start_again_once_it_has_started(fake_run, golden_window, tmp_path):
+    """已經開始過（有執行紀錄）：不能重新開始；沒有執行紀錄時不能用 --resume。"""
+    cases = two_cases(golden_window, "holdout")
+    content = content_for(cases, golden_window)
+    with pytest.raises(real_compare.RunRefused, match="resume"):
+        real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
+    (tmp_path / real_compare.HOLDOUT_JOURNAL).write_text(json.dumps({"kind": "header"}) + "\n", encoding="utf-8")
+    with pytest.raises(real_compare.RunRefused, match="已經開始過"):
+        real_compare.run("holdout", content, tmp_path, final_holdout=True, expected=planned(cases))
+    assert fake_run.calls == []
+
+
+def test_an_interrupted_holdout_never_regenerates_answers(fake_run, golden_window, tmp_path):
+    """
+    中斷後接著跑（--resume）：已經做完的案件直接沿用；開始了卻沒做完的案件（可能已經產生過答案）記成中斷、不重跑；
+    只跑還沒開始的。
+    """
+    cases = two_cases(golden_window, "holdout") + [make_case(3, golden_window, "holdout")]
+    done = {"comparison_case_id": "M5-REAL-HOLD-01", "results": {"rule_baseline": {"method": "rule_baseline"}}}
+    journal = [{"kind": "header", "planned": [case["comparison_case_id"] for case in cases]},
+               {"kind": "started", "comparison_case_id": "M5-REAL-HOLD-01"}, {"kind": "finished", "row": done},
+               {"kind": "started", "comparison_case_id": "M5-REAL-HOLD-02"}]
+    (tmp_path / real_compare.HOLDOUT_JOURNAL).write_text("".join(json.dumps(line) + "\n" for line in journal), encoding="utf-8")
+    report = real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True, resume=True,
+                              expected=planned(cases))
+    assert {case_id for case_id, _ in fake_run.calls} == {"M5-REAL-HOLD-03"}
+    rows = {row["comparison_case_id"]: row for row in report["cases"]}
+    assert rows["M5-REAL-HOLD-01"]["results"] == done["results"]
+    assert "中斷" in rows["M5-REAL-HOLD-02"]["upstream_error"]
+    assert report["summary"]["planned_cases"] == 3 and report["summary"]["upstream_failed"] == ["M5-REAL-HOLD-02"]
+
+
+def test_two_holdout_runs_at_once_are_refused(fake_run, golden_window, tmp_path):
+    """另一個鎖定組正在跑（執行紀錄被鎖住）：第二個不能跑。"""
+    cases = two_cases(golden_window, "holdout")
+    path = tmp_path / real_compare.HOLDOUT_JOURNAL
+    path.write_text(json.dumps({"kind": "header"}) + "\n", encoding="utf-8")
+    with path.open("a") as running:
+        fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(real_compare.RunRefused, match="正在跑"):
+            real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True, resume=True,
+                             expected=planned(cases))
+    assert fake_run.calls == []
 
 
 # ---------- 保護 ----------
 
-def test_refuses_without_a_database_or_with_the_demo_database(monkeypatch, capsys):
-    monkeypatch.setattr(db, "database_url", lambda: None)
+@pytest.mark.parametrize("url", [
+    "postgresql://user:secret@127.0.0.1:5432/rtu_platform",
+    "dbname=rtu_platform user=user password=secret host=127.0.0.1",
+    "postgresql://user:secret@127.0.0.1/rtu%5Fplatform",
+    "postgresql:///?dbname=rtu_platform&host=127.0.0.1&password=secret",
+])
+def test_the_demo_database_is_refused_in_every_connection_form(url, monkeypatch, capsys):
+    """展示資料庫用哪一種合法的連線寫法都要擋（用 PostgreSQL 自己的解析）；錯誤訊息不印連線密碼。"""
+    monkeypatch.setattr(db, "database_url", lambda: url)
     assert real_compare.main(["--split", "development"]) == 1
-    monkeypatch.setattr(db, "database_url", lambda: "postgresql://user:secret@127.0.0.1:5432/rtu_platform")
+    err = capsys.readouterr().err
+    assert "rtu_platform" in err and "secret" not in err
+
+
+@pytest.mark.parametrize("url", [None, "postgresql://user:secret@127.0.0.1:5432", "host=127.0.0.1 user=user"])
+def test_refuses_without_an_explicit_database_name(url, monkeypatch, capsys):
+    monkeypatch.setattr(db, "database_url", lambda: url)
     assert real_compare.main(["--split", "development"]) == 1
-    assert "rtu_platform" in capsys.readouterr().err
+    assert "secret" not in capsys.readouterr().err
 
 
 def test_holdout_needs_the_final_flag_and_runs_only_once(monkeypatch, tmp_path, capsys):
