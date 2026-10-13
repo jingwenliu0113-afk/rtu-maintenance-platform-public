@@ -5,12 +5,17 @@ M5 主管逐案審核（docs/05 第 9 節「需人工修改欄位比例」；組
 - 一份建議審一次。主管送出審完的五個欄位；改了哪些欄位由伺服器跟建議原本的內容比對算出（不靠前端、也不讓 AI 填），
   改了的欄位每一個都要寫理由；都沒改要明講「不用改」，沒改也留紀錄（changed_fields 是空的）。
 - 只有主管能送：系統帳號（AI）、技師、報修者一律 403（router 檢查）。紀錄只能新增（migration 010 的觸發器）。
+- 重送安全（跟 M5 其他會改資料的 API 一樣，docs/05 第 5.1 節）：一定要帶 Idempotency-Key；同一個人用同一個 key、
+  同樣內容重送，回傳第一次成功的結果、不多存一筆；同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
+  被擋下的請求（少了理由、找不到建議）不佔用 key，補好可以用同一個 key 再送（審核頁的 key 要重新整理才會換）。
 - 審核頁不透露哪一份是 AI：兩份叫「草稿 A／B」，順序依案件固定、各案不同（blind_order）。
-- 統計（summarize）審完才揭曉方法：各方法計畫幾份、審了幾份、沒審的是哪幾份、改了幾個欄位、修改比例、理由。
+- 統計（summarize）審完才揭曉方法：還有沒審的，只給進度（已審幾份／共幾份），不分方法、不列沒審的是哪幾份，
+  也不能另存——審到一半就分方法列，對照自己審過哪幾份就猜得出 A／B 哪份是 AI（組長 #96）。
+  全部審完才列各方法計畫幾份、審了幾份、改了幾個欄位、修改比例、理由。
 
 統計：
-    python -m app.modules.work_order.review                    # 最新一份 development 試跑結果
-    python -m app.modules.work_order.review --run <結果檔名> --write   # 另存 <結果檔名>_reviews.json
+    python -m app.modules.work_order.review                    # 最新一份 development 試跑結果（沒審完只印進度）
+    python -m app.modules.work_order.review --run <結果檔名> --write   # 審完才能另存 <結果檔名>_reviews.json
 """
 
 import argparse
@@ -74,8 +79,14 @@ def _invalid(fields: list[str], problem: str, message: str) -> ApiError:
 
 
 def save_review(case_id: str, decision_suggestion_id: str, fields: dict[str, Any], reasons: dict[str, str],
-                no_change_confirmed: bool, note: str | None, actor: Actor) -> dict[str, Any]:
-    """存一筆審核：比對出改了哪些欄位、檢查理由或「不用改」，一份建議只能審一次。回傳存下來的紀錄。"""
+                no_change_confirmed: bool, note: str | None, actor: Actor, idempotency_key: str) -> dict[str, Any]:
+    """
+    存一筆審核：比對出改了哪些欄位、檢查理由或「不用改」，一份建議只能審一次。回傳存下來的紀錄。
+    同一個人用同一個 Idempotency-Key、同樣內容重送：回傳第一次存下來的紀錄（不會回「已經審過」）。
+    """
+    request = {"operation": "suggestion_review", "case_id": str(case_id),
+               "decision_suggestion_id": str(decision_suggestion_id), "fields": fields, "reasons": reasons,
+               "no_change_confirmed": no_change_confirmed, "note": note}
     suggestion = store.get_suggestion(case_id, decision_suggestion_id)   # 找不到、或是別的案件的 → 404
     changed = [name for name, key in FIELDS.items() if not _same(name, suggestion.get(key), fields.get(name))]
     if changed:
@@ -92,17 +103,34 @@ def save_review(case_id: str, decision_suggestion_id: str, fields: dict[str, Any
         "reasons": {name: _text(reasons[name]) for name in changed},
         "note": _text(note) or None,
     }
+    fingerprint = store._fingerprint(request)
     try:
-        with db.connect() as conn:
+        with db.connect() as conn, conn.transaction():
+            # 先「佔住」這個 key（跟 M5 其他寫入一樣）；同一個 key 正在處理的話，會在這裡等它做完
+            claimed = conn.execute(
+                "INSERT INTO idempotency_keys (actor_id, idempotency_key, fingerprint) VALUES (%s, %s, %s) "
+                "ON CONFLICT DO NOTHING RETURNING 1", (actor.actor_id, idempotency_key, fingerprint)).fetchone()
+            if not claimed:
+                saved = conn.execute(
+                    "SELECT fingerprint, response FROM idempotency_keys WHERE actor_id = %s AND idempotency_key = %s",
+                    (actor.actor_id, idempotency_key)).fetchone()
+                if saved[0] != fingerprint:
+                    raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "這個 Idempotency-Key 已經用在不同的請求上",
+                                   module=MODULE)
+                return saved[1]
             row = conn.execute(
                 "INSERT INTO suggestion_reviews (review_id, decision_suggestion_id, case_id, reviewer_id, changed_fields, "
                 "edited, reasons, note) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING created_at",
                 (record["review_id"], record["decision_suggestion_id"], record["case_id"], record["reviewer_id"],
                  Jsonb(record["changed_fields"]), Jsonb(record["edited"]), Jsonb(record["reasons"]), record["note"]),
             ).fetchone()
+            result = {**record, "created_at": row[0].isoformat()}
+            conn.execute("UPDATE idempotency_keys SET status_code = 201, response = %s "
+                         "WHERE actor_id = %s AND idempotency_key = %s", (Jsonb(result), actor.actor_id, idempotency_key))
+            return result
     except psycopg.errors.UniqueViolation:
+        # 換了 key 再送同一份：整個交易撤回（key 也不佔），回「已經審過」
         raise ApiError(409, "ALREADY_REVIEWED", "這份建議已經審過了（一份只審一次）", module=MODULE) from None
-    return {**record, "created_at": row[0].isoformat()}
 
 
 def reviews_for(suggestion_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -132,11 +160,22 @@ def reviewable_cases(run: dict[str, Any]) -> list[dict[str, Any]]:
         "decision_suggestion_id" in (row.get("results") or {}).get(method, {}) for method in compare.METHODS)]
 
 
+DEFINITION = ("修改比例＝主管真的改了的欄位數 ÷（審了的份數 × 5 個欄位）。"
+              "標題、優先級、說明、建議處置、安全提醒各算一個欄位；多了空白、換行格式不同不算修改。")
+
+
 def summarize(run: dict[str, Any]) -> dict[str, Any]:
-    """統計（揭曉方法）：每個方法計畫幾份、審了幾份、沒審的、改了幾個欄位、修改比例、各欄位次數、理由。"""
+    """
+    統計。還有沒審的：只給進度 {complete: False, reviewed, total}，不分方法、不列哪幾份沒審（不然猜得出 A／B）。
+    全部審完：揭曉每個方法計畫幾份、審了幾份、改了幾個欄位、修改比例、各欄位次數、理由。
+    """
     cases = reviewable_cases(run)
     ids = [row["results"][method]["decision_suggestion_id"] for row in cases for method in compare.METHODS]
     saved = reviews_for(ids)
+    progress = {"reviewed": sum(item in saved for item in ids), "total": len(ids)}
+    if not ids or progress["reviewed"] < progress["total"]:
+        return {"complete": False, **progress, "definition": DEFINITION,
+                "note": "還有沒審的：全部審完才揭曉各方法的結果（審到一半就分方法列，會透露草稿 A／B 哪份是 AI）"}
     methods = {}
     for method in compare.METHODS:
         done = [(row, saved[row["results"][method]["decision_suggestion_id"]]) for row in cases
@@ -153,8 +192,7 @@ def summarize(run: dict[str, Any]) -> dict[str, Any]:
             "reasons": [{"case": row["comparison_case_id"], "field": field, "reason": item["reasons"][field]}
                         for row, item in done for field in item["changed_fields"]],
         }
-    return {"definition": "修改比例＝主管真的改了的欄位數 ÷（審了的份數 × 5 個欄位）；沒審的不算進分母，另外列出。"
-                          "標題、優先級、說明、建議處置、安全提醒各算一個欄位；多了空白、換行格式不同不算修改。",
+    return {"complete": True, **progress, "definition": DEFINITION,
             "methods": methods, "reviewers": sorted({item["reviewer_id"] for item in saved.values()})}
 
 
@@ -170,6 +208,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     summary = {"run": path.name, "summarized_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                **summarize(json.loads(path.read_text(encoding="utf-8")))}
+    if not summary["complete"]:
+        print(f"還沒審完：已審 {summary['reviewed']}／{summary['total']} 份；全部審完才揭曉各方法的結果")
+        if args.write:
+            print("沒有另存：全部審完才能另存統計", file=sys.stderr)
+            return 1
+        return 0
+    print(f"全部審完：{summary['reviewed']}／{summary['total']} 份")
     for method, item in summary["methods"].items():
         print(f"{method}：計畫 {item['planned']} 份、審了 {item['reviewed']} 份、改了 {item['changed_fields']} 個欄位、"
               f"修改比例 {item['edit_ratio']}、沒改 {item['no_change']} 份")

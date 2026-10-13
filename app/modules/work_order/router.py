@@ -339,16 +339,18 @@ def list_work_orders(case_state: CaseState | None = None,
 @router.post("/cases/{case_id}/decision-suggestions/{decision_suggestion_id}/reviews", response_model=SuccessEnvelope,
              status_code=201)
 def create_suggestion_review(case_id: str, decision_suggestion_id: str, body: SuggestionReviewRequest,
+                             idempotency_key: IdempotencyKey,
                              actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
     """
     主管審一份決策建議：送出審完的五個欄位，伺服器比對算出改了哪些欄位（改了要寫理由；都沒改要明講不用改，也留紀錄）。
     只有主管能送，系統帳號（AI）、技師、報修者一律 403：人工修改結果不能由 AI 代填。一份建議只能審一次（409）。
     建議找不到或屬於別的案件回 404。這是比較規則版和 AI 版用的紀錄，不會改工單或案件狀態。
+    要帶 Idempotency-Key：同一個 key、同樣內容重送回傳第一次的結果；同一個 key 換了內容回 409 IDEMPOTENCY_KEY_REUSED。
     """
     if actor.role != "supervisor":
         raise ApiError(403, "FORBIDDEN", "只有主管可以審核建議（人工修改結果不能由 AI 或其他角色代填）", module=MODULE)
     saved = review.save_review(case_id, decision_suggestion_id, body.fields.model_dump(), body.reasons,
-                               body.no_change_confirmed, body.note, actor)
+                               body.no_change_confirmed, body.note, actor, idempotency_key)
     return SuccessEnvelope(
         request_id=str(uuid4()), case_id=case_id, module="work_order_decision", status="success", data=saved,
         confidence=None, evidence=[], needs_human_review=False, warnings=[], model_version=RULES_VERSION,
