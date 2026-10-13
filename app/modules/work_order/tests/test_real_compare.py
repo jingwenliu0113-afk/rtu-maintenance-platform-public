@@ -25,6 +25,13 @@ from app.modules.knowledge.tests.synthetic_corpus import write_corpus
 from app.modules.work_order import agent, compare, real_compare
 
 FAULTS = ("oa_damper_stuck", "incorrect_economizer_setpoint", "supply_air_temperature_sensor_bias")
+ORIGINAL_PREFLIGHT = real_compare.preflight
+
+
+@pytest.fixture(autouse=True)
+def skip_preflight(monkeypatch):
+    """測試環境沒有 M4 模型檔和 Gemma：開跑前檢查另外測（test_preflight_*），其他測試先跳過。"""
+    monkeypatch.setattr(real_compare, "preflight", lambda: None)
 
 
 # ---------- 配對規則（假的資料來源） ----------
@@ -617,3 +624,56 @@ def test_holdout_needs_the_final_flag_and_runs_only_once(monkeypatch, tmp_path, 
     (tmp_path / "20261013T000000Z_real_holdout.json").write_text("{}", encoding="utf-8")
     assert real_compare.main(["--split", "holdout", "--final-holdout"]) == 1
     assert "只能跑一次" in capsys.readouterr().err
+
+
+# ---------- 開跑前檢查（10/13 v2 試跑踩雷：M4 檢索模型不在，M4 全部退回關鍵字版，整輪白跑） ----------
+
+def tags(*models):
+    return {"models": [{"name": name, "digest": digest} for name, digest in models]}
+
+
+@pytest.fixture
+def models_ok(monkeypatch):
+    from app.modules.knowledge import models
+    monkeypatch.setattr(models, "verify", lambda spec: spec.folder)
+
+
+def test_preflight_refuses_missing_m4_retrieval_models(monkeypatch):
+    """M4 的 embedding／reranker 模型檔不在或雜湊不對：不跑（不然 M4 會全部退回關鍵字版，上游就不是正式的）。"""
+    from app.modules.knowledge import models
+
+    def missing(spec):
+        raise models.ModelUnavailable(f"找不到 {spec.repo_id} 的模型檔", "MODEL_FILES_MISSING")
+    monkeypatch.setattr(models, "verify", missing)
+    with pytest.raises(real_compare.RunRefused, match="M4"):
+        ORIGINAL_PREFLIGHT()
+
+
+def test_preflight_refuses_when_gemma_is_off_or_a_different_version(models_ok, monkeypatch):
+    """Gemma 沒開、或 Ollama 裡的模型 digest 跟選定的不一樣：不跑（不然 AI 版會全部改用模板）。"""
+    def off(self, path, timeout):
+        raise llm.LLMUnavailable("連不上", code="LLM_UNAVAILABLE")
+    monkeypatch.setattr(llm.OllamaTransport, "get", off)
+    with pytest.raises(real_compare.RunRefused, match="Gemma"):
+        ORIGINAL_PREFLIGHT()
+    monkeypatch.setattr(llm.OllamaTransport, "get", lambda self, path, timeout: tags((llm.ACTIVE_MODEL, "0" * 64)))
+    with pytest.raises(real_compare.RunRefused, match="digest"):
+        ORIGINAL_PREFLIGHT()
+
+
+def test_preflight_passes_with_models_and_the_selected_gemma(models_ok, monkeypatch):
+    monkeypatch.setattr(llm.OllamaTransport, "get",
+                        lambda self, path, timeout: tags(("other:1b", "1" * 64), (llm.ACTIVE_MODEL, llm.ACTIVE_DIGEST)))
+    ORIGINAL_PREFLIGHT()
+
+
+def test_a_failed_preflight_runs_nothing(fake_run, golden_window, tmp_path, monkeypatch):
+    """開跑前檢查沒過：一個案件都不建、不寫執行紀錄（鎖定組也不會被算成跑過）。"""
+    def refuse():
+        raise real_compare.RunRefused("M4 檢索模型不能用")
+    monkeypatch.setattr(real_compare, "preflight", refuse)
+    cases = two_cases(golden_window, "holdout")
+    with pytest.raises(real_compare.RunRefused, match="M4"):
+        real_compare.run("holdout", content_for(cases, golden_window), tmp_path, final_holdout=True,
+                         expected=planned(cases))
+    assert fake_run.calls == [] and list(tmp_path.iterdir()) == []
