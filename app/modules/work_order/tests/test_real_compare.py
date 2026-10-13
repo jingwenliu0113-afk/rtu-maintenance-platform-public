@@ -527,7 +527,7 @@ def test_resume_refuses_changed_m4_or_m5_settings(fake_run, golden_window, tmp_p
     content = content_for(cases, golden_window)
     before = interrupt_first_run(fake_run, content, cases, tmp_path, ("M5-REAL-HOLD-02", "llm"))
     original = agent.PROMPT_VERSION
-    monkeypatch.setattr(agent, "PROMPT_VERSION", "m5-agent-prompt-v2")
+    monkeypatch.setattr(agent, "PROMPT_VERSION", original + "-changed")   # 跟第一次執行時不同的提示詞版本
     with pytest.raises(real_compare.RunRefused, match="封存.*m5_prompt_version|m5_prompt_version.*封存"):
         real_compare.run("holdout", content, tmp_path, final_holdout=True, resume=True, expected=planned(cases))
     assert fake_run.calls == before
