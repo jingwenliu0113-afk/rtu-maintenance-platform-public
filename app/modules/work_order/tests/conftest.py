@@ -19,15 +19,16 @@ from app.modules.work_order import agent, upstream
 
 
 def agree(agent_input):
-    """跟規則一致的合格建議：優先級用規則的下限、處置只用手冊支持的、三筆上游紀錄都引用。"""
+    """
+    跟規則一致的合格建議：優先級用規則的下限、處置只用手冊支持的。
+    提示詞 v2 起模型不輸出引用（三筆上游紀錄由系統附上），所以沒有 evidence_refs。
+    """
     upstream = agent_input["upstream"]
     return {
         "suggested_priority": agent_input["minimum_priority"],
         "suggested_title": "AI：檢查 RTU 設備狀況",
         "suggested_actions": list(upstream["knowledge_answer"]["supported_actions"]),
         "safety_notes": ["依現場核准 SOP 隔離設備後再檢查"],
-        "evidence_refs": [{"type": "record", "record_type": name, "id": record["id"], "version": record["version"]}
-                          for name, record in upstream.items()],
         "warnings": [],
     }
 
