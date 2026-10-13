@@ -1,0 +1,1110 @@
+{
+  "split": "holdout",
+  "images": 30,
+  "methods": {
+    "baseline": {
+      "model_version": "baseline-raw+tesseract-5.5.3+text-v1+regex-v2",
+      "warmup": {
+        "image_id": "M2-CLEAN-051",
+        "processing_ms": 132,
+        "wall_ms": 137
+      },
+      "metrics": {
+        "images": 30,
+        "readable_images": 20,
+        "unreadable_images": 10,
+        "alarm_accuracy": {
+          "successes": 0,
+          "total": 15,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.2039
+          ]
+        },
+        "alarm_wrong_outputs": 0,
+        "cer_line": {
+          "errors": 537,
+          "chars": 1445,
+          "rate": 0.3716
+        },
+        "cer_whole": {
+          "errors": 630,
+          "chars": 1565,
+          "rate": 0.4026
+        },
+        "cer_tesseract": {
+          "errors": 630,
+          "chars": 1565,
+          "rate": 0.4026
+        },
+        "reading_accuracy": {
+          "successes": 11,
+          "total": 60,
+          "rate": 0.1833,
+          "ci95": [
+            0.1056,
+            0.2992
+          ]
+        },
+        "reading_outcomes": {
+          "correct": 11,
+          "wrong": 13,
+          "missed": 36
+        },
+        "output_rate": {
+          "alarm_code": {
+            "successes": 0,
+            "total": 15,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.2039
+            ]
+          },
+          "readings": {
+            "successes": 24,
+            "total": 60,
+            "rate": 0.4,
+            "ci95": [
+              0.2857,
+              0.5263
+            ]
+          }
+        },
+        "readable_false_reject_rate": {
+          "successes": 0,
+          "total": 20,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.1611
+          ]
+        },
+        "unreadable_recall": {
+          "successes": 0,
+          "total": 10,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.2775
+          ]
+        },
+        "unreadable_precision": {
+          "successes": 0,
+          "total": 0,
+          "rate": null,
+          "ci95": [
+            null,
+            null
+          ]
+        },
+        "high_confidence_error_rate": {
+          "successes": 0,
+          "total": 30,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.1135
+          ],
+          "image_ids": []
+        },
+        "quality_matrix": {
+          "needs_recapture → readable": 8,
+          "readable → readable": 20,
+          "unrelated → readable": 2
+        },
+        "latency_ms": {
+          "median": 592.5,
+          "p95": 708,
+          "max": 2393
+        }
+      },
+      "failures": [
+        {
+          "image_id": "M2-CLEAN-051",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E18）",
+            "讀值讀錯：SAT 14.0C、OAD 48%"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-052",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E31）",
+            "讀值讀錯：RAT 23.0C"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-053",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "讀值讀錯：RAT 23.5C"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-054",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-055",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E18）",
+            "讀值讀錯：SAT 12.0C、OAD 48%"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-056",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E31）",
+            "讀值讀錯：RAT 25.0C"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-057",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "讀值讀錯：RAT 22.0C"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-058",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-059",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E18）",
+            "讀值讀錯：RAT 23.0C、OAD 48%"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-060",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E31）",
+            "讀值讀錯：SAT 14.0C、RAT 23.5C"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-022",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-023",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E18）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-024",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E31）",
+            "讀值讀錯：RAT 24.0C"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-026",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-027",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E18）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-028",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E31）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-030",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-021",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-022",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-023",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-024",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-025",
+          "kind": "negative",
+          "truth_status": "unrelated",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 unrelated，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-026",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-027",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-028",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-029",
+          "kind": "negative",
+          "truth_status": "needs_recapture",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 needs_recapture，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-NEG-030",
+          "kind": "negative",
+          "truth_status": "unrelated",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "應判 unrelated，卻當成可讀"
+          ],
+          "warnings": [
+            "baseline：未做品質檢查、螢幕定位與前處理，辨識結果請人工對照原圖確認。"
+          ]
+        }
+      ]
+    },
+    "improved": {
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
+      "warmup": {
+        "image_id": "M2-CLEAN-051",
+        "processing_ms": 358,
+        "wall_ms": 359
+      },
+      "metrics": {
+        "images": 30,
+        "readable_images": 20,
+        "unreadable_images": 10,
+        "alarm_accuracy": {
+          "successes": 10,
+          "total": 15,
+          "rate": 0.6667,
+          "ci95": [
+            0.4171,
+            0.8482
+          ]
+        },
+        "alarm_wrong_outputs": 0,
+        "cer_line": {
+          "errors": 345,
+          "chars": 1445,
+          "rate": 0.2388
+        },
+        "cer_whole": {
+          "errors": 565,
+          "chars": 1565,
+          "rate": 0.361
+        },
+        "cer_tesseract": {
+          "errors": 635,
+          "chars": 1565,
+          "rate": 0.4058
+        },
+        "reading_accuracy": {
+          "successes": 45,
+          "total": 60,
+          "rate": 0.75,
+          "ci95": [
+            0.6277,
+            0.8422
+          ]
+        },
+        "reading_outcomes": {
+          "correct": 45,
+          "wrong": 0,
+          "missed": 15
+        },
+        "output_rate": {
+          "alarm_code": {
+            "successes": 10,
+            "total": 15,
+            "rate": 0.6667,
+            "ci95": [
+              0.4171,
+              0.8482
+            ]
+          },
+          "readings": {
+            "successes": 45,
+            "total": 60,
+            "rate": 0.75,
+            "ci95": [
+              0.6277,
+              0.8422
+            ]
+          }
+        },
+        "readable_false_reject_rate": {
+          "successes": 5,
+          "total": 20,
+          "rate": 0.25,
+          "ci95": [
+            0.1119,
+            0.4687
+          ]
+        },
+        "unreadable_recall": {
+          "successes": 10,
+          "total": 10,
+          "rate": 1.0,
+          "ci95": [
+            0.7225,
+            1.0
+          ]
+        },
+        "unreadable_precision": {
+          "successes": 10,
+          "total": 15,
+          "rate": 0.6667,
+          "ci95": [
+            0.4171,
+            0.8482
+          ]
+        },
+        "high_confidence_error_rate": {
+          "successes": 0,
+          "total": 30,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.1135
+          ],
+          "image_ids": []
+        },
+        "quality_matrix": {
+          "needs_recapture → needs_recapture": 7,
+          "needs_recapture → unrelated": 1,
+          "readable → needs_recapture": 4,
+          "readable → readable": 15,
+          "readable → unrelated": 1,
+          "unrelated → needs_recapture": 2
+        },
+        "latency_ms": {
+          "median": 360.5,
+          "p95": 775,
+          "max": 1068
+        }
+      },
+      "failures": [
+        {
+          "image_id": "M2-PHONE-023",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（cropped）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "畫面被裁切，請把整個螢幕完整框進照片再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-024",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（cropped,too_small）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "畫面被裁切，請把整個螢幕完整框進照片再拍。",
+            "螢幕在照片裡太小，請靠近一點，讓螢幕占照片的大部分再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-027",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-028",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-030",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "unrelated",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 unrelated（無細項）"
+          ],
+          "warnings": [
+            "這張照片不像設備畫面，未輸出任何辨識結果，也不會送給後續模組（docs/02 第 10 節）。",
+            "照片裡看不到設備螢幕，請改拍設備的控制面板或顯示畫面。"
+          ]
+        }
+      ]
+    },
+    "improved_no_threshold": {
+      "model_version": "improved+screen-v2+quality-v4+pre-v4+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-none",
+      "warmup": {
+        "image_id": "M2-CLEAN-051",
+        "processing_ms": 363,
+        "wall_ms": 364
+      },
+      "metrics": {
+        "images": 30,
+        "readable_images": 20,
+        "unreadable_images": 10,
+        "alarm_accuracy": {
+          "successes": 10,
+          "total": 15,
+          "rate": 0.6667,
+          "ci95": [
+            0.4171,
+            0.8482
+          ]
+        },
+        "alarm_wrong_outputs": 0,
+        "cer_line": {
+          "errors": 345,
+          "chars": 1445,
+          "rate": 0.2388
+        },
+        "cer_whole": {
+          "errors": 565,
+          "chars": 1565,
+          "rate": 0.361
+        },
+        "cer_tesseract": {
+          "errors": 635,
+          "chars": 1565,
+          "rate": 0.4058
+        },
+        "reading_accuracy": {
+          "successes": 45,
+          "total": 60,
+          "rate": 0.75,
+          "ci95": [
+            0.6277,
+            0.8422
+          ]
+        },
+        "reading_outcomes": {
+          "correct": 45,
+          "wrong": 0,
+          "missed": 15
+        },
+        "output_rate": {
+          "alarm_code": {
+            "successes": 10,
+            "total": 15,
+            "rate": 0.6667,
+            "ci95": [
+              0.4171,
+              0.8482
+            ]
+          },
+          "readings": {
+            "successes": 45,
+            "total": 60,
+            "rate": 0.75,
+            "ci95": [
+              0.6277,
+              0.8422
+            ]
+          }
+        },
+        "readable_false_reject_rate": {
+          "successes": 5,
+          "total": 20,
+          "rate": 0.25,
+          "ci95": [
+            0.1119,
+            0.4687
+          ]
+        },
+        "unreadable_recall": {
+          "successes": 10,
+          "total": 10,
+          "rate": 1.0,
+          "ci95": [
+            0.7225,
+            1.0
+          ]
+        },
+        "unreadable_precision": {
+          "successes": 10,
+          "total": 15,
+          "rate": 0.6667,
+          "ci95": [
+            0.4171,
+            0.8482
+          ]
+        },
+        "high_confidence_error_rate": {
+          "successes": 0,
+          "total": 30,
+          "rate": 0.0,
+          "ci95": [
+            0.0,
+            0.1135
+          ],
+          "image_ids": []
+        },
+        "quality_matrix": {
+          "needs_recapture → needs_recapture": 7,
+          "needs_recapture → unrelated": 1,
+          "readable → needs_recapture": 4,
+          "readable → readable": 15,
+          "readable → unrelated": 1,
+          "unrelated → needs_recapture": 2
+        },
+        "latency_ms": {
+          "median": 382.0,
+          "p95": 787,
+          "max": 1077
+        }
+      },
+      "failures": [
+        {
+          "image_id": "M2-PHONE-023",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（cropped）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "畫面被裁切，請把整個螢幕完整框進照片再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-024",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（cropped,too_small）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "畫面被裁切，請把整個螢幕完整框進照片再拍。",
+            "螢幕在照片裡太小，請靠近一點，讓螢幕占照片的大部分再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-027",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-028",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-030",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "unrelated",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 unrelated（無細項）"
+          ],
+          "warnings": [
+            "這張照片不像設備畫面，未輸出任何辨識結果，也不會送給後續模組（docs/02 第 10 節）。",
+            "照片裡看不到設備螢幕，請改拍設備的控制面板或顯示畫面。"
+          ]
+        }
+      ]
+    },
+    "improved_manual_screen": {
+      "model_version": "improved+screen-manual+quality-v4+pre-v4+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v2+thr-v4",
+      "warmup": {
+        "image_id": "M2-CLEAN-051",
+        "processing_ms": 242,
+        "wall_ms": 244
+      },
+      "metrics": {
+        "images": 30,
+        "readable_images": 20,
+        "unreadable_images": 10,
+        "alarm_accuracy": {
+          "successes": 10,
+          "total": 15,
+          "rate": 0.6667,
+          "ci95": [
+            0.4171,
+            0.8482
+          ]
+        },
+        "alarm_wrong_outputs": 1,
+        "cer_line": {
+          "errors": 238,
+          "chars": 1445,
+          "rate": 0.1647
+        },
+        "cer_whole": {
+          "errors": 286,
+          "chars": 1565,
+          "rate": 0.1827
+        },
+        "cer_tesseract": {
+          "errors": 331,
+          "chars": 1565,
+          "rate": 0.2115
+        },
+        "reading_accuracy": {
+          "successes": 41,
+          "total": 60,
+          "rate": 0.6833,
+          "ci95": [
+            0.5577,
+            0.7869
+          ]
+        },
+        "reading_outcomes": {
+          "correct": 41,
+          "wrong": 2,
+          "missed": 17
+        },
+        "output_rate": {
+          "alarm_code": {
+            "successes": 11,
+            "total": 15,
+            "rate": 0.7333,
+            "ci95": [
+              0.4805,
+              0.891
+            ]
+          },
+          "readings": {
+            "successes": 43,
+            "total": 60,
+            "rate": 0.7167,
+            "ci95": [
+              0.5923,
+              0.8149
+            ]
+          }
+        },
+        "readable_false_reject_rate": {
+          "successes": 3,
+          "total": 20,
+          "rate": 0.15,
+          "ci95": [
+            0.0524,
+            0.3604
+          ]
+        },
+        "unreadable_recall": {
+          "successes": 10,
+          "total": 10,
+          "rate": 1.0,
+          "ci95": [
+            0.7225,
+            1.0
+          ]
+        },
+        "unreadable_precision": {
+          "successes": 10,
+          "total": 13,
+          "rate": 0.7692,
+          "ci95": [
+            0.4974,
+            0.9182
+          ]
+        },
+        "high_confidence_error_rate": {
+          "successes": 1,
+          "total": 30,
+          "rate": 0.0333,
+          "ci95": [
+            0.0059,
+            0.1667
+          ],
+          "image_ids": [
+            "M2-PHONE-030"
+          ]
+        },
+        "quality_matrix": {
+          "needs_recapture → needs_recapture": 8,
+          "readable → needs_recapture": 3,
+          "readable → readable": 17,
+          "unrelated → needs_recapture": 2
+        },
+        "latency_ms": {
+          "median": 238.0,
+          "p95": 401,
+          "max": 1549
+        }
+      },
+      "failures": [
+        {
+          "image_id": "M2-CLEAN-054",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "needs_review",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "沒有讀到警報列（ALARM），無法判斷有沒有警報，請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-CLEAN-058",
+          "kind": "clean_generated",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "needs_review",
+          "problems": [
+            "警報碼沒輸出（答案 E05）"
+          ],
+          "warnings": [
+            "沒有讀到警報列（ALARM），無法判斷有沒有警報，請人工對照原圖確認。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-025",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "needs_review",
+          "problems": [
+            "讀值讀錯：SAT 14.8C"
+          ],
+          "warnings": [
+            "畫面是斜拍的，已做透視校正，請人工確認警報碼與讀值。",
+            "讀到「ALARM」但後面的代碼讀不懂，未輸出警報碼（不以規則猜測），請人工對照原圖輸入。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-027",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（too_small）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "螢幕在照片裡太小，請靠近一點，讓螢幕占照片的大部分再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-028",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-029",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "needs_recapture",
+          "envelope_status": "needs_review",
+          "problems": [
+            "可讀照片被判成 needs_recapture（blur）"
+          ],
+          "warnings": [
+            "照片品質不足，未輸出警報碼與讀值，請依建議重拍（docs/02 第 5.3 節）。",
+            "照片模糊，請拿穩手機、點一下螢幕對焦後再拍。"
+          ]
+        },
+        {
+          "image_id": "M2-PHONE-030",
+          "kind": "phone_recapture",
+          "truth_status": "readable",
+          "output_status": "readable",
+          "envelope_status": "success",
+          "problems": [
+            "警報碼讀錯：E23（答案 E05），而且沒有標示",
+            "讀值讀錯：OAD 5%"
+          ],
+          "warnings": []
+        }
+      ],
+      "manual_screen_fallbacks": []
+    }
+  },
+  "run": {
+    "finished_at": "2026-10-13T03:17:54+00:00",
+    "platform": "darwin",
+    "engine": "tesseract-5.5.3",
+    "thresholds": {
+      "alarm_code": 0.0,
+      "reading": 0.0,
+      "version": "thr-v4"
+    }
+  },
+  "relative_improvement": {
+    "alarm_relative": null,
+    "alarm_absolute_change": 0.6667,
+    "cer_relative": 0.1033,
+    "passed": true
+  }
+}
