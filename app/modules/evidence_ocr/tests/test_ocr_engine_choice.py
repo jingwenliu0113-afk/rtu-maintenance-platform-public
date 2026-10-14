@@ -5,22 +5,28 @@
     pytest app/modules/evidence_ocr/tests/test_ocr_engine_choice.py -q
 """
 
+import shutil
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from app.modules.evidence_ocr import improved, paddle_engine, quality, screen
+from app.modules.evidence_ocr.image_files import decode_image
 from app.modules.evidence_ocr.ocr_engine import OcrOutput, OcrWord
 from app.modules.evidence_ocr.tests.m2_images import panel_photo
 from app.modules.evidence_ocr.tests.test_improved import fake_ocr
 
 PADDLE_ENGINE = "paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1"
+# Paddle 讀字器本身回的版本（沒有形近字修正；修正在改良版做，版本由改良版補上 +fieldfix-v1）
+PADDLE_READER = PADDLE_ENGINE.removesuffix("+fieldfix-v1")
 
 
 @pytest.fixture
 def paddle_mode(monkeypatch):
     """RTU_OCR_ENGINE=paddle，Paddle 讀字器換成假的（回傳同一組字，引擎版本寫 Paddle）。記錄呼叫次數。"""
     monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
-    reader = fake_ocr(engine=PADDLE_ENGINE)
+    reader = fake_ocr(engine=PADDLE_READER)
     monkeypatch.setattr(paddle_engine, "default_reader", lambda: reader)
     monkeypatch.setattr(paddle_engine, "configured_version", lambda: PADDLE_ENGINE)
     return reader
@@ -101,7 +107,7 @@ def test_text_screen_from_equipment_words():
 
 
 def test_text_screen_failure_keeps_the_original_result():
-    """備援讀字出錯（例如 Paddle 壞了）→ 回 None，不影響原本的結果。"""
+    """傳進來的讀字函式出錯 → 回 None，不影響原本的結果（Paddle 本身壞了另外處理，見 test_paddle_failure_in_text_screen_*）。"""
     def broken(pixels):
         raise RuntimeError("paddle broken")
     assert improved.find_screen_by_text(np.zeros((100, 100, 3), np.uint8), read=broken) is None
@@ -147,3 +153,122 @@ def test_blank_photo_does_not_try_text_screen(paddle_mode, monkeypatch):
     monkeypatch.setattr(improved, "find_screen_by_text", lambda pixels: called.append(1))
     result = run(np.zeros((960, 1280, 3), np.uint8))
     assert result.data["quality_issues"] == ["blank"] and not called
+
+
+# ---------------------------------------------------------------------------
+# 組長 10/14（PR #99 複查）第 1 點：Paddle 故障退回 Tesseract 時，要恢復 Tesseract 的完整管線
+# （點陣重辨識、Tesseract 的模糊門檻與信心門檻），版本照實記。
+# 之前只把讀字器換成 Tesseract，Paddle 的設定（不重認、門檻）照用：M2-CLEAN-001 的 SAT 12.0 輸出成 12.8。
+# ---------------------------------------------------------------------------
+
+def broken_paddle(monkeypatch):
+    """RTU_OCR_ENGINE=paddle，但 Paddle 一讀字就出錯。回傳呼叫次數的清單。"""
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    calls = []
+
+    def read(pixels):
+        calls.append(pixels.shape)
+        raise RuntimeError("paddle crashed")
+
+    monkeypatch.setattr(paddle_engine, "default_reader", lambda: read)
+    monkeypatch.setattr(paddle_engine, "configured_version", lambda: PADDLE_ENGINE)
+    return calls
+
+
+def test_paddle_failure_runs_the_full_tesseract_pipeline(monkeypatch):
+    """Paddle 出錯 → 整張照片改走 Tesseract 管線：做點陣重認、品質 quality-v5、psm6、Tesseract 門檻檔；版本標 +fallback。"""
+    paddle_calls = broken_paddle(monkeypatch)
+    tesseract = fake_ocr()
+    monkeypatch.setattr(improved, "_default_ocr", tesseract)
+    rereads = []
+    monkeypatch.setattr(improved, "reread_fields", lambda image, words: rereads.append(1) or (list(words), []))
+    result = run()
+    assert paddle_calls and tesseract.calls and rereads
+    assert "+tesseract-5.5.0+fallback+psm6+" in result.model_version
+    assert f"+{quality.QUALITY_VERSION}+" in result.model_version
+    assert result.model_version.endswith("+" + improved.load_thresholds().version)
+    assert result.data["text_source"]["engine"] == "tesseract-5.5.0+fallback"
+    assert result.data["tesseract_text"] == result.data["raw_text"]
+    assert "paddle crashed" in result.details["engine_fallback"]["error"]
+    assert result.details["engine_fallback"]["from"] == PADDLE_ENGINE
+
+
+def test_paddle_failure_in_text_screen_also_falls_back(monkeypatch):
+    """找不到螢幕、用整張照片讀字推螢幕框時 Paddle 出錯 → 一樣整張改走 Tesseract（Tesseract 不推螢幕框，照樣要求重拍）。"""
+    broken_paddle(monkeypatch)
+    monkeypatch.setattr(improved, "_default_ocr", fake_ocr())
+    monkeypatch.setattr(screen, "find_screen", lambda pixels: screen.ScreenResult(quad=None, text_marks=0,
+                                                                                  char_height=0.0, candidates=0))
+
+    def whole_photo_broken(pixels):
+        raise RuntimeError("paddle crashed")
+
+    monkeypatch.setattr(paddle_engine, "whole_photo_reader", lambda: whole_photo_broken)
+    result = run()
+    assert result.data["quality_status"] == "needs_recapture"
+    assert "+tesseract-" in result.model_version and "+fallback+" in result.model_version
+    assert f"+{quality.QUALITY_VERSION}+" in result.model_version and improved.TEXT_SCREEN_VERSION not in result.model_version
+
+
+def test_paddle_failure_keeps_the_manual_screen_region(monkeypatch):
+    """人工框選螢幕時 Paddle 出錯 → Tesseract 用同一個人工框，screen_source 仍是 manual。"""
+    broken_paddle(monkeypatch)
+    monkeypatch.setattr(improved, "_default_ocr", fake_ocr())
+    photo, corners = panel_photo()
+    result = run(photo, screen_region=np.float32(corners))
+    assert result.data["screen_source"] == "manual"
+    assert f"+{improved.MANUAL_SCREEN_VERSION}+" in result.model_version and "+fallback+" in result.model_version
+
+
+def test_paddle_failure_on_a_development_photo_matches_tesseract_mode(monkeypatch):
+    """
+    真的 Tesseract、開發照片 M2-CLEAN-001（組長用這張重現：SAT 12.0 被輸出成 12.8、RAT 22.0 變 22.6）：
+    Paddle 出錯退回後，輸出要跟 Tesseract 模式完全一樣（SAT 12.0、RAT 22.0），只差版本多 +fallback。
+    """
+    if not shutil.which("tesseract"):
+        pytest.skip("沒有安裝 Tesseract")
+    path = Path(__file__).resolve().parents[4] / "data_factory/releases/draft-v001/m2/images/clean/m2_clean_001.png"
+    pixels = decode_image(path.read_bytes())
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    expected = run(pixels)
+    broken_paddle(monkeypatch)
+    result = run(pixels)
+    values = {reading["name"]: reading["value"] for reading in result.data["readings"]}
+    assert values["SAT"] == 12.0 and values["RAT"] == 22.0
+    assert result.data["readings"] == expected.data["readings"]
+    assert result.data["recognized_text"] == expected.data["recognized_text"]
+    assert result.model_version == expected.model_version.replace("+psm6+", "+fallback+psm6+")
+
+
+# ---------------------------------------------------------------------------
+# 組長 10/14 第 2 點：raw_text 保留 OCR 原文。Paddle 讀到「0ad 35 x」時，raw_text 照原文，
+# 形近字修正（fieldfix-v1）的結果只放在 recognized_text，每個改過的字記在 text_rereads（原字、修正後、方法）。
+# ---------------------------------------------------------------------------
+
+def test_paddle_raw_text_keeps_the_original_and_fixes_are_recorded(monkeypatch):
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    lines = [["RTU", "CONTROL"], ["ALARM", "E07"], ["SAT", "12.4", "C"], ["0ad", "35", "x"]]
+    monkeypatch.setattr(paddle_engine, "default_reader", lambda: fake_ocr(lines, engine=PADDLE_READER))
+    monkeypatch.setattr(paddle_engine, "configured_version", lambda: PADDLE_ENGINE)
+    result = run()
+    data = result.data
+    assert "0ad 35 x" in data["raw_text"]
+    assert "OAD 35 %" in data["recognized_text"] and "0ad" not in data["recognized_text"]
+    assert {"name": "OAD", "value": 35, "unit": "%"}.items() <= next(
+        r for r in data["readings"] if r["name"] == "OAD").items()
+    fixes = {item["field"]: item for item in data["text_rereads"]}
+    assert set(fixes) == {"OAD.name", "OAD.unit"}
+    assert (fixes["OAD.name"]["engine_text"], fixes["OAD.name"]["candidate_text"]) == ("0ad", "OAD")
+    assert (fixes["OAD.unit"]["engine_text"], fixes["OAD.unit"]["candidate_text"]) == ("x", "%")
+    assert all(item["method"] == paddle_engine.FIELD_FIX_VERSION and item["adopted"] for item in fixes.values())
+    assert fixes["OAD.name"]["position"] == {"line": 3, "word": 0}
+    assert data["text_source"]["reread"] == paddle_engine.FIELD_FIX_VERSION
+    assert data["text_source"]["engine"] == PADDLE_ENGINE
+    # model_version 跟修正前同一個字串（形近字修正本來就寫在引擎那一段；沒有點陣重認 → reread-none）
+    assert f"+{PADDLE_ENGINE}+reread-none+" in result.model_version
+
+
+def test_paddle_without_fixes_has_no_reread_records(paddle_mode):
+    result = run()
+    assert result.data["text_rereads"] == [] and result.data["text_source"]["reread"] is None
+    assert result.data["raw_text"] == result.data["recognized_text"]

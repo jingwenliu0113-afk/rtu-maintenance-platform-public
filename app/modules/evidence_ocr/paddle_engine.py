@@ -19,8 +19,10 @@ paddleocr 要到真的讀字時才 import，沒裝 Paddle 的環境照樣能跑�
   - 模型：PP-OCRv6_small 找字＋認字。官方 PP-OCRv6（2026-06）明寫強化數碼顯示屏、點陣字元；
     development＋補拍 86 組比較 v5 mobile、v5 微調、v6 tiny／small／medium，v6 small 讀對最多、沒有讀錯、速度第二快。
   - 讀字前縮成 0.45 倍：改良版轉正後為了 Tesseract 把字放大到 40 像素高，對 Paddle 太大太慢；0.6／0.45／0.35 比較，0.45 最好。
-  - 讀值名稱、單位的形近字修正（fieldfix-v1，見 fix_field_words）。
-  - Paddle 出任何錯就退回 Tesseract（with_fallback），版本字串加 "+fallback"。
+  - 讀值名稱、單位的形近字修正（fieldfix-v1，見 fix_field_words）：由改良版在讀字之後做，
+    PaddleReader 回的 raw_text 和字一律是 Paddle 原文（組長 10/14 第 2 點）。
+  - Paddle 出錯時由改良版（improved.run_improved）整張照片改走 Tesseract 的完整管線（組長 10/14 第 1 點），
+    這個檔案不自己退回。
 """
 
 import os
@@ -139,33 +141,58 @@ class PaddleReader:
             for line, texts, boxes in zip(lines, result["text_word"], result["text_word_boxes"]):
                 line.word_spans = [(text, round(x0 / self.scale), round(x1 / self.scale))
                                    for text, x0, x1 in word_spans_from_paddle(texts, boxes)]
-        words = fix_field_words(lines_to_words(lines))
-        return OcrOutput(words=words, raw_text=_join_rows(words), engine_version=self.version + "+" + FIELD_FIX_VERSION)
+        words = lines_to_words(lines)
+        # 原文照 Paddle 讀到的，不做形近字修正（修正由改良版做、另外記，raw_text 才是真正的 OCR 原文）
+        return OcrOutput(words=words, raw_text=_join_rows(words), engine_version=self.version)
 
 
 # Paddle 常把讀值的名稱、單位讀成形狀很像的字，解析規則（parsing.py，跟 Tesseract 共用）
 # 就認不出那一欄。只在 Paddle 的輸出裡、而且只在「名稱 數字 單位」這個位置改回來，不動共用的解析規則。
 # development：PHONE-001「0ad 35 x」、PHONE-006「OAD 5 x」、PHONE-010「08D 5 x」（點陣重認關掉後 OAD 都因此沒輸出）。
+# 改過的字由改良版記進 data.text_rereads（method 寫這個版本），raw_text 保留原字。
 FIELD_FIX_VERSION = "fieldfix-v1"
 _LABEL_LOOKALIKE = str.maketrans({"0": "O", "8": "A", "5": "S", "Q": "O"})
 _UNIT_LOOKALIKE = {"x": "%", "X": "%", "×": "%", "c": "C", "€": "C"}
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?$")
 
 
-def fix_field_words(words: list[OcrWord]) -> list[OcrWord]:
+def fix_field_words(words: list[OcrWord]) -> tuple[list[OcrWord], list[dict[str, Any]]]:
     """
     「名稱 數字 單位」三個字連在一起時：名稱換掉形狀像的字（0→O、8→A、5→S、Q→O，大小寫不管）後是 SAT／RAT／OAD 就改成它；
     緊接在數字後面的單位是 x、×（→ %）或 c、€（→ C）就改掉。其他字一律不動（不會把一般的 0 改成 O）。
+
+    回傳 (改過的字清單, 每個改過的字一筆紀錄)。words 本身不會被改。紀錄跟 improved.reread_fields 同一種格式，
+    改良版會轉成 data.text_rereads：
+        field             "OAD.name"（名稱）或 "OAD.unit"（單位）
+        index             第幾個字（words 的索引）
+        engine_text、engine_confidence   Paddle 原本讀到的字和信心
+        candidate_text    修正後的字
+        confidence        修正後用的信心（形近字修正不另外算信心，沿用 Paddle 的）
+        bbox              這個字的框
+        adopted           一定是 True（有改才記）
+        method            FIELD_FIX_VERSION
     """
     fixed = list(words)
+    log: list[dict[str, Any]] = []
+
+    def change(index: int, field_name: str, text: str) -> None:
+        """第 index 個字換成 text（位置、信心不變），記一筆紀錄。"""
+        word = fixed[index]
+        if word.text == text:
+            return
+        fixed[index] = replace(word, text=text)
+        log.append({"field": field_name, "index": index, "engine_text": word.text,
+                    "engine_confidence": word.confidence, "candidate_text": text, "confidence": word.confidence,
+                    "bbox": list(word.bbox), "adopted": True, "method": FIELD_FIX_VERSION})
+
     for i in range(len(fixed) - 1):
         label = fixed[i].text.upper().translate(_LABEL_LOOKALIKE)
         if label not in ("SAT", "RAT", "OAD") or not _NUMBER.match(fixed[i + 1].text):
             continue
-        fixed[i] = replace(fixed[i], text=label)
+        change(i, f"{label}.name", label)
         if i + 2 < len(fixed) and fixed[i + 2].text in _UNIT_LOOKALIKE:
-            fixed[i + 2] = replace(fixed[i + 2], text=_UNIT_LOOKALIKE[fixed[i + 2].text])
-    return fixed
+            change(i + 2, f"{label}.unit", _UNIT_LOOKALIKE[fixed[i + 2].text])
+    return fixed, log
 
 
 def lines_to_words(lines: list[PaddleLine]) -> list[OcrWord]:
@@ -249,37 +276,15 @@ def _join_rows(words: list[OcrWord]) -> str:
     return "\n".join(" ".join(row) for row in rows.values())
 
 
-def with_fallback(primary: Callable[[np.ndarray], OcrOutput],
-                  fallback: Callable[[np.ndarray], OcrOutput]) -> Callable[[np.ndarray], OcrOutput]:
-    """
-    先用 primary（Paddle）讀；出任何錯就改用 fallback（Tesseract），版本字串加上 "+fallback"，
-    並把錯誤記在 read.fallbacks（評估時列出哪幾張退回）。
-    """
-    def read(pixels: np.ndarray) -> OcrOutput:
-        try:
-            return primary(pixels)
-        except Exception as error:  # Paddle 任何錯誤都退回 Tesseract，不讓辨識中斷
-            read.fallbacks.append(f"{type(error).__name__}: {error}")
-            output = fallback(pixels)
-            output.engine_version = f"{output.engine_version}+fallback"
-            return output
-
-    read.fallbacks = []
-    return read
-
-
 # ---------- 改良版用的共用讀字器（模型只載入一次） ----------
 
 _READERS: dict[str, Callable[[np.ndarray], OcrOutput]] = {}
 
 
 def default_reader() -> Callable[[np.ndarray], OcrOutput]:
-    """改良版正常辨識用：0.45 倍、用字位置切字；Paddle 出錯退回 Tesseract（版面模式 6，跟改良版一樣）。"""
+    """改良版正常辨識用：0.45 倍、用字位置切字。出錯會丟出原本的例外，由改良版整張改走 Tesseract 管線。"""
     if "default" not in _READERS:
-        from app.modules.evidence_ocr import ocr_engine
-        _READERS["default"] = with_fallback(
-            PaddleReader(scale=READ_SCALE, word_boxes=True),
-            lambda image: ocr_engine.run_tesseract(image, page_segmentation_mode=ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE))
+        _READERS["default"] = PaddleReader(scale=READ_SCALE, word_boxes=True)
     return _READERS["default"]
 
 
@@ -291,7 +296,10 @@ def whole_photo_reader() -> Callable[[np.ndarray], OcrOutput]:
 
 
 def configured_version() -> str:
-    """還沒讀字（照片在讀字前就被擋下）時 model_version 要寫的引擎版本：跟 PaddleReader 讀過之後的版本字串同一個格式。"""
+    """
+    改良版 Paddle 模式的引擎那一段版本：PaddleReader 的版本再加上形近字修正（fieldfix-v1）。
+    還沒讀字（照片在讀字前就被擋下）時 model_version 也寫這個。
+    """
     version = f"{paddle_version()}+{DETECTION_MODEL}+{RECOGNITION_MODEL}"
     rec_dir = os.environ.get(REC_MODEL_DIR_ENV)
     if rec_dir:

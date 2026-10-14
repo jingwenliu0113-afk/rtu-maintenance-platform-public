@@ -135,7 +135,7 @@ set RTU_OCR_ENGINE=paddle
 ```
 
 第一次讀字會自動下載模型（PP-OCRv6_small_det、PP-OCRv6_small_rec）；要放在指定資料夾就設 `RTU_PADDLE_MODEL_DIR`。
-Paddle 出任何錯會退回 Tesseract（版本字串加 `+fallback`）。validation 比較見 REPORT 第 11 節；**Mac 上的速度還沒量**。
+Paddle 出任何錯，整張照片會從頭改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻和信心門檻，版本字串跟 Tesseract 模式一樣、引擎那一段多 `+fallback`；錯誤記在紀錄的 `details.engine_fallback`）。`raw_text` 是 Paddle 原文，形近字修正只放進 `recognized_text`，改過的字記在 `text_rereads`（`method` 是 `fieldfix-v1`）。validation 比較見 REPORT 第 11 節；**Mac 上的速度還沒量**。
 
 評估（Windows 命令提示字元，專案根目錄、已啟用 `.venv`）：
 

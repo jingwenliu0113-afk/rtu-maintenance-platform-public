@@ -206,19 +206,6 @@ def _default_ocr(image: np.ndarray) -> OcrOutput:
     return ocr_engine.run_tesseract(image, page_segmentation_mode=ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE)
 
 
-def _engine_version(ocr: OcrFunction | None) -> str:
-    """OCR 引擎版本；被擋下來沒有跑 OCR 時也要寫進 model_version，所以另外查。查不到（沒裝、測試用假的）就寫 unknown。"""
-    if ocr is not None:
-        return "ocr-injected"
-    if ocr_engine_choice() == "paddle":
-        from app.modules.evidence_ocr import paddle_engine
-        return paddle_engine.configured_version()
-    try:
-        return ocr_engine.tesseract_version()
-    except ocr_engine.OcrEngineError:
-        return "tesseract-unknown"
-
-
 def _empty_data(evidence_id: str, sha256: str, report: quality.QualityReport,
                 screen_region: list[list[int]] | None, screen_source: str) -> dict[str, Any]:
     """被品質檢查擋下時的欄位（docs/02 第 5.3 節：alarm_code=null、readings=[]）。"""
@@ -301,18 +288,19 @@ def build_text_fields(output: OcrOutput, reread_words: list[OcrWord], reread_log
                       inverse: np.ndarray, width: int, height: int) -> dict[str, Any]:
     """
     組出文字欄位（docs/02 第 4.2 節；text_blocks 由呼叫的地方從同一批字放進去）：
-        raw_text、tesseract_text  主引擎原文（這裡的主引擎就是 Tesseract）
-        recognized_text           重辨識後的字清單照 text-v1 接起來（只換了同一個位置的字）
+        raw_text                  主引擎原文（Tesseract 或 Paddle），不改字
+        tesseract_text            主引擎是 Tesseract 時等於 raw_text，否則 None
+        recognized_text           重辨識（或 Paddle 形近字修正）後的字清單照 text-v1 接起來（只換了同一個位置的字）
         normalized_text           只對 recognized_text 正規化
         text_source               引擎、版面模式、前處理、重辨識方法（這張沒有重辨識是 None）、文字組合版本
-        text_rereads              reread_fields 的紀錄：框映回原圖、補上方法版本、在第幾行第幾個字
+        text_rereads              reread_fields（或 paddle_engine.fix_field_words）的紀錄：框映回原圖、方法版本、在第幾行第幾個字
     """
     recognized_text = compose_text(reread_words)
     positions = word_positions(reread_words)
     rereads = [{"field": item["field"], "engine_text": item["engine_text"],
                 "engine_confidence": item["engine_confidence"], "candidate_text": item["candidate_text"],
                 "confidence": item["confidence"], "bbox": _map_box(item["bbox"], inverse, width, height),
-                "method": dot_matrix.DOT_MATRIX_VERSION, "position": positions[item["index"]],
+                "method": item.get("method", dot_matrix.DOT_MATRIX_VERSION), "position": positions[item["index"]],
                 "adopted": item["adopted"]}
                for item in reread_log]
     is_tesseract = output.engine_version.startswith("tesseract")
@@ -325,7 +313,8 @@ def build_text_fields(output: OcrOutput, reread_words: list[OcrWord], reread_log
                         # 版面模式只有 Tesseract 有；PaddleOCR 短試（主引擎換成 Paddle）時寫 None，不標成 psm6
                         "engine_mode": f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}" if is_tesseract else None,
                         "preprocess": preprocess.PREPROCESS_VERSION,
-                        "reread": dot_matrix.DOT_MATRIX_VERSION if rereads else None,
+                        # 這張實際用到的重辨識／修正方法（點陣重認 dotmatrix-v4、Paddle 形近字修正 fieldfix-v1）；沒有是 None
+                        "reread": "+".join(sorted({item["method"] for item in rereads})) or None,
                         "composer": TEXT_VERSION},
         "text_rereads": rereads,
     }
@@ -579,11 +568,15 @@ def find_screen_by_text(pixels: np.ndarray, read: OcrFunction | None = None) -> 
     import cv2
     if read is None:
         from app.modules.evidence_ocr import paddle_engine
-        read = paddle_engine.whole_photo_reader()
-    try:
-        output = read(pixels)
-    except Exception:       # 備援失敗不影響原本的結果（照舊要求重拍）
-        return None
+        try:
+            output = paddle_engine.whole_photo_reader()(pixels)
+        except Exception as error:      # Paddle 壞了 → 交給 run_improved 整張改走 Tesseract（組長 10/14 第 1 點）
+            raise PaddleFailure(f"{type(error).__name__}: {error}") from error
+    else:
+        try:
+            output = read(pixels)
+        except Exception:       # 測試或實驗傳進來的讀字函式出錯：不影響原本的結果（照舊要求重拍）
+            return None
     if count_near_anchor_words(" ".join(word.text for word in output.words).upper()) < TEXT_SCREEN_MIN_ANCHORS:
         return None
     points = np.float32([[x, y] for word in output.words
@@ -600,9 +593,88 @@ def find_screen_by_text(pixels: np.ndarray, read: OcrFunction | None = None) -> 
         return None
 
 
+class PaddleFailure(Exception):
+    """Paddle 讀字時出的錯（訊息是原本例外的類別和內容）。run_improved 收到就整張照片改走 Tesseract 的完整管線。"""
+
+
+@dataclass
+class EngineSetup:
+    """
+    一次辨識用的讀字引擎，和跟著引擎走的設定（Tesseract、Paddle 各一組，見 _tesseract_setup、_paddle_setup）。
+
+    read_text       讀字函式（轉正後的圖 → OcrOutput）
+    reread          要不要用點陣模板重新認警報碼、讀值（Tesseract 才做）
+    field_fix       要不要做讀值名稱、單位的形近字修正（Paddle 才做，paddle_engine.fix_field_words）
+    hard_floor      讀字前直接擋的模糊門檻
+    thresholds      信心門檻
+    engine_version  讀字前就被擋下（沒有讀字）時，model_version 的引擎那一段要寫什麼（用到才查，所以是函式）
+    text_screen     自動找不到螢幕時，要不要用整張照片讀到的字推螢幕框（Paddle 才做）
+    """
+    read_text: OcrFunction
+    reread: bool
+    field_fix: bool
+    hard_floor: float
+    thresholds: Thresholds
+    engine_version: Callable[[], str]
+    text_screen: bool
+
+
+def _tesseract_version_or_unknown() -> str:
+    """本機 Tesseract 的版本；查不到（沒裝）就寫 tesseract-unknown。"""
+    try:
+        return ocr_engine.tesseract_version()
+    except ocr_engine.OcrEngineError:
+        return "tesseract-unknown"
+
+
+def _tesseract_setup(ocr: OcrFunction | None, thresholds: Thresholds | None, reread: bool,
+                     fallback: bool = False) -> EngineSetup:
+    """
+    Tesseract 管線的設定（沒設 RTU_OCR_ENGINE 時，跟以前完全一樣）。
+    ocr：測試換成假的讀字函式時傳進來（版本寫 ocr-injected）；不給就用本機 Tesseract（版面模式 6）。
+    fallback：Paddle 出錯、退回這條管線時為 True → 引擎版本後面加 "+fallback"（model_version、text_source.engine 都看得出來）。
+    """
+    tag = "+fallback" if fallback else ""
+
+    def read_text(image: np.ndarray) -> OcrOutput:
+        # 執行時才找 _default_ocr（測試會把它換成假的）
+        output = (ocr or _default_ocr)(image)
+        return replace(output, engine_version=output.engine_version + tag) if fallback else output
+
+    def engine_version() -> str:
+        return "ocr-injected" if ocr is not None else _tesseract_version_or_unknown() + tag
+
+    return EngineSetup(read_text=read_text, reread=reread, field_fix=False,
+                       hard_floor=quality.SCREEN_BLUR_HARD_MIN_SHARPNESS,
+                       thresholds=thresholds or load_thresholds(),
+                       engine_version=engine_version, text_screen=False)
+
+
+def _paddle_setup(thresholds: Thresholds | None) -> EngineSetup:
+    """
+    Paddle 管線的設定（RTU_OCR_ENGINE=paddle）：不做點陣重認、做形近字修正、模糊門檻 0.30、Paddle 門檻檔、找不到螢幕時用字推螢幕框。
+    Paddle 讀字出任何錯都轉成 PaddleFailure，讓 run_improved 整張改走 Tesseract。
+    """
+    from app.modules.evidence_ocr import paddle_engine
+    reader = paddle_engine.default_reader()
+
+    def read_text(image: np.ndarray) -> OcrOutput:
+        try:
+            output = reader(image)
+        except Exception as error:   # Paddle 任何錯誤（沒裝、模型壞了、推論出錯）都改走 Tesseract，不讓辨識中斷
+            raise PaddleFailure(f"{type(error).__name__}: {error}") from error
+        # 形近字修正在 _run_pipeline 做；它是 Paddle 管線的固定設定，版本寫在引擎那一段（跟門檻檔記的管線一樣）
+        return replace(output, engine_version=f"{output.engine_version}+{paddle_engine.FIELD_FIX_VERSION}")
+
+    return EngineSetup(read_text=read_text, reread=False, field_fix=True,
+                       hard_floor=quality.PADDLE_SCREEN_BLUR_HARD_MIN_SHARPNESS,
+                       thresholds=thresholds or load_thresholds(PADDLE_THRESHOLDS_FILE),
+                       engine_version=paddle_engine.configured_version, text_screen=True)
+
+
 def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrFunction | None = None,
                  thresholds: Thresholds | None = None, screen_region: np.ndarray | None = None,
-                 reread: bool = True, _text_screen: bool = False) -> ImprovedResult:
+                 reread: bool = True) -> ImprovedResult:
     """
     對一張圖跑改良版，回傳契約第 4.2 節的欄位。流程見檔案開頭。
 
@@ -611,56 +683,75 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         evidence_id  這張圖的證據編號，原樣放進結果
         sha256       原檔的雜湊，原樣放進結果
         ocr          讀字用的函式；不給就用本機 Tesseract（版面模式 6）。測試時可以換成假的。
-        thresholds   信心門檻；不給就讀 improved_thresholds.json。calibrate.py 傳 NO_THRESHOLDS 量原始結果。
+        thresholds   信心門檻；不給就讀門檻檔（Tesseract：improved_thresholds.json；Paddle：PADDLE_THRESHOLDS_FILE）。
+                     calibrate.py 傳 NO_THRESHOLDS 量原始結果。
         screen_region  人工框的螢幕四個角（原圖座標，已經過 screen.check_manual_region）。給了就不自動找螢幕，
                      直接用這個範圍；後面的品質檢查、轉正、OCR、門檻完全一樣（框了還是模糊，照樣判重拍）。
                      結果的 screen_source 是 "manual"、model_version 寫 screen-manual；不給就是 "auto"。
         reread       要不要用點陣模板重新認警報碼、讀值（預設要）。Paddle 模式一律不重認。
-        _text_screen 內部用：screen_region 是 find_screen_by_text 推出來的（不是人工框）→ screen_source 照樣寫 auto，
-                     model_version 的找螢幕那一段寫 TEXT_SCREEN_VERSION。
 
     讀字引擎：ocr 沒給時看環境變數 RTU_OCR_ENGINE（見 OCR_ENGINE_ENV）；設 paddle 就改用 Paddle 和它的設定。
+    Paddle 出錯（組長 10/14 第 1 點）：整張照片從頭改走 Tesseract 的完整管線（點陣重認、Tesseract 的模糊門檻和信心門檻、
+    同一個人工框），引擎版本加 "+fallback"，details["engine_fallback"] 記原本要用的 Paddle 版本和錯誤。
 
     OCR 引擎不能用或逾時，會丟 ocr_engine.OcrEngineError，由 router 轉成「可以重試」的錯誤。
     """
-    paddle_mode = ocr is None and ocr_engine_choice() == "paddle"
-    if paddle_mode:
-        from app.modules.evidence_ocr import paddle_engine
-        read_text, reread = paddle_engine.default_reader(), False
-        hard_floor = quality.PADDLE_SCREEN_BLUR_HARD_MIN_SHARPNESS
-        thresholds = thresholds or load_thresholds(PADDLE_THRESHOLDS_FILE)
-    else:
-        read_text, hard_floor = ocr or _default_ocr, quality.SCREEN_BLUR_HARD_MIN_SHARPNESS
-        thresholds = thresholds or load_thresholds()
+    if ocr is None and ocr_engine_choice() == "paddle":
+        started = time.perf_counter()
+        try:
+            return _run_pipeline(pixels, _paddle_setup(thresholds), evidence_id=evidence_id, sha256=sha256,
+                                 screen_region=screen_region)
+        except PaddleFailure as failure:
+            from app.modules.evidence_ocr import paddle_engine
+            result = _run_pipeline(pixels, _tesseract_setup(None, thresholds, reread=True, fallback=True),
+                                   evidence_id=evidence_id, sha256=sha256, screen_region=screen_region)
+            result.details["engine_fallback"] = {"from": paddle_engine.configured_version(), "error": str(failure)}
+            result.processing_ms = round((time.perf_counter() - started) * 1000)      # 含 Paddle 失敗前花的時間
+            return result
+    return _run_pipeline(pixels, _tesseract_setup(ocr, thresholds, reread), evidence_id=evidence_id, sha256=sha256,
+                         screen_region=screen_region)
+
+
+def _run_pipeline(pixels: np.ndarray, setup: EngineSetup, *, evidence_id: str, sha256: str,
+                  screen_region: np.ndarray | None, text_screen: bool = False) -> ImprovedResult:
+    """
+    用 setup 的引擎和設定跑一次改良版（參數意思見 run_improved）。
+    text_screen：screen_region 是 find_screen_by_text 推出來的（不是人工框）→ screen_source 照樣寫 auto，
+                 model_version 的找螢幕那一段寫 TEXT_SCREEN_VERSION。
+    Paddle 出錯時丟 PaddleFailure（含推螢幕框那次），由 run_improved 接住、改走 Tesseract。
+    """
+    thresholds = setup.thresholds
     started = time.perf_counter()
     height, width = pixels.shape[:2]
 
     def text_screen_fallback(result: ImprovedResult, report: quality.QualityReport) -> ImprovedResult:
         """Paddle 模式、自動找螢幕失敗時：用整張照片讀到的字推螢幕框，再辨識一次；推不出來就照原本的結果。"""
-        if not paddle_mode or screen_label != "auto" or not _needs_text_screen(report):
+        if not setup.text_screen or screen_label != "auto" or not _needs_text_screen(report):
             return result
         quad = find_screen_by_text(pixels)
         if quad is None:
             return result
-        second = run_improved(pixels, evidence_id=evidence_id, sha256=sha256, thresholds=thresholds,
-                              screen_region=quad, _text_screen=True)
+        second = _run_pipeline(pixels, setup, evidence_id=evidence_id, sha256=sha256, screen_region=quad,
+                               text_screen=True)
         second.processing_ms = round((time.perf_counter() - started) * 1000)      # 含第一次的總時間
         return second
 
     # ---- 1. 找螢幕（或用人工框的範圍）、量品質；明顯不能用的直接擋下（不讀字）----
     screen_source = "manual" if screen_region is not None else "auto"
-    screen_label = "text" if _text_screen else screen_source          # model_version 用（推出來的螢幕框另外標）
-    if _text_screen:
+    screen_label = "text" if text_screen else screen_source          # model_version 用（推出來的螢幕框另外標）
+    if text_screen:
         screen_source = "auto"
     found = screen.screen_from_region(pixels, screen_region) if screen_region is not None else screen.find_screen(pixels)
     metrics = quality.measure(pixels, found)
     screen_region = screen.clip_quad(found.quad, width, height) if found.quad is not None else None
-    report = quality.precheck(metrics, hard_floor)
+    report = quality.precheck(metrics, setup.hard_floor)
     if report is not None:
         return text_screen_fallback(_rejected(evidence_id, sha256, report, screen_region, screen_source, None,
-                                              thresholds, ocr, started, screen_label=screen_label), report)
+                                              thresholds, setup.engine_version, started, screen_label=screen_label),
+                                    report)
 
     # ---- 2. 轉正、增強、OCR；框映回原圖 ----
+    read_text = setup.read_text
     rectified = preprocess.rectify(pixels, found.quad, found.char_height)
     output = read_text(rectified.image)
     # 主引擎原文的字：只拿來做品質複判（數設備關鍵字，跟改 E 點之前一樣，判斷結果不變）
@@ -674,23 +765,32 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         if count_anchor_words(retry_text.normalized_text) > count_anchor_words(engine_text.normalized_text):
             rectified, output, engine_text = retry, retry_output, retry_text
             rectified.params["flat_field_retry"] = True
-    # 點陣重辨識：同一個位置換字；完整全文、文字區塊、警報碼、讀值都從這批字來
-    reread_words, reread_log = reread_fields(rectified.image, output.words) if reread else (list(output.words), [])
+    # 點陣重辨識（Tesseract）或形近字修正（Paddle）：同一個位置換字；完整全文、文字區塊、警報碼、讀值都從這批字來，
+    # raw_text 保留主引擎原文
+    if setup.reread:
+        reread_words, reread_log = reread_fields(rectified.image, output.words)
+    elif setup.field_fix:
+        from app.modules.evidence_ocr import paddle_engine
+        reread_words, reread_log = paddle_engine.fix_field_words(output.words)
+    else:
+        reread_words, reread_log = list(output.words), []
     words = _map_words(reread_words, rectified.inverse, width, height)
     # 每個字的斜四邊形（覆核頁畫斜框用，第 6 步）；重辨識只換字、不換位置，所以用同一批字的框
     quads = _word_quads(reread_words, rectified.inverse, width, height)
     parsed = parse_words(words)
     text_fields = build_text_fields(output, reread_words, reread_log, rectified.inverse, width, height)
     text_fields["text_blocks"] = [block.as_dict() for block in parsed.text_blocks]
-    reread_version = dot_matrix.DOT_MATRIX_VERSION if reread_log else None
+    # model_version 的重辨識那一段只記點陣重認（形近字修正是 Paddle 管線的固定設定，寫在引擎那一段）
+    reread_version = dot_matrix.DOT_MATRIX_VERSION if setup.reread and reread_log else None
 
     # ---- 3. 讀完字再判一次品質（是不是設備畫面、反光、裁切、字太小）----
     report = quality.final_check(metrics, count_anchor_words(engine_text.normalized_text),
-                                 count_near_anchor_words(engine_text.normalized_text), hard_floor)
+                                 count_near_anchor_words(engine_text.normalized_text), setup.hard_floor)
     if report.status != "readable":
         return text_screen_fallback(_rejected(evidence_id, sha256, report, screen_region, screen_source,
-                                              (output, text_fields, rectified, words, quads), thresholds, ocr, started,
-                                              reread_version, screen_label=screen_label), report)
+                                              (output, text_fields, rectified, words, quads), thresholds,
+                                              setup.engine_version, started, reread_version, screen_label=screen_label),
+                                    report)
 
     # ---- 4. 把關：模板認不出來的欄位先攔下（gate-v1，跟門檻無關）；再套信心門檻、解析衝突 ----
     gate_warnings, withheld = _withhold_failed_rereads(parsed, reread_log)
@@ -745,7 +845,7 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
 def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, screen_region: list[list[int]] | None,
               screen_source: str,
               ocr_parts: tuple[OcrOutput, dict[str, Any], preprocess.Rectified, list[OcrWord], list] | None,
-              thresholds: Thresholds, ocr: OcrFunction | None, started: float,
+              thresholds: Thresholds, engine_version: Callable[[], str], started: float,
               reread_version: str | None = None, *, screen_label: str | None = None) -> ImprovedResult:
     """
     品質不合格的結果（docs/02 第 5.3 節）：status=needs_review、alarm_code=null、readings=[]、warnings 給重拍建議。
@@ -753,14 +853,15 @@ def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, scre
     needs_recapture 而且已經讀過字時，保留全部文字欄位（raw_text、recognized_text、text_blocks、text_rereads…，
     讓覆核的人知道讀到了什麼），但不輸出警報碼和讀值；讀字前就被擋下時文字全空（_empty_data）。
     unrelated 一律不保留任何文字（docs/02 第 10 節：非設備畫面可能有敏感內容，不保存可辨識的內容）。
-    model_version 照實際跑過的寫：讀字前被擋下沒有重辨識（reread-none）。
+    model_version 照實際跑過的寫：讀字前被擋下沒有重辨識（reread-none），引擎那一段用 engine_version() 查。
     """
     data = _empty_data(evidence_id, sha256, report, screen_region, screen_source)
     details: dict[str, Any] = {"screen_source": screen_source, "quality_metrics": report.metrics.as_dict(), "withheld": []}
-    engine_version = _engine_version(ocr)
-    if ocr_parts is not None:
+    if ocr_parts is None:
+        version = engine_version()
+    else:
         output, text_fields, rectified, parsed_words, parsed_quads = ocr_parts
-        engine_version = output.engine_version
+        version = output.engine_version
         details["preprocess"] = rectified.params
         if report.status == "needs_recapture":
             details["word_boxes"] = word_boxes(parsed_words, parsed_quads)
@@ -770,7 +871,7 @@ def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, scre
         data=data,
         status="needs_review",
         confidence=None,
-        model_version=build_model_version(engine_version, thresholds, reread_version,
+        model_version=build_model_version(version, thresholds, reread_version,
                                           screen_source=screen_label or screen_source),
         processing_ms=round((time.perf_counter() - started) * 1000),
         warnings=[lead, *report.advice],

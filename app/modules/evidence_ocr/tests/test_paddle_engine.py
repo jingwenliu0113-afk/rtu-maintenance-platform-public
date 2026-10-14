@@ -123,27 +123,20 @@ def test_reader_scale_must_be_between_0_and_1():
 
 
 # ---------------------------------------------------------------------------
-# 三、出錯時退回 Tesseract
+# 三、出錯時退回 Tesseract：改由改良版整張改走 Tesseract 管線（組長 10/14 第 1 點），
+#     測試在 test_ocr_engine_choice.py（test_paddle_failure_*）
 # ---------------------------------------------------------------------------
 
-def test_fallback_uses_tesseract_when_paddle_fails():
-    def broken(image):
-        raise RuntimeError("paddle crashed")
+def test_default_reader_does_not_fall_back_by_itself(monkeypatch):
+    """讀字器本身不退回 Tesseract：Paddle 出錯就把錯丟出去，讓改良版決定（才能連設定一起換回 Tesseract）。"""
+    class BrokenPaddle(FakePaddle):
+        def predict(self, image, **kwargs):
+            raise RuntimeError("paddle crashed")
 
-    backup = OcrOutput(words=[OcrWord("SAT", 0.9, [0, 0, 10, 10], (1, 1, 1))], raw_text="SAT",
-                       engine_version="tesseract-5.5.0")
-    read = paddle_engine.with_fallback(broken, lambda image: backup)
-    output = read(np.zeros((10, 10), np.uint8))
-    assert output.engine_version == "tesseract-5.5.0+fallback"
-    assert output.raw_text == "SAT"
-    assert len(read.fallbacks) == 1 and "paddle crashed" in read.fallbacks[0]
-
-
-def test_fallback_not_used_when_paddle_works():
-    good = OcrOutput(words=[], raw_text="", engine_version="paddleocr-3.7.0")
-    read = paddle_engine.with_fallback(lambda image: good, lambda image: pytest.fail("不該呼叫 Tesseract"))
-    assert read(np.zeros((10, 10), np.uint8)) is good
-    assert read.fallbacks == []
+    monkeypatch.setattr(paddle_engine, "_create_paddle", lambda **settings: BrokenPaddle(**settings))
+    monkeypatch.setattr(paddle_engine, "_READERS", {})
+    with pytest.raises(RuntimeError, match="paddle crashed"):
+        paddle_engine.default_reader()(np.zeros((40, 100), np.uint8))
 
 
 # ---------------------------------------------------------------------------
@@ -240,13 +233,40 @@ def _words(*texts):
 
 
 def test_field_fix_repairs_lookalike_label_and_unit():
-    fixed = paddle_engine.fix_field_words(_words("SAT", "12.4", "C", "0ad", "35", "x"))
+    fixed, _ = paddle_engine.fix_field_words(_words("SAT", "12.4", "C", "0ad", "35", "x"))
     assert [w.text for w in fixed] == ["SAT", "12.4", "C", "OAD", "35", "%"]
-    assert [w.text for w in paddle_engine.fix_field_words(_words("08D", "5", "x"))] == ["OAD", "5", "%"]
+    assert [w.text for w in paddle_engine.fix_field_words(_words("08D", "5", "x"))[0]] == ["OAD", "5", "%"]
 
 
 def test_field_fix_leaves_other_words_alone():
     words = _words("UNIT", "RTU-20", "ALARM", "E07", "x", "0", "STATUS")
-    assert [w.text for w in paddle_engine.fix_field_words(words)] == [w.text for w in words]
+    fixed, log = paddle_engine.fix_field_words(words)
+    assert [w.text for w in fixed] == [w.text for w in words] and log == []
     # 名稱後面不是數字就不改（例如「OAD」單獨一行被讀成 0AD 也不動）
-    assert [w.text for w in paddle_engine.fix_field_words(_words("0AD", "x"))] == ["0AD", "x"]
+    assert [w.text for w in paddle_engine.fix_field_words(_words("0AD", "x"))[0]] == ["0AD", "x"]
+
+
+# ---------- 組長 10/14 第 2 點：讀字器回的是 Paddle 原文，形近字修正另外做、另外記 ----------
+
+def test_reader_does_not_fix_lookalike_words(monkeypatch):
+    """PaddleReader 的 raw_text 和字都是 Paddle 原文（「0ad 35 x」不改）；版本不寫 fieldfix（修正在改良版做）。"""
+    class LookalikePaddle(FakePaddle):
+        def predict(self, image):
+            return [{"rec_texts": ["0ad 35 x"], "rec_scores": [0.9], "rec_boxes": np.array([[5, 5, 90, 25]])}]
+
+    monkeypatch.setattr(paddle_engine, "_create_paddle", lambda **settings: LookalikePaddle(**settings))
+    output = paddle_engine.PaddleReader()(np.zeros((40, 100), np.uint8))
+    assert output.raw_text == "0ad 35 x"
+    assert [w.text for w in output.words] == ["0ad", "35", "x"]
+    assert paddle_engine.FIELD_FIX_VERSION not in output.engine_version
+
+
+def test_field_fix_log_records_original_and_fixed_words():
+    words = _words("SAT", "12.4", "C", "0ad", "35", "x")
+    fixed, log = paddle_engine.fix_field_words(words)
+    assert [w.text for w in words] == ["SAT", "12.4", "C", "0ad", "35", "x"]       # 傳進來的字不改
+    assert [(item["field"], item["index"], item["engine_text"], item["candidate_text"]) for item in log] == [
+        ("OAD.name", 3, "0ad", "OAD"), ("OAD.unit", 5, "x", "%")]
+    assert all(item["method"] == paddle_engine.FIELD_FIX_VERSION and item["adopted"] for item in log)
+    assert log[0]["confidence"] == log[0]["engine_confidence"] == 0.9
+    assert log[0]["bbox"] == words[3].bbox
