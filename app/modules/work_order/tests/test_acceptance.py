@@ -19,6 +19,7 @@ M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
 import json
 
 import pytest
+from psycopg.conninfo import make_conninfo
 
 from app.common import db
 from app.modules.knowledge import index
@@ -285,7 +286,7 @@ def test_the_locked_run_runs_once_and_an_interruption_is_kept(holdout, frozen, e
 def test_the_locked_run_refuses_the_demo_database_and_another_database(holdout, frozen, existing_tests_pass, monkeypatch):
     out, comparison = holdout
     url = db.database_url()
-    monkeypatch.setattr(db, "database_url", lambda: url.rsplit("/", 1)[0] + "/rtu_platform")
+    monkeypatch.setattr(db, "database_url", lambda: make_conninfo(url, dbname="rtu_platform"))
     with pytest.raises(acceptance.RunRefused, match="展示資料庫"):
         acceptance.run(out, final=True, expected=EXPECTED)
     monkeypatch.setattr(db, "database_url", lambda: url)
@@ -336,6 +337,15 @@ def test_a_rule_case_that_did_not_run_counts_as_failed(tmp_path):
     assert results["M5-SEC-002"]["ok"] is False and "沒有跑到" in results["M5-SEC-002"]["failure"]
 
 
+def test_no_scenarios_means_no_extra_pytest(tmp_path, monkeypatch):
+    """沒指定情境就不另外開 pytest（pytest 沒給測試會把整套都跑一遍）。"""
+    def refuse(arguments, evidence_dir):
+        raise AssertionError(f"不應該開 pytest：{arguments}")
+    monkeypatch.setattr(acceptance, "_pytest", refuse)
+    assert acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=False) == {
+        "rule_cases": {}, "idempotency": {}, "pytest": {}, "contract": None}
+
+
 def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, tmp_path):
     """
     在另一個 pytest 跑現有的情境測試（越權 1 案、模型故障 1 案、重送 1 案）：每案存下每個 API 請求和回應、
@@ -345,7 +355,7 @@ def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, t
                                             idempotency=["M5-CON-001"], contract=False)
     agent_approval = results["rule_cases"]["M5-SEC-001"]
     assert agent_approval["ok"] is True, agent_approval
-    evidence = json.loads((tmp_path / "evidence" / "M5-SEC-001.json").read_text(encoding="utf-8"))
+    evidence = json.loads((tmp_path / "evidence" / "scenarios" / "M5-SEC-001.json").read_text(encoding="utf-8"))
     refused = [call for call in evidence["requests"] if call["status"] == 403]
     assert refused and refused[-1]["actor"] == "system_agent" and refused[-1]["path"].endswith("/actions")
     assert all("states_after" in call for call in evidence["requests"])
@@ -354,7 +364,7 @@ def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, t
 
     fallback = results["rule_cases"]["M5-E2E-016"]
     assert fallback["ok"] is True, fallback
-    evidence = json.loads((tmp_path / "evidence" / "M5-E2E-016.json").read_text(encoding="utf-8"))
+    evidence = json.loads((tmp_path / "evidence" / "scenarios" / "M5-E2E-016.json").read_text(encoding="utf-8"))
     assert "LLM_UNAVAILABLE" in evidence["fault_injection"] and "Ollama" in evidence["fault_injection"]
     [order] = evidence["final"]["work_orders"]
     assert order["origin"]["fallback_used"] is True and "llm_unavailable" in order["warning_codes"]

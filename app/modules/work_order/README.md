@@ -55,6 +55,9 @@ pytest app/modules/work_order/tests -q
 
 - 真的模型：`LLM_LIVE_TEST=1 pytest app/modules/work_order/tests/test_agent.py -q`
 - 規則版和 AI 版比較：`python -m app.modules.work_order.compare`（結果存在 `comparison/`，一次一個檔）
+- 規則版和 AI 版比較（真的 M1、M3、M4）：`python -m app.modules.work_order.real_compare --split development`（要另開一個資料庫，說明在 `real_compare.py` 開頭）
+- 主管逐案審核的統計（審完才揭曉方法）：`python -m app.modules.work_order.review`
+- 完整鎖定驗收（20 案）：先 `python -m app.modules.work_order.acceptance --validate-warnings --run <開發結果檔>`，組長確認後 `--freeze --validation <驗證報告>`，正式 `--final` 只跑一次（說明在 `acceptance.py` 開頭）
 
 ## 狀態通知（交給 M1 的 LINE 發送）
 
@@ -79,6 +82,10 @@ pytest app/modules/work_order/tests -q
 | `pages.py`、`templates/` | 主管頁、技師頁 |
 | `demo.py` | 展示資料 |
 | `compare.py`、`comparison/` | 規則版和 AI 版的比較，和每次比較的結果 |
+| `real_compare.py` | 規則版和 AI 版的比較，用真的 M1、M3、M4（配對檔 `comparison/real_upstream_cases.json`） |
+| `review.py` | 主管逐案審核（草稿 A／B 盲審）和統計 |
+| `warning_table.py` | 鎖定驗收的警告對照表：照上游實際資料判斷警告對不對 |
+| `acceptance.py`、`acceptance_evidence.py` | 完整鎖定驗收（20 案）和跑現有情境測試時逐案存證據的外掛 |
 | `REPORT.md` | 評估報告 |
 
 ## 限制（第 8 步要處理）
