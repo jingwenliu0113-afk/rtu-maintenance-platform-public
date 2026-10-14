@@ -52,6 +52,7 @@ M2 改良版：品質檢查 → 找螢幕、轉正、增強 → OCR → 結構�
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -88,6 +89,26 @@ GATE_VERSION = "gate-v3"
 MAYBE_BLURRED_MIN_CONFIDENCE = 0.46
 # 信心門檻檔（calibrate.py 產生；跟程式放在一起，版本跟著 git 走）
 THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds.json")
+
+# ---- 讀字引擎（RTU_OCR_ENGINE；2026-10-14 誤擋修正後的延伸，REPORT 第 11 節）----
+# 沒設或設 tesseract：本機 Tesseract（跟以前完全一樣）。設 paddle：PaddleOCR（paddle_engine.py；要另外裝在獨立環境），
+# 而且一起換成為 Paddle 定的設定：不做點陣模板重認（重認是照 Tesseract 字框設計的，接 Paddle 會切錯字）、
+# 讀字前直接擋的模糊門檻 0.30（quality.PADDLE_SCREEN_BLUR_HARD_MIN_SHARPNESS）、門檻檔 PADDLE_THRESHOLDS_FILE、
+# 自動找不到螢幕時用整張照片讀到的字推螢幕框（find_screen_by_text）。
+OCR_ENGINE_ENV = "RTU_OCR_ENGINE"
+PADDLE_THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds_paddle.json")
+# Paddle 模式的品質規則版本：quality-v5 的規則，只有直接擋的模糊門檻 0.40 → 0.30
+PADDLE_QUALITY_VERSION = "quality-v5p"
+# 自動找不到螢幕、改用整張照片讀到的字推出來的螢幕框（model_version 的找螢幕那一段寫這個）
+TEXT_SCREEN_VERSION = "screen-text-v1"
+# 整張照片要讀到幾種設備關鍵字（允許差一個字母）才用；字框的最小外接旋轉矩形往外擴的比例（面板比字的範圍大）
+TEXT_SCREEN_MIN_ANCHORS = 3
+TEXT_SCREEN_EXPAND = (0.15, 0.30)       # (寬, 高)
+
+
+def ocr_engine_choice() -> str:
+    """目前設定的讀字引擎："paddle" 或 "tesseract"（沒設、或設了別的值都當 tesseract）。"""
+    return "paddle" if os.environ.get(OCR_ENGINE_ENV, "").strip().lower() == "paddle" else "tesseract"
 # 設備畫面一定會有的關鍵字（parsing.py 抽欄位時用的名稱）。一個都讀不到，就不是能讀的設備畫面
 ANCHOR_WORDS = frozenset({"ALARM", *READING_NAMES})
 # 「ALARM NONE」：畫面明確寫著沒有警報
@@ -151,8 +172,13 @@ class ImprovedResult:
 
 
 def _screen_version(screen_source: str) -> str:
-    """model_version 裡「螢幕從哪來」那一段：自動找螢幕寫 screen.SCREEN_VERSION，人工框選寫 MANUAL_SCREEN_VERSION。"""
-    return MANUAL_SCREEN_VERSION if screen_source == "manual" else screen.SCREEN_VERSION
+    """
+    model_version 裡「螢幕從哪來」那一段：自動找螢幕寫 screen.SCREEN_VERSION，人工框選寫 MANUAL_SCREEN_VERSION，
+    找不到螢幕、改用字推出螢幕框（只在 run_improved 內部用 "text" 表示）寫 TEXT_SCREEN_VERSION。
+    """
+    if screen_source == "manual":
+        return MANUAL_SCREEN_VERSION
+    return TEXT_SCREEN_VERSION if screen_source == "text" else screen.SCREEN_VERSION
 
 
 def build_model_version(engine_version: str, thresholds: Thresholds,
@@ -166,8 +192,12 @@ def build_model_version(engine_version: str, thresholds: Thresholds,
     不傳＝管線設定（calibrate.py 記「門檻是在哪一版管線選的」用）。
     screen_source："manual"（人工框選螢幕，第 6 步）時，找螢幕那一段寫 screen-manual，看版本就分得出來。
     """
-    return "+".join([IMPROVED_NAME, _screen_version(screen_source), quality.QUALITY_VERSION,
-                     preprocess.PREPROCESS_VERSION, engine_version, f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
+    # 品質規則版本跟著引擎：Paddle 模式的模糊門檻不同（PADDLE_QUALITY_VERSION）
+    quality_version = PADDLE_QUALITY_VERSION if engine_version.startswith("paddleocr") else quality.QUALITY_VERSION
+    return "+".join([IMPROVED_NAME, _screen_version(screen_source), quality_version,
+                     preprocess.PREPROCESS_VERSION, engine_version,
+                     # 版面模式只有 Tesseract 有：PaddleOCR 短試（主引擎是 Paddle）時不寫 psm6，照實際設定
+                     *([] if engine_version.startswith("paddleocr") else [f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}"]),
                      reread_version or NO_REREAD, TEXT_VERSION, PARSER_VERSION, GATE_VERSION, thresholds.version])
 
 
@@ -180,6 +210,9 @@ def _engine_version(ocr: OcrFunction | None) -> str:
     """OCR 引擎版本；被擋下來沒有跑 OCR 時也要寫進 model_version，所以另外查。查不到（沒裝、測試用假的）就寫 unknown。"""
     if ocr is not None:
         return "ocr-injected"
+    if ocr_engine_choice() == "paddle":
+        from app.modules.evidence_ocr import paddle_engine
+        return paddle_engine.configured_version()
     try:
         return ocr_engine.tesseract_version()
     except ocr_engine.OcrEngineError:
@@ -289,7 +322,8 @@ def build_text_fields(output: OcrOutput, reread_words: list[OcrWord], reread_log
         "normalized_text": normalize_text(recognized_text),
         "tesseract_text": output.raw_text if is_tesseract else None,
         "text_source": {"engine": output.engine_version,
-                        "engine_mode": f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}",
+                        # 版面模式只有 Tesseract 有；PaddleOCR 短試（主引擎換成 Paddle）時寫 None，不標成 psm6
+                        "engine_mode": f"psm{ocr_engine.IMPROVED_PAGE_SEGMENTATION_MODE}" if is_tesseract else None,
                         "preprocess": preprocess.PREPROCESS_VERSION,
                         "reread": dot_matrix.DOT_MATRIX_VERSION if rereads else None,
                         "composer": TEXT_VERSION},
@@ -527,8 +561,48 @@ def _conflict_warning(candidates: list[str], none_conflict: bool) -> str:
     return f"畫面上讀到不只一個警報碼（{listed}），未輸出，請人工對照原圖確認。"
 
 
+def _needs_text_screen(report: quality.QualityReport) -> bool:
+    """自動找螢幕失敗的樣子：找不到螢幕、判成非設備畫面，或要重拍但沒列原因（讀不到設備關鍵字）。"""
+    return (report.status == "unrelated" or "screen_not_found" in report.issues
+            or (report.status == "needs_recapture" and not report.issues))
+
+
+def find_screen_by_text(pixels: np.ndarray, read: OcrFunction | None = None) -> np.ndarray | None:
+    """
+    自動找不到螢幕時的備援（Paddle 模式）：整張照片讀字，讀到 TEXT_SCREEN_MIN_ANCHORS 種以上設備關鍵字（允許差一個字母）時，
+    用所有字框的最小外接旋轉矩形往外擴 TEXT_SCREEN_EXPAND 當螢幕框（原圖座標，已經過 screen.check_manual_region）；
+    讀不到、或框不合格就回 None。
+
+    development：螢幕只占照片約 0.6% 的 PHONE-003 變暗、輕微模糊版，自動找螢幕失敗，用這個救回；
+    非設備照片（會議室門牌只讀到 MEETING ROOM）、塑膠袋蓋住的負例（只讀到鍵盤的字）都不到 3 種關鍵字，照樣擋下。
+    """
+    import cv2
+    if read is None:
+        from app.modules.evidence_ocr import paddle_engine
+        read = paddle_engine.whole_photo_reader()
+    try:
+        output = read(pixels)
+    except Exception:       # 備援失敗不影響原本的結果（照舊要求重拍）
+        return None
+    if count_near_anchor_words(" ".join(word.text for word in output.words).upper()) < TEXT_SCREEN_MIN_ANCHORS:
+        return None
+    points = np.float32([[x, y] for word in output.words
+                         for x, y in ((word.bbox[0], word.bbox[1]), (word.bbox[2], word.bbox[1]),
+                                      (word.bbox[2], word.bbox[3]), (word.bbox[0], word.bbox[3]))])
+    (cx, cy), (w, h), angle = cv2.minAreaRect(points)
+    if w < h:                                   # 讓長邊當寬（文字行是橫的）
+        w, h, angle = h, w, angle + 90
+    box = cv2.boxPoints(((cx, cy), (w * (1 + TEXT_SCREEN_EXPAND[0]), h * (1 + TEXT_SCREEN_EXPAND[1])), angle))
+    height, width = pixels.shape[:2]
+    try:
+        return screen.check_manual_region(np.clip(box, [0, 0], [width, height]).tolist(), width, height)
+    except screen.ManualRegionError:
+        return None
+
+
 def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrFunction | None = None,
-                 thresholds: Thresholds | None = None, screen_region: np.ndarray | None = None) -> ImprovedResult:
+                 thresholds: Thresholds | None = None, screen_region: np.ndarray | None = None,
+                 reread: bool = True, _text_screen: bool = False) -> ImprovedResult:
     """
     對一張圖跑改良版，回傳契約第 4.2 節的欄位。流程見檔案開頭。
 
@@ -541,22 +615,50 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         screen_region  人工框的螢幕四個角（原圖座標，已經過 screen.check_manual_region）。給了就不自動找螢幕，
                      直接用這個範圍；後面的品質檢查、轉正、OCR、門檻完全一樣（框了還是模糊，照樣判重拍）。
                      結果的 screen_source 是 "manual"、model_version 寫 screen-manual；不給就是 "auto"。
+        reread       要不要用點陣模板重新認警報碼、讀值（預設要）。Paddle 模式一律不重認。
+        _text_screen 內部用：screen_region 是 find_screen_by_text 推出來的（不是人工框）→ screen_source 照樣寫 auto，
+                     model_version 的找螢幕那一段寫 TEXT_SCREEN_VERSION。
+
+    讀字引擎：ocr 沒給時看環境變數 RTU_OCR_ENGINE（見 OCR_ENGINE_ENV）；設 paddle 就改用 Paddle 和它的設定。
 
     OCR 引擎不能用或逾時，會丟 ocr_engine.OcrEngineError，由 router 轉成「可以重試」的錯誤。
     """
-    thresholds = thresholds or load_thresholds()
-    read_text = ocr or _default_ocr
+    paddle_mode = ocr is None and ocr_engine_choice() == "paddle"
+    if paddle_mode:
+        from app.modules.evidence_ocr import paddle_engine
+        read_text, reread = paddle_engine.default_reader(), False
+        hard_floor = quality.PADDLE_SCREEN_BLUR_HARD_MIN_SHARPNESS
+        thresholds = thresholds or load_thresholds(PADDLE_THRESHOLDS_FILE)
+    else:
+        read_text, hard_floor = ocr or _default_ocr, quality.SCREEN_BLUR_HARD_MIN_SHARPNESS
+        thresholds = thresholds or load_thresholds()
     started = time.perf_counter()
     height, width = pixels.shape[:2]
 
+    def text_screen_fallback(result: ImprovedResult, report: quality.QualityReport) -> ImprovedResult:
+        """Paddle 模式、自動找螢幕失敗時：用整張照片讀到的字推螢幕框，再辨識一次；推不出來就照原本的結果。"""
+        if not paddle_mode or screen_label != "auto" or not _needs_text_screen(report):
+            return result
+        quad = find_screen_by_text(pixels)
+        if quad is None:
+            return result
+        second = run_improved(pixels, evidence_id=evidence_id, sha256=sha256, thresholds=thresholds,
+                              screen_region=quad, _text_screen=True)
+        second.processing_ms = round((time.perf_counter() - started) * 1000)      # 含第一次的總時間
+        return second
+
     # ---- 1. 找螢幕（或用人工框的範圍）、量品質；明顯不能用的直接擋下（不讀字）----
     screen_source = "manual" if screen_region is not None else "auto"
+    screen_label = "text" if _text_screen else screen_source          # model_version 用（推出來的螢幕框另外標）
+    if _text_screen:
+        screen_source = "auto"
     found = screen.screen_from_region(pixels, screen_region) if screen_region is not None else screen.find_screen(pixels)
     metrics = quality.measure(pixels, found)
     screen_region = screen.clip_quad(found.quad, width, height) if found.quad is not None else None
-    report = quality.precheck(metrics)
+    report = quality.precheck(metrics, hard_floor)
     if report is not None:
-        return _rejected(evidence_id, sha256, report, screen_region, screen_source, None, thresholds, ocr, started)
+        return text_screen_fallback(_rejected(evidence_id, sha256, report, screen_region, screen_source, None,
+                                              thresholds, ocr, started, screen_label=screen_label), report)
 
     # ---- 2. 轉正、增強、OCR；框映回原圖 ----
     rectified = preprocess.rectify(pixels, found.quad, found.char_height)
@@ -573,7 +675,7 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
             rectified, output, engine_text = retry, retry_output, retry_text
             rectified.params["flat_field_retry"] = True
     # 點陣重辨識：同一個位置換字；完整全文、文字區塊、警報碼、讀值都從這批字來
-    reread_words, reread_log = reread_fields(rectified.image, output.words)
+    reread_words, reread_log = reread_fields(rectified.image, output.words) if reread else (list(output.words), [])
     words = _map_words(reread_words, rectified.inverse, width, height)
     # 每個字的斜四邊形（覆核頁畫斜框用，第 6 步）；重辨識只換字、不換位置，所以用同一批字的框
     quads = _word_quads(reread_words, rectified.inverse, width, height)
@@ -584,10 +686,11 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
 
     # ---- 3. 讀完字再判一次品質（是不是設備畫面、反光、裁切、字太小）----
     report = quality.final_check(metrics, count_anchor_words(engine_text.normalized_text),
-                                 count_near_anchor_words(engine_text.normalized_text))
+                                 count_near_anchor_words(engine_text.normalized_text), hard_floor)
     if report.status != "readable":
-        return _rejected(evidence_id, sha256, report, screen_region, screen_source,
-                         (output, text_fields, rectified, words, quads), thresholds, ocr, started, reread_version)
+        return text_screen_fallback(_rejected(evidence_id, sha256, report, screen_region, screen_source,
+                                              (output, text_fields, rectified, words, quads), thresholds, ocr, started,
+                                              reread_version, screen_label=screen_label), report)
 
     # ---- 4. 把關：模板認不出來的欄位先攔下（gate-v1，跟門檻無關）；再套信心門檻、解析衝突 ----
     gate_warnings, withheld = _withhold_failed_rereads(parsed, reread_log)
@@ -628,7 +731,7 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
         data=data,
         status="needs_review" if withheld else "success",
         confidence=_overall_confidence(field_confidence),
-        model_version=build_model_version(output.engine_version, thresholds, reread_version, screen_source=screen_source),
+        model_version=build_model_version(output.engine_version, thresholds, reread_version, screen_source=screen_label),
         processing_ms=round((time.perf_counter() - started) * 1000),
         warnings=report.advice + threshold_warnings,
         details={"screen_source": screen_source, "quality_metrics": report.metrics.as_dict(), "preprocess": rectified.params,
@@ -643,7 +746,7 @@ def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, scre
               screen_source: str,
               ocr_parts: tuple[OcrOutput, dict[str, Any], preprocess.Rectified, list[OcrWord], list] | None,
               thresholds: Thresholds, ocr: OcrFunction | None, started: float,
-              reread_version: str | None = None) -> ImprovedResult:
+              reread_version: str | None = None, *, screen_label: str | None = None) -> ImprovedResult:
     """
     品質不合格的結果（docs/02 第 5.3 節）：status=needs_review、alarm_code=null、readings=[]、warnings 給重拍建議。
 
@@ -667,7 +770,8 @@ def _rejected(evidence_id: str, sha256: str, report: quality.QualityReport, scre
         data=data,
         status="needs_review",
         confidence=None,
-        model_version=build_model_version(engine_version, thresholds, reread_version, screen_source=screen_source),
+        model_version=build_model_version(engine_version, thresholds, reread_version,
+                                          screen_source=screen_label or screen_source),
         processing_ms=round((time.perf_counter() - started) * 1000),
         warnings=[lead, *report.advice],
         details=details,
