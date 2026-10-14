@@ -11,12 +11,16 @@ M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
 - 防重送：6 個併發／重送情境和 API 契約測試另外列證據，不算進 20 案。
 - 正式跑之前先固定（對照表、驗收工具、情境檔、情境測試的雜湊，和 development 的驗證報告）；正式跑只跑一次，
   失敗、中斷的案件都保留。
+- 組長 10/14 審 #101：封存要包含 M5 提示詞、規則版和評分實際用到的程式，開始和續跑前都核對跟比較那一次一樣；
+  現有測試那段中斷續跑，有完整證據的沿用、開始沒做完的記中斷、沒開始的才跑；原 AI 建議跟比較時保存的雜湊核對。
 
 測試用 _test 資料庫：真的跑一次比較工具的鎖定組（真的 M1 對話、Golden 的感測片段、合成迷你手冊、假模型），
 再拿它的結果跑驗收。現有情境測試那一部分另外測（會另外開一個 pytest）。
 """
 
+import hashlib
 import json
+import re
 
 import pytest
 from psycopg.conninfo import make_conninfo
@@ -24,7 +28,7 @@ from psycopg.conninfo import make_conninfo
 from app.common import db
 from app.modules.knowledge import index
 from app.modules.knowledge.tests.synthetic_corpus import write_corpus
-from app.modules.work_order import acceptance, compare, real_compare, store, warning_table
+from app.modules.work_order import acceptance, acceptance_evidence, agent, compare, real_compare, store, warning_table
 from app.modules.work_order.tests.conftest import agree
 from app.modules.work_order.tests.test_real_compare import GOLDEN_WINDOW
 from data_factory.common import read_jsonl
@@ -250,9 +254,9 @@ def test_the_locked_run_needs_a_matching_freeze(holdout, existing_tests_pass):
     acceptance.freeze(validation.name, out)
     path = out / acceptance.FROZEN_NAME
     frozen = json.loads(path.read_text(encoding="utf-8"))
-    frozen["files"]["warning_table"]["sha256"] = "0" * 64   # 固定之後對照表又被改過
+    frozen["files"]["app/modules/work_order/warning_table.py"]["sha256"] = "0" * 64   # 固定之後對照表又被改過
     path.write_text(json.dumps(frozen), encoding="utf-8")
-    with pytest.raises(acceptance.RunRefused, match="warning_table"):
+    with pytest.raises(acceptance.RunRefused, match="warning_table.py"):
         acceptance.run(out, final=True, expected=EXPECTED)
     assert not (out / acceptance.JOURNAL).exists()
 
@@ -371,3 +375,213 @@ def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, t
     assert any(event.get("fallback_used") for event in evidence["final"]["audit_events"])
 
     assert results["idempotency"]["M5-CON-001"]["ok"] is True
+
+
+# ---------- 組長 10/14 審 #101：方法封存 ----------
+
+def sha256_of(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_the_comparison_seals_the_m5_prompt_and_rule_files():
+    """比較工具封存的方法設定，除了提示詞版本和內容，還有 M5 的 AI 版（agent.py）和規則版（baseline.py）整個檔案的雜湊。"""
+    settings = real_compare.method_settings(None)
+    assert settings["m5_agent_sha256"] == sha256_of(acceptance.HERE / "agent.py")
+    assert settings["m5_baseline_sha256"] == sha256_of(acceptance.HERE / "baseline.py")
+
+
+def test_the_freeze_covers_the_m5_method_and_what_the_scoring_uses():
+    """固定的範圍：M5 全部程式（含提示詞、規則版）、評分實際用到的依賴（模擬報修人、測試共用設定）、情境檔和情境測試。"""
+    frozen = set(acceptance.FROZEN_FILES)
+    for path in ("app/modules/work_order/agent.py", "app/modules/work_order/baseline.py",
+                 "app/modules/work_order/real_compare.py", "app/modules/work_order/compare.py",
+                 "app/modules/work_order/upstream.py", "app/modules/work_order/store.py",
+                 "app/modules/work_order/warning_table.py", "app/modules/work_order/acceptance.py",
+                 "app/modules/work_order/acceptance_evidence.py", "app/modules/intake/evaluate.py",
+                 "app/modules/work_order/tests/conftest.py", "app/modules/work_order/tests/test_scenarios.py",
+                 "data_factory/releases/draft-v001/m5/scenarios.jsonl"):
+        assert path in frozen, path
+
+
+def work_orders_of(comparison):
+    with db.connect() as conn:
+        return conn.execute("SELECT count(*) FROM work_orders WHERE case_id = ANY(%s::uuid[])",
+                            ([row["upstream"]["case_id"] for row in comparison["cases"]],)).fetchone()[0]
+
+
+def test_a_method_changed_since_the_comparison_is_refused_before_any_call(holdout, frozen, monkeypatch):
+    """提示詞跟比較那一次不一樣：正式驗收不跑，一張草稿都不建、現有測試也不跑、不留執行紀錄。"""
+    out, comparison = holdout
+    called = []
+    monkeypatch.setattr(acceptance, "run_existing_tests", lambda *args, **kwargs: called.append(args))
+    monkeypatch.setattr(agent, "PROMPT_VERSION", agent.PROMPT_VERSION + "-changed")
+    with pytest.raises(acceptance.RunRefused, match="m5_prompt_version"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    assert work_orders_of(comparison) == 0 and called == [] and not (out / acceptance.JOURNAL).exists()
+
+
+def test_resume_is_refused_when_the_method_changed_after_the_start(holdout, frozen, existing_tests_pass, monkeypatch):
+    """第一次跑到一半中斷，之後規則版的設定變了：不續跑，也不多建草稿。"""
+    out, comparison = holdout
+    original, calls = acceptance.run_real_case, []
+
+    def interrupt_second(app, row, scenario):
+        calls.append(row["scenario_id"])
+        if len(calls) == 2:
+            raise Interrupted
+        return original(app, row, scenario)
+    monkeypatch.setattr(acceptance, "run_real_case", interrupt_second)
+    with pytest.raises(Interrupted):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    lines = (out / acceptance.JOURNAL).read_text(encoding="utf-8")
+    orders = work_orders_of(comparison)
+    monkeypatch.setattr(real_compare, "method_settings",
+                        lambda index_version, real=real_compare.method_settings: {**real(index_version), "m5_rules_version": "changed"})
+    with pytest.raises(acceptance.RunRefused, match="m5_rules_version"):
+        acceptance.run(out, final=True, resume=True, expected=EXPECTED)
+    assert calls == ["M5-E2E-001", "M5-E2E-014"] and work_orders_of(comparison) == orders
+    assert (out / acceptance.JOURNAL).read_text(encoding="utf-8") == lines
+
+
+# ---------- 組長 10/14 審 #101：現有測試那段中斷續跑 ----------
+
+class FakePytest:
+    """替身：照節點寫證據檔（通過）；可以指定哪一案寫到「開始了」就中斷。"""
+
+    def __init__(self, stop_at=None):
+        self.calls, self.stop_at = [], stop_at
+
+    def __call__(self, arguments, evidence_dir):
+        self.calls.append(list(arguments))
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+        for argument in arguments:
+            found = re.search(r"\[(.+)\]$", argument)
+            name = found.group(1) if found else acceptance_evidence.evidence_name(argument, None)
+            path = evidence_dir / f"{name}.json"
+            path.write_text(json.dumps({"nodeid": argument, "outcome": "started"}), encoding="utf-8")
+            if name == self.stop_at:
+                raise Interrupted
+            path.write_text(json.dumps({"nodeid": argument, "scenario_id": name, "outcome": "passed", "requests": []}),
+                            encoding="utf-8")
+        return type("Done", (), {"returncode": 0, "stdout": ""})()
+
+
+def test_resume_keeps_finished_cases_and_only_runs_the_ones_not_started(tmp_path, monkeypatch):
+    """
+    跑到第 6 案中斷：續跑時前 5 案有完整證據，沿用（不重跑）；第 6 案開始了沒做完，記成中斷、不重跑；
+    還沒開始的才接著跑。已經通過的不會因為整批沒跑完就改算失敗。
+    """
+    ids = acceptance.RULE_CASES[:8]
+    first = FakePytest(stop_at=ids[5])
+    monkeypatch.setattr(acceptance, "_pytest", first)
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False)
+    second = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", second)
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False, resume=True)
+    assert second.calls == [[acceptance.node_id(sid) for sid in ids[6:]]]
+    assert all(results["rule_cases"][sid]["ok"] for sid in ids[:5] + ids[6:])
+    interrupted = results["rule_cases"][ids[5]]
+    assert interrupted["ok"] is False and "中斷" in interrupted["failure"]
+
+
+def test_contract_tests_resume_the_same_way(tmp_path, monkeypatch):
+    """API 契約測試也一樣：做完的沿用、開始了沒做完的記中斷、沒開始的才跑。"""
+    nodes = [f"tests/contract/test_x.py::test_{number}" for number in range(4)]
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: list(nodes))
+    first = FakePytest(stop_at=acceptance_evidence.evidence_name(nodes[1], None))
+    monkeypatch.setattr(acceptance, "_pytest", first)
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True)
+    second = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", second)
+    contract = acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True, resume=True)["contract"]
+    assert second.calls == [nodes[2:]]
+    assert (contract["passed"], contract["interrupted"], contract["ok"]) == (3, 1, False)
+
+
+def test_the_plugin_marks_a_case_as_started_before_it_runs(tmp_path, monkeypatch):
+    """證據外掛在每一案開始時先留「開始了」的記號，做完才換成結果；中途當掉就看得出是開始了沒做完。"""
+    monkeypatch.setitem(acceptance_evidence._STATE, "folder", tmp_path)
+    item = type("Item", (), {"nodeid": "x.py::test_security_scenario[M5-SEC-001]",
+                             "callspec": type("Spec", (), {"params": {"scenario": {"scenario_id": "M5-SEC-001"}}})()})()
+    hook = acceptance_evidence.pytest_runtest_protocol(item, None)
+    next(hook)
+    assert json.loads((tmp_path / "M5-SEC-001.json").read_text(encoding="utf-8"))["outcome"] == "started"
+    assert acceptance.collect_evidence(tmp_path, ["M5-SEC-001"])["M5-SEC-001"]["ok"] is False
+    monkeypatch.setitem(acceptance_evidence._STATE, "current", None)
+
+
+def test_an_interruption_in_the_existing_tests_keeps_the_cases_that_passed(holdout, frozen, monkeypatch):
+    """正式跑在現有測試那段中斷：續跑時 9 案真上游不重跑，安全案例已經通過的照樣算通過。"""
+    out, _ = holdout
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: ["tests/contract/test_x.py::test_0"])
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(stop_at=acceptance.RULE_CASES[3]))
+    with pytest.raises(Interrupted):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    walked = []
+    monkeypatch.setattr(acceptance, "run_real_case", lambda *args: walked.append(args))
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest())
+    report = acceptance.run(out, final=True, resume=True, expected=EXPECTED)
+    assert walked == []
+    existing = report["existing_tests"]["rule_cases"]
+    assert [sid for sid, item in existing.items() if not item["ok"]] == [acceptance.RULE_CASES[3]]
+    assert report["summary"]["security"]["passed"] == sum(
+        existing[sid]["ok"] for sid in acceptance.RULE_CASES if sid.startswith("M5-SEC"))
+
+
+# ---------- 組長 10/14 審 #101：原 AI 建議跟比較時保存的核對 ----------
+
+def test_the_comparison_saves_the_hash_of_each_suggestion(holdout):
+    _, comparison = holdout
+    for row in comparison["cases"]:
+        for result in row["results"].values():
+            stored = store.get_suggestion(row["upstream"]["case_id"], result["decision_suggestion_id"])
+            assert result["suggestion_sha256"] == real_compare.suggestion_sha256(stored)
+
+
+def change_suggestion(case_id, suggestion_id):
+    with db.connect() as conn:
+        conn.execute("UPDATE decision_suggestions SET data = jsonb_set(data, '{suggested_title}', '\"被改過的標題\"') "
+                     "WHERE decision_suggestion_id = %s AND case_id = %s", (suggestion_id, case_id))
+
+
+def test_a_suggestion_changed_after_the_comparison_fails_that_case_without_a_draft(holdout, frozen, existing_tests_pass):
+    """資料庫裡的 AI 建議跟比較時保存的不一樣：那一案記失敗、寫明原因，不建草稿、不重新產生。"""
+    out, comparison = holdout
+    row = comparison["cases"][0]
+    change_suggestion(row["upstream"]["case_id"], row["results"]["llm"]["decision_suggestion_id"])
+    before = suggestions_of(row["upstream"]["case_id"])
+    result = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))[row["scenario_id"]]
+    assert result["ok"] is False and "被改過" in result["failure"] and "suggested_title" in result["failure"]
+    assert result["steps"] == [] and suggestions_of(row["upstream"]["case_id"]) == before
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM work_orders WHERE case_id = %s",
+                            (row["upstream"]["case_id"],)).fetchone()[0] == 0
+
+
+def test_a_comparison_without_the_suggestion_hash_cannot_be_checked(holdout, frozen, existing_tests_pass):
+    out, comparison = holdout
+    path = next(out.glob("*_real_holdout.json"))
+    result = json.loads(path.read_text(encoding="utf-8"))
+    del result["cases"][2]["results"]["llm"]["suggestion_sha256"]
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    row = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))[result["cases"][2]["scenario_id"]]
+    assert row["ok"] is False and "無法核對" in row["failure"] and row["steps"] == []
+
+
+def test_a_suggestion_changed_during_the_walk_is_caught_against_the_comparison(holdout, frozen, existing_tests_pass,
+                                                                             monkeypatch):
+    """開始前核對過，走流程時建議被改：最後跟比較時保存的雜湊比，抓得到（不是跟驗收開始時讀到的比）。"""
+    out, comparison = holdout
+    row = comparison["cases"][2]
+    original = acceptance._precheck
+
+    def change_after_check(checked_row, ai):
+        problems = original(checked_row, ai)
+        if checked_row["comparison_case_id"] == row["comparison_case_id"]:
+            change_suggestion(row["upstream"]["case_id"], row["results"]["llm"]["decision_suggestion_id"])
+        return problems
+    monkeypatch.setattr(acceptance, "_precheck", change_after_check)
+    result = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))[row["scenario_id"]]
+    assert result["ai_suggestion_kept"] is False and result["ok"] is False and "原 AI 建議" in result["failure"]
