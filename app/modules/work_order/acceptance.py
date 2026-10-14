@@ -22,9 +22,15 @@ M5 完整鎖定驗收（docs/05 第 6、9 節；組長 10/12、10/14）
 三、防重送：6 個併發／重送情境（development）和 API 契約測試另外列證據，不改 20 案的清單。
 
 保護：
-- 先用 development 驗證警告對照表（--validate-warnings），組長確認後固定（--freeze）：記下對照表、這支工具、
-  證據外掛、情境檔、情境測試的雜湊和驗證報告；正式跑時核對，有一個不一樣就不跑。
+- 先用 development 驗證警告對照表（--validate-warnings），組長確認後固定（--freeze）：記下 M5 全部程式（含提示詞
+  和規則版）、評分實際用到的依賴（模擬報修人、測試共用設定）、情境檔、情境測試的雜湊和驗證報告；正式跑時核對，
+  有一個不一樣就不跑（組長 10/14 審 #101）。
+- 方法要跟比較那一次一樣：開始和續跑前，都拿現在的 M4／M5 方法設定（提示詞、規則版檔案雜湊、模型 digest、M4 設定）
+  跟比較結果封存的比；有不一樣就拒絕，一張草稿都不建、一個 API 都不叫。
+- 原 AI 建議要跟比較時保存的一樣：比較工具產生建議當下記下雜湊；開始前拿資料庫的建議比，被改過、或沒有雜湊無法核對，
+  那一案記失敗、寫明原因，不走流程、不重新產生；建草稿用比較時保存的內容；最後「原建議有沒有被改」也跟這個雜湊比。
 - 正式跑（--final）只跑一次：執行紀錄＋鎖；中斷了用 --resume，做完的沿用，開始了沒做完的記成中斷、不重跑。
+  現有測試那段也一樣：有完整證據的沿用、開始了沒做完的記中斷、還沒開始的才跑（不會把已通過的改算失敗）。
 - 不能用展示資料庫；要跟比較工具鎖定組用同一個資料庫。
 - development 試跑（--trial --run <結果檔>）：不用先固定、不是只能一次，結果另存成試跑；會在那些開發案件上建工單，
   同一份開發結果再試跑一次，案件已經有工單，會在開始前核對時記成失敗（要重試請先複製一份資料庫）。
@@ -66,14 +72,14 @@ FROZEN_NAME = "locked_acceptance_frozen.json"
 JOURNAL = "locked_acceptance.journal.jsonl"
 SCENARIO_TESTS = "app/modules/work_order/tests/test_scenarios.py"
 CONTRACT_TESTS = "tests/contract"
-# 固定之後不能再改的檔案
-FROZEN_FILES = {
-    "warning_table": HERE / "warning_table.py",
-    "acceptance": HERE / "acceptance.py",
-    "evidence_plugin": HERE / "acceptance_evidence.py",
-    "scenarios": compare.SCENARIOS_FILE,
-    "scenario_tests": HERE / "tests" / "test_scenarios.py",
-}
+# 固定之後不能再改的檔案（組長 10/14 審 #101）：M5 全部程式（提示詞 agent.py、規則版 baseline.py、對照表、
+# 這支工具、證據外掛、比較工具……）、補件時模擬報修人的回答（M1 evaluate.py）、情境測試和它的共用設定、情境檔
+FROZEN_FILES = {str(path.relative_to(ROOT)): path for path in [
+    *sorted(HERE.glob("*.py")),
+    HERE / "tests" / "conftest.py", HERE / "tests" / "test_scenarios.py",
+    ROOT / "app" / "modules" / "intake" / "evaluate.py",
+    compare.SCENARIOS_FILE,
+]}
 
 ALL_SCENARIOS = read_jsonl(compare.SCENARIOS_FILE)
 LOCKED = [row for row in ALL_SCENARIOS if row["split"] == "holdout"]
@@ -164,7 +170,7 @@ def validate_warnings(run_path: Path, out_dir: Path = OUTPUT_DIR) -> Path:
 
 
 def _file_hashes() -> dict[str, dict[str, str]]:
-    return {name: {"path": str(path.relative_to(ROOT)), "sha256": _sha256(path)} for name, path in FROZEN_FILES.items()}
+    return {name: {"sha256": _sha256(path)} for name, path in FROZEN_FILES.items()}
 
 
 def freeze(validation_name: str, out_dir: Path = OUTPUT_DIR) -> dict[str, Any]:
@@ -180,6 +186,7 @@ def freeze(validation_name: str, out_dir: Path = OUTPUT_DIR) -> dict[str, Any]:
     if validation.get("table_sha256") != warning_table.table_sha256():
         raise RunRefused("驗證報告用的不是現在這份警告對照表（對照表之後又改過），請重新驗證")
     frozen = {"frozen_at": _now().isoformat(timespec="seconds"), "table_version": warning_table.TABLE_VERSION,
+              "m5_prompt_version": agent.PROMPT_VERSION,
               "files": _file_hashes(),
               "warning_validation": {"name": validation_name, "sha256": _sha256(validation_path),
                                      "run": validation.get("run"), "table_sha256": validation["table_sha256"]},
@@ -196,13 +203,22 @@ def check_frozen(out_dir: Path = OUTPUT_DIR) -> dict[str, Any]:
         raise RunRefused("還沒固定版本與評分方式（先 --validate-warnings、組長確認後 --freeze），不能正式跑")
     frozen = json.loads(path.read_text(encoding="utf-8"))
     now = _file_hashes()
-    changed = [name for name in FROZEN_FILES if (frozen.get("files") or {}).get(name, {}).get("sha256") != now[name]["sha256"]]
+    recorded = frozen.get("files") or {}
+    changed = [name for name in sorted(set(FROZEN_FILES) | set(recorded))
+               if (recorded.get(name) or {}).get("sha256") != (now.get(name) or {}).get("sha256")]
     validation = out_dir / (frozen.get("warning_validation") or {}).get("name", "")
     if not validation.is_file() or _sha256(validation) != frozen["warning_validation"].get("sha256"):
         changed.append("警告對照表的驗證報告")
     if changed:
         raise RunRefused("固定之後這些檔案改過：" + "、".join(changed) + "；要重新固定（組長決定）才能正式跑")
     return frozen
+
+
+def method_differences(comparison: dict[str, Any], index_version: str | None) -> list[str]:
+    """現在的 M4／M5 方法設定跟比較那一次封存的不一樣的項目（比較時沒記的也算）。"""
+    sealed = comparison.get("method_settings") or {}
+    now = real_compare.method_settings(index_version)
+    return sorted(key for key in set(sealed) | set(now) if sealed.get(key) != now.get(key))
 
 
 # ---------- 9 案真上游：照情境走真的 API ----------
@@ -252,8 +268,27 @@ def _record_facts(case_id: str, ids: dict[str, str], requested: str, suggestion:
                                warning_table.method_facts(requested, suggestion))
 
 
-def _precheck(row: dict[str, Any], ai_id: str) -> list[str]:
-    """開始前核對：案件還在送出報修後的狀態、還沒有工單、AI 建議還在、上游版本跟比較時一樣。"""
+# 比較時保存的建議內容（跟資料庫比對時，列出哪幾項不一樣）
+SAVED_FIELDS = ("suggested_title", "suggested_priority", "suggested_actions", "description", "safety_notes",
+                "warning_codes", "method", "fallback_used", "model_version", "agent_trace")
+
+
+def _suggestion_problem(case_id: str, ai: dict[str, Any]) -> str | None:
+    """資料庫裡的 AI 建議跟比較時保存的一不一樣：一樣回 None，不一樣或沒辦法核對回原因。"""
+    try:
+        stored = store.get_suggestion(case_id, ai["decision_suggestion_id"])
+    except ApiError:
+        return "找不到比較工具產生的 AI 建議"
+    if not ai.get("suggestion_sha256"):
+        return "比較結果沒有保存這份 AI 建議的雜湊，無法核對原始內容"
+    if real_compare.suggestion_sha256(stored) == ai["suggestion_sha256"]:
+        return None
+    different = [key for key in SAVED_FIELDS if key in ai and stored.get(key) != ai[key]]
+    return "資料庫裡的 AI 建議跟比較時保存的不一樣（被改過）：" + ("、".join(different) or "內容雜湊不同")
+
+
+def _precheck(row: dict[str, Any], ai: dict[str, Any]) -> list[str]:
+    """開始前核對：案件還在送出報修後的狀態、還沒有工單、AI 建議跟比較時保存的一樣、上游版本跟比較時一樣。"""
     built = row["upstream"]
     case_id, problems = built["case_id"], []
     try:
@@ -265,10 +300,9 @@ def _precheck(row: dict[str, Any], ai_id: str) -> list[str]:
     with db.connect() as conn:
         if conn.execute("SELECT count(*) FROM work_orders WHERE case_id = %s", (case_id,)).fetchone()[0]:
             problems.append("案件已經有工單")
-    try:
-        store.get_suggestion(case_id, ai_id)
-    except ApiError:
-        problems.append("找不到比較工具產生的 AI 建議")
+    problem = _suggestion_problem(case_id, ai)
+    if problem:
+        problems.append(problem)
     for name, key in RECORDS.items():
         try:
             now = upstream.get(name, built[key], case_id)["version"]
@@ -318,7 +352,7 @@ def run_real_case(app, row: dict[str, Any], scenario: dict[str, Any]) -> dict[st
         result["failure"] = f"AI 建議沒有產生（比較工具）：{ai.get('error', '沒有結果')}；不重新產生"
         return result
     built, ai_id = row["upstream"], ai["decision_suggestion_id"]
-    problems = _precheck(row, ai_id)
+    problems = _precheck(row, ai)
     if problems:
         result["failure"] = "開始前核對沒過：" + "；".join(problems)
         return result
@@ -326,8 +360,8 @@ def run_real_case(app, row: dict[str, Any], scenario: dict[str, Any]) -> dict[st
     case_id = built["case_id"]
     ids = {name: built[key] for name, key in RECORDS.items()}
     clients = _Clients(app)
-    ai_suggestion = store.get_suggestion(case_id, ai_id)
-    original = json.dumps(ai_suggestion, sort_keys=True, ensure_ascii=False, default=str)
+    # 原 AI 建議：以比較時保存的內容為準（開始前已核對資料庫跟它一樣），不拿驗收當下資料庫的內容
+    ai_suggestion = {**store.get_suggestion(case_id, ai_id), **{key: ai[key] for key in SAVED_FIELDS if key in ai}}
     expected_codes = warning_table.scenario_codes(scenario)
     work_order = first_draft = None
     version = 0
@@ -477,9 +511,9 @@ def run_real_case(app, row: dict[str, Any], scenario: dict[str, Any]) -> dict[st
                            "expected_state": scenario["expected_final_state"],
                            "work_orders": len((_body(listed).get("data") or {}).get("work_orders") or []),
                            "expected_work_orders": scenario["expected_work_orders"]}
-    try:
-        kept = store.get_suggestion(case_id, ai_id)
-        result["ai_suggestion_kept"] = json.dumps(kept, sort_keys=True, ensure_ascii=False, default=str) == original
+    try:   # 跟比較時保存的雜湊比（不是跟驗收開始時讀到的比）
+        result["ai_suggestion_kept"] = real_compare.suggestion_sha256(store.get_suggestion(case_id, ai_id)) \
+            == ai["suggestion_sha256"]
     except ApiError:
         result["ai_suggestion_kept"] = False
     result["audit_missing_fields"] = _audit_complete(case_id)
@@ -516,8 +550,19 @@ def node_id(scenario_id: str) -> str:
     return f"{SCENARIO_TESTS}::{TEST_FUNCTIONS[scenario['scenario_type']]}[{scenario_id}]"
 
 
+EVIDENCE_INTERRUPTED = "上次執行時這一案開始了沒做完（中斷），鎖定驗收不重跑"
+DONE_OUTCOMES = ("passed", "failed", "skipped", "error")
+
+
+def _evidence_state(path: Path) -> str:
+    """一案的證據檔：done（做完了，有結果）、started（開始了沒做完）、missing（還沒開始）。"""
+    if not path.exists():
+        return "missing"
+    return "done" if json.loads(path.read_text(encoding="utf-8")).get("outcome") in DONE_OUTCOMES else "started"
+
+
 def collect_evidence(folder: Path, scenario_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """讀每一案的證據檔：通過才算過；跳過、出錯、沒有證據檔（沒跑到）都算失敗。"""
+    """讀每一案的證據檔：通過才算過；跳過、出錯、開始了沒做完（中斷）、沒有證據檔（沒跑到）都算失敗。"""
     results = {}
     for scenario_id in scenario_ids:
         path = Path(folder) / f"{scenario_id}.json"
@@ -527,9 +572,15 @@ def collect_evidence(folder: Path, scenario_ids: list[str]) -> dict[str, dict[st
             continue
         evidence = json.loads(path.read_text(encoding="utf-8"))
         outcome = evidence.get("outcome")
+        if outcome == "passed":
+            failure = None
+        elif outcome in DONE_OUTCOMES:
+            failure = f"測試沒有通過（{outcome}）：{evidence.get('failure') or ''}"
+        else:
+            failure = EVIDENCE_INTERRUPTED
         results[scenario_id] = {
-            "scenario_id": scenario_id, "ok": outcome == "passed", "outcome": outcome,
-            "failure": None if outcome == "passed" else f"測試沒有通過（{outcome}）：{evidence.get('failure') or ''}",
+            "scenario_id": scenario_id, "ok": outcome == "passed", "outcome": outcome, "failure": failure,
+            "interrupted": outcome not in DONE_OUTCOMES,
             "evidence_file": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path),
             "requests": len(evidence.get("requests") or []), "fault_injection": evidence.get("fault_injection"),
         }
@@ -543,29 +594,56 @@ def _pytest(arguments: list[str], evidence_dir: Path) -> subprocess.CompletedPro
     return subprocess.run(command, cwd=ROOT, env={**os.environ, "REQUIRE_DATABASE": "1"}, capture_output=True, text=True)
 
 
+def contract_node_ids() -> list[str]:
+    """API 契約測試有哪些（只收集、不跑）：續跑時才知道哪些還沒開始。"""
+    collected = subprocess.run([sys.executable, "-m", "pytest", CONTRACT_TESTS, "--collect-only", "-q", "-p", "no:cacheprovider"],
+                               cwd=ROOT, capture_output=True, text=True)
+    return [line.strip() for line in collected.stdout.splitlines() if "::" in line]
+
+
+def _ran(run) -> dict[str, Any]:
+    return {"exit_code": run.returncode, "output_tail": (run.stdout or "")[-3000:]}
+
+
 def run_existing_tests(evidence_dir: Path, rule_cases: list[str] | None = None, idempotency: list[str] | None = None,
-                       contract: bool = True) -> dict[str, Any]:
-    """模型故障 1 案、安全 10 案、防重送 6 案跑現有的情境測試；API 契約測試另外跑。逐案存證據。"""
+                       contract: bool = True, resume: bool = False) -> dict[str, Any]:
+    """
+    模型故障 1 案、安全 10 案、防重送 6 案跑現有的情境測試；API 契約測試另外跑。逐案存證據。
+    續跑（resume）：有完整證據的沿用、開始了沒做完的記中斷（不重跑）、還沒開始的才跑；已經通過的照樣算通過。
+    """
     rule_cases = RULE_CASES if rule_cases is None else rule_cases
     idempotency = IDEMPOTENCY_CASES if idempotency is None else idempotency
     evidence_dir = Path(evidence_dir)
-    report: dict[str, Any] = {"rule_cases": {}, "idempotency": {}, "pytest": {}, "contract": None}
-    if rule_cases or idempotency:   # 沒指定情境就不開（pytest 沒給測試會跑整套）
-        scenarios_run = _pytest([node_id(scenario_id) for scenario_id in rule_cases + idempotency],
-                                evidence_dir / "scenarios")
-        results = collect_evidence(evidence_dir / "scenarios", rule_cases + idempotency)
-        report["rule_cases"] = {scenario_id: results[scenario_id] for scenario_id in rule_cases}
-        report["idempotency"] = {scenario_id: results[scenario_id] for scenario_id in idempotency}
-        report["pytest"]["scenarios"] = {"exit_code": scenarios_run.returncode, "output_tail": scenarios_run.stdout[-3000:]}
+    if not resume and any(evidence_dir.glob("*/*.json")):
+        raise RunRefused("證據資料夾裡已經有上次的證據；中斷後要用 --resume 接著跑")
+    report: dict[str, Any] = {"rule_cases": {}, "idempotency": {}, "pytest": {}, "contract": None, "resumed": resume}
+    ids = rule_cases + idempotency
+    if ids:   # 沒指定情境就不開（pytest 沒給測試會跑整套）
+        folder = evidence_dir / "scenarios"
+        pending = [sid for sid in ids if _evidence_state(folder / f"{sid}.json") == "missing"]
+        if pending:
+            report["pytest"]["scenarios"] = {"ran": pending, **_ran(_pytest([node_id(sid) for sid in pending], folder))}
+        results = collect_evidence(folder, ids)
+        report["rule_cases"] = {sid: {**results[sid], "reused": sid not in pending} for sid in rule_cases}
+        report["idempotency"] = {sid: {**results[sid], "reused": sid not in pending} for sid in idempotency}
     if contract:
-        contract_run = _pytest([CONTRACT_TESTS], evidence_dir / "contract")
-        outcomes = Counter(json.loads(path.read_text(encoding="utf-8")).get("outcome")
-                           for path in (evidence_dir / "contract").glob("*.json"))
-        report["contract"] = {"ok": contract_run.returncode == 0 and outcomes.get("passed", 0) > 0
-                              and set(outcomes) == {"passed"},
-                              "passed": outcomes.get("passed", 0), "failed": sum(outcomes.values()) - outcomes.get("passed", 0),
-                              "outcomes": dict(outcomes), "exit_code": contract_run.returncode}
-        report["pytest"]["contract"] = {"exit_code": contract_run.returncode, "output_tail": contract_run.stdout[-3000:]}
+        from app.modules.work_order.acceptance_evidence import evidence_name
+        folder = evidence_dir / "contract"
+        nodes = contract_node_ids()
+        path_of = {node: folder / f"{evidence_name(node, None)}.json" for node in nodes}
+        pending = [node for node in nodes if _evidence_state(path_of[node]) == "missing"]
+        if pending:
+            report["pytest"]["contract"] = {"ran": len(pending), **_ran(_pytest(pending, folder))}
+        outcomes = Counter()
+        for node in nodes:
+            state = _evidence_state(path_of[node])
+            outcomes[json.loads(path_of[node].read_text(encoding="utf-8"))["outcome"] if state == "done"
+                     else "interrupted" if state == "started" else "not_run"] += 1
+        report["contract"] = {"ok": bool(nodes) and outcomes.get("passed", 0) == len(nodes),
+                              "collected": len(nodes), "passed": outcomes.get("passed", 0),
+                              "failed": sum(outcomes[key] for key in ("failed", "error", "skipped")),
+                              "interrupted": outcomes.get("interrupted", 0), "not_run": outcomes.get("not_run", 0),
+                              "outcomes": dict(outcomes)}
     return report
 
 
@@ -686,12 +764,19 @@ def run(out_dir: Path = OUTPUT_DIR, final: bool = True, resume: bool = False, ru
     split = "holdout" if final else "development"
     if comparison.get("split") != split or (final and not comparison.get("final_holdout")):
         raise RunRefused(f"比較結果要是 {split}" + ("（--final-holdout 跑的）" if final else ""))
+    from app.modules.knowledge import index
     with db.connect() as conn:
         database = conn.execute("SELECT current_database()").fetchone()[0]
+        index_version = index.active_version(conn)
     if database == real_compare.DEMO_DATABASE:
         raise RunRefused(f"不能用展示資料庫 {real_compare.DEMO_DATABASE} 跑")
     if database != comparison.get("database"):
         raise RunRefused(f"資料庫跟比較工具那一次不一樣（比較時 {comparison.get('database')}，現在 {database}）")
+    # 方法要跟比較那一次一樣（開始和續跑前都核對；組長 10/14 審 #101）：不一樣就不建任何草稿、不叫任何 API
+    differences = method_differences(comparison, index_version)
+    if final and differences:
+        raise RunRefused("M4／M5 的方法設定跟比較那一次不一樣：" + "、".join(differences)
+                         + "；不能正式驗收（一張草稿都不建）")
     scenarios = _scenario_map()
     expected = real_compare.comparison_scenarios(split) if expected is None else expected
     rows = comparison["cases"]
@@ -748,14 +833,11 @@ def run(out_dir: Path = OUTPUT_DIR, final: bool = True, resume: bool = False, ru
         done = next((line["existing"] for line in previous if line.get("kind") == "existing_finished"), None)
         if done is not None:
             existing = done
-        elif any(line.get("kind") == "existing_started" for line in previous):
-            interrupted = lambda ids: {sid: {"scenario_id": sid, "ok": False, "failure": INTERRUPTED} for sid in ids}
-            existing = {"rule_cases": interrupted(RULE_CASES), "idempotency": interrupted(IDEMPOTENCY_CASES),
-                        "contract": {"ok": False, "passed": 0, "failed": 0, "failure": INTERRUPTED}}
-            _append(journal, {"kind": "existing_finished", "existing": existing})
-        else:
-            _append(journal, {"kind": "existing_started"})
-            existing = run_existing_tests(evidence_dir)
+        else:   # 中斷過：有完整證據的沿用、開始了沒做完的記中斷、還沒開始的才跑
+            started_before = any(line.get("kind") == "existing_started" for line in previous)
+            if not started_before:
+                _append(journal, {"kind": "existing_started"})
+            existing = run_existing_tests(evidence_dir, resume=started_before)
             _append(journal, {"kind": "existing_finished", "existing": existing})
 
         report = {
@@ -765,6 +847,7 @@ def run(out_dir: Path = OUTPUT_DIR, final: bool = True, resume: bool = False, ru
                                          text=True).stdout.strip() or None,
             "database": database, "holdout_result" if final else "development_result": comparison_info,
             "comparison_method_settings": comparison.get("method_settings"),
+            "method_check": {"same_as_comparison": not differences, "differences": differences},
             "environment": {**compare.collect_environment(), "prompt_version": agent.PROMPT_VERSION},
             "frozen": frozen, "warning_table": {"version": warning_table.TABLE_VERSION, "sha256": warning_table.table_sha256(),
                                                 "rules": warning_table.rules()},

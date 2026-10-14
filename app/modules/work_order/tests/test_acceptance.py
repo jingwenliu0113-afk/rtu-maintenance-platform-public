@@ -347,7 +347,7 @@ def test_no_scenarios_means_no_extra_pytest(tmp_path, monkeypatch):
         raise AssertionError(f"不應該開 pytest：{arguments}")
     monkeypatch.setattr(acceptance, "_pytest", refuse)
     assert acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=False) == {
-        "rule_cases": {}, "idempotency": {}, "pytest": {}, "contract": None}
+        "rule_cases": {}, "idempotency": {}, "pytest": {}, "contract": None, "resumed": False}
 
 
 def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, tmp_path):

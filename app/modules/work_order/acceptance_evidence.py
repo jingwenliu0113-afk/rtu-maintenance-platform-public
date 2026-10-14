@@ -7,6 +7,8 @@ M5 鎖定驗收：跑現有的情境測試時，逐案存下證據（pytest 外�
   以及送完之後資料庫裡案件和工單的狀態與版本。
 - 測試結束時資料庫裡的案件、工單、決策建議、稽核紀錄（測試資料庫每個測試開始前會清空，所以就是這一案的資料）。
 - 測試結果（通過、失敗、跳過、出錯）和失敗原因；模型故障那案註明故障注入的範圍。
+- 每一案開始時先寫一個「開始了」（outcome=started）的證據檔，做完再換成結果：中途當掉時，續跑看得出哪些做完了、
+  哪些開始了沒做完（記中斷、不重跑）、哪些還沒開始（組長 10/14 審 #101）。
 
 用法（acceptance.run_existing_tests 會這樣叫）：
     pytest app/modules/work_order/tests/test_scenarios.py::… -p app.modules.work_order.acceptance_evidence --m5-evidence=<資料夾>
@@ -144,6 +146,15 @@ def _final_snapshot() -> dict[str, Any] | None:
     }
 
 
+def evidence_name(nodeid: str, scenario_id: str | None) -> str:
+    """證據檔的名稱：情境測試用情境編號，其他用測試名稱（換掉不能當檔名的字）。"""
+    return scenario_id or re.sub(r"[^\w.-]+", "_", nodeid)
+
+
+def _write(current: dict[str, Any], path: Path) -> None:
+    path.write_text(json.dumps(current, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+
+
 def _scenario(item) -> dict[str, Any] | None:
     callspec = getattr(item, "callspec", None)
     scenario = callspec.params.get("scenario") if callspec else None
@@ -159,6 +170,8 @@ def pytest_runtest_protocol(item, nextitem):
     _STATE["current"] = {"nodeid": item.nodeid, "scenario_id": scenario["scenario_id"] if scenario else None,
                          "scenario_type": scenario.get("scenario_type") if scenario else None,
                          "requests": [], "phases": {}, "final": None}
+    path = _STATE["folder"] / f"{evidence_name(item.nodeid, _STATE['current']['scenario_id'])}.json"
+    _write({"nodeid": item.nodeid, "scenario_id": _STATE["current"]["scenario_id"], "outcome": "started"}, path)
     yield
     current, _STATE["current"] = _STATE["current"], None
     phases = current.pop("phases")
@@ -178,9 +191,7 @@ def pytest_runtest_protocol(item, nextitem):
     current["outcome"] = outcome
     if scenario:
         current["fault_injection"] = FAULT_INJECTION.get(scenario.get("condition"), NO_FAULT)
-    name = current["scenario_id"] or re.sub(r"[^\w.-]+", "_", item.nodeid)
-    path = _STATE["folder"] / f"{name}.json"
-    path.write_text(json.dumps(current, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    _write(current, path)
 
 
 @pytest.hookimpl(hookwrapper=True)
