@@ -207,7 +207,7 @@ def test_low_confidence_candidates_are_kept_for_the_review_page(monkeypatch):
 def test_text_after_reading_is_kept_when_recapture_is_needed(monkeypatch):
     """讀完字才判定要重拍（例如反光）：保留讀到的全文與重辨識紀錄，但不輸出警報碼和讀值。"""
     monkeypatch.setattr(improved, "reread_fields", fake_reread({3: ("alarm_code", "E07", 0.93)}))
-    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors: quality.QualityReport(
+    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors, near_anchors=None: quality.QualityReport(
         status="needs_recapture", issues=["glare"], advice=["避開反光"], metrics=metrics))
     data = run(ocr=fake_ocr(MISREAD_PANEL), thresholds=LOW).data
     assert_ocr_data(data, 1280, 960)
@@ -284,7 +284,61 @@ def test_alarm_none_conflict_is_withheld_even_with_threshold_zero():
 
 
 def test_gate_version_records_the_alarm_none_conflict_rule():
-    assert improved.GATE_VERSION == "gate-v2"
+    assert improved.GATE_VERSION == "gate-v3"      # gate-v2 加上 gate-v3 的「可能模糊時信心下限」
+
+
+def test_maybe_blurred_photo_withholds_low_confidence_fields(monkeypatch):
+    """gate-v3：品質標 blur（可能模糊）時，信心低於 MAYBE_BLURRED_MIN_CONFIDENCE 的值不輸出，即使門檻檔是 0。"""
+    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors, near_anchors=None: quality.QualityReport(
+        status="readable", issues=["blur"], advice=[], metrics=metrics))
+    data = run(ocr=fake_ocr(confidence=improved.MAYBE_BLURRED_MIN_CONFIDENCE - 0.1), thresholds=LOW).data
+    assert data["alarm_code"] is None and data["readings"] == []
+    data = run(ocr=fake_ocr(confidence=improved.MAYBE_BLURRED_MIN_CONFIDENCE + 0.1), thresholds=LOW).data
+    assert data["alarm_code"] == "E07" and len(data["readings"]) == 2
+
+
+def two_reads(first, second):
+    """第一次讀回 first、之後讀回 second 的假 OCR（測 pre-v5「平場校正再讀一次」）。"""
+    calls = []
+
+    def read(image):
+        calls.append(image.shape)
+        return (first if len(calls) == 1 else second)(image)
+
+    read.calls = calls
+    return read
+
+
+def test_flat_field_retry_is_used_when_the_first_read_misses_equipment_words(monkeypatch):
+    """pre-v5：第一次只讀到標題 → 強制平場校正再讀；第二次關鍵字比較多就用第二次，結果記 flat_field_retry。"""
+    rectify_calls = []
+    original = preprocess.rectify
+    monkeypatch.setattr(preprocess, "rectify", lambda *args, **kwargs: rectify_calls.append(kwargs) or original(*args, **kwargs))
+    ocr = two_reads(fake_ocr([["RTU", "CONTROL"]]), fake_ocr(confidence=0.95))
+    result = run(ocr=ocr, thresholds=LOW)
+    assert len(ocr.calls) == 2 and rectify_calls[-1] == {"force_flat_field": True}
+    assert result.data["quality_status"] == "readable" and result.data["alarm_code"] == "E07"
+    assert result.details["preprocess"]["flat_field_retry"] is True
+
+
+def test_flat_field_retry_withholds_low_confidence_fields():
+    """gate-v3：平場校正再讀的那次，信心低於 MAYBE_BLURRED_MIN_CONFIDENCE 的值不輸出（即使門檻檔是 0）。"""
+    low = improved.MAYBE_BLURRED_MIN_CONFIDENCE - 0.1
+    data = run(ocr=two_reads(fake_ocr([["RTU", "CONTROL"]]), fake_ocr(confidence=low)), thresholds=LOW).data
+    assert data["alarm_code"] is None and data["readings"] == []
+
+
+def test_first_read_is_kept_when_the_retry_reads_no_more_words():
+    """再讀一次沒有比較多關鍵字 → 用第一次的結果，不記 flat_field_retry。"""
+    result = run(ocr=two_reads(fake_ocr(confidence=0.95), fake_ocr([["RTU", "CONTROL"]])), thresholds=LOW)
+    assert result.data["alarm_code"] == "E07" and "flat_field_retry" not in result.details["preprocess"]
+
+
+def test_near_anchor_words_allow_one_wrong_letter():
+    assert improved.count_near_anchor_words("ALARN EQ? SAT 12.8 QAD 5 RAT 23.5") == 4
+    assert improved.count_near_anchor_words("ALAM fe? OAT 14.4 wAT 22.0".upper()) == 3   # OAT 只算一個
+    assert improved.count_near_anchor_words("VVML PN AN WT PNA PV") == 0
+    assert improved.count_near_anchor_words("SATURDAY") == 0
 
 
 def test_low_confidence_reading_is_dropped_others_kept():

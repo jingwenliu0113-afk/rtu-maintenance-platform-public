@@ -204,8 +204,28 @@ def test_blurred_screen_with_sharp_background_is_blur():
     photo = blurred_screen_sharp_background()
     metrics = quality.measure(photo, screen.find_screen(photo))
     assert metrics.screen_found
+    # quality-v5：螢幕銳利度落在「可能模糊」（0.40～0.56）時先讀字，讀不到設備關鍵字才判模糊
+    assert quality.precheck(metrics) is None and quality.maybe_blurred(metrics), "背景清楚不代表螢幕清楚"
+    report = quality.final_check(metrics, anchor_words=0, near_anchor_words=0)
+    assert report.status == "needs_recapture" and report.issues == ["blur"]
+
+
+def test_maybe_blurred_screen_is_readable_when_equipment_words_are_read():
+    """quality-v5：可能模糊、但讀到 3 種以上設備關鍵字（允許差一個字母）→ 可讀，標 blur 提醒人工對照原圖。"""
+    photo = blurred_screen_sharp_background()
+    metrics = quality.measure(photo, screen.find_screen(photo))
+    report = quality.final_check(metrics, anchor_words=1, near_anchor_words=3)
+    assert report.status == "readable" and "blur" in report.issues
+    assert quality.final_check(metrics, anchor_words=1, near_anchor_words=2).issues[0] == "blur"
+
+
+def test_very_blurred_screen_is_still_rejected_before_ocr():
+    """銳利度低於 SCREEN_BLUR_HARD_MIN_SHARPNESS 的螢幕，照舊在讀字前擋下。"""
+    metrics = quality.QualityMetrics(whole_std=50.0, whole_sharpness=0.9, screen_found=True,
+                                     screen_sharpness=quality.SCREEN_BLUR_HARD_MIN_SHARPNESS - 0.01,
+                                     screen_contrast=100.0, screen_mean=80.0)
     report = quality.precheck(metrics)
-    assert report is not None and report.issues == ["blur"], "背景清楚不代表螢幕清楚"
+    assert report is not None and report.issues == ["blur"]
 
 
 def test_screen_sharpness_ignores_flat_background():
