@@ -1,0 +1,1135 @@
+{
+  "run": "20261013T155252Z_real_development.json",
+  "run_sha256": "c0aaadffcc46d3cc316ec666e3c701579de474ad6d43a10244e09a0cf070c2fc",
+  "validated_at": "2026-10-14T12:38:20+00:00",
+  "table_version": "m5-warning-table-v1",
+  "table_sha256": "ab71f6107fbbb52fc8e045514d35b2a3f539d0e10e03551a6195a7f75f335a2b",
+  "split": "development",
+  "rules": {
+    "upstream": [
+      {
+        "code": "safety_concern",
+        "when": "M1 報修資料 safety_concern 是 true",
+        "source": "docs/01 第 4.3 節：safety_concern 為 true 必須顯示人工優先處理警示"
+      },
+      {
+        "code": "low_confidence",
+        "when": "M3 故障分析 low_confidence 是 true",
+        "source": "docs/05 第 5.2、10 節：上游信心不足要附警告"
+      },
+      {
+        "code": "missing_upstream_data",
+        "when": "M1 缺必要欄位：site_code、symptom_summary 沒有值；asset_id 和 asset_description 都沒有；observed_at 沒有值又沒標示時間未知；impact_level 沒有值；safety_concern 沒回答。或 M3 沒有故障類別",
+        "source": "docs/01 第 4.2、4.3 節必要欄位；docs/05 第 5.2 節：資料缺漏要附警告"
+      },
+      {
+        "code": "knowledge_insufficient",
+        "when": "M4 回答的 answer_status 不是 grounded",
+        "source": "docs/05 第 5.2、10 節：查手冊沒有足夠依據要附警告"
+      },
+      {
+        "code": "evidence_unreviewed",
+        "when": "引用的照片還沒人工確認（這次驗收的案件都沒有引用照片）",
+        "source": "docs/05 第 5.2 節"
+      },
+      {
+        "code": "evidence_recapture",
+        "when": "引用的照片要重拍（這次驗收的案件都沒有引用照片）",
+        "source": "docs/05 第 5.2 節"
+      }
+    ],
+    "m5": [
+      {
+        "codes": [
+          "llm_unavailable"
+        ],
+        "required": true,
+        "when": "要求 AI 版，但模型連不上（呼叫紀錄最後一次是模型不能用的錯誤），改用固定模板",
+        "source": "docs/05 第 5.2、10 節"
+      },
+      {
+        "codes": [
+          "llm_output_invalid"
+        ],
+        "required": true,
+        "when": "要求 AI 版，模型有回應但重試後輸出仍不合格（呼叫紀錄最後一次有格式錯誤或檢查問題），改用固定模板",
+        "source": "docs/05 第 5.2、10 節"
+      },
+      {
+        "codes": [
+          "priority_raised"
+        ],
+        "required": true,
+        "when": "AI 版：模型原始輸出的優先級比最後的優先級低（被規則的安全下限提高）",
+        "source": "docs/05 第 5.2 節"
+      },
+      {
+        "codes": [
+          "no_supported_actions",
+          "model_listed_no_actions"
+        ],
+        "required": true,
+        "when": "AI 版（模型合格）：建議處置是空的，而且 M4 有依據（grounded）；兩個其中一個（看手冊答案有沒有可用的處置句）",
+        "source": "docs/05 第 5.2、7 節（組長 10/07 決定）"
+      },
+      {
+        "codes": [
+          "missing_upstream_data"
+        ],
+        "required": false,
+        "when": "比契約更嚴的資料提醒：M1 impact_level 是 unknown、或沒有設備編號（只有設備描述）、或 M3 的故障類別不在 M5 的規則表",
+        "source": "docs/05 第 5.2 節 fields_to_complete（上游缺少、需要人工補的欄位）"
+      }
+    ]
+  },
+  "note": "這份驗證的是對照表本身，不是 M5 的成績。看到不一致只能照契約改表，不能為了配合 M5 的輸出改表；differs_from_scenario＝真上游該有的警告跟情境檔原本的預期不一樣的份數（情境檔是照合成上游寫的）。",
+  "summary": {
+    "rule_baseline": {
+      "graded": 19,
+      "ok": 19,
+      "missing": {},
+      "extra": {},
+      "differs_from_scenario": 14,
+      "not_generated": []
+    },
+    "llm": {
+      "graded": 19,
+      "ok": 19,
+      "missing": {},
+      "extra": {},
+      "differs_from_scenario": 14,
+      "not_generated": []
+    }
+  },
+  "cases": [
+    {
+      "comparison_case_id": "M5-REAL-DEV-01",
+      "scenario_id": "M5-E2E-005",
+      "condition": "low_confidence",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "low_confidence"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "low_confidence"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-02",
+      "scenario_id": "M5-E2E-006",
+      "condition": "missing_data",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "沒有設備編號（只有設備描述）"
+            }
+          ],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "missing_upstream_data"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "沒有設備編號（只有設備描述）"
+            }
+          ],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "missing_upstream_data"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-03",
+      "scenario_id": "M5-E2E-007",
+      "condition": "rag_insufficient_evidence",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "knowledge_insufficient"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "knowledge_insufficient"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-04",
+      "scenario_id": "M5-E2E-009",
+      "condition": "normal",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-05",
+      "scenario_id": "M5-E2E-010",
+      "condition": "oa_damper_stuck",
+      "methods": {
+        "rule_baseline": {
+          "required": [],
+          "allowed": [],
+          "actual": [],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [],
+          "allowed": [],
+          "actual": [],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-06",
+      "scenario_id": "M5-E2E-011",
+      "condition": "incorrect_economizer_setpoint",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-07",
+      "scenario_id": "M5-E2E-012",
+      "condition": "supply_air_temperature_sensor_bias",
+      "methods": {
+        "rule_baseline": {
+          "required": [],
+          "allowed": [],
+          "actual": [],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [],
+          "allowed": [],
+          "actual": [],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-08",
+      "scenario_id": "M5-E2E-013",
+      "condition": "low_confidence",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "M3 的故障類別 unknown 不在 M5 的規則表"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "low_confidence"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "M3 的故障類別 unknown 不在 M5 的規則表"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "low_confidence"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-09",
+      "scenario_id": "M5-E2E-015",
+      "condition": "rag_insufficient_evidence",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "knowledge_insufficient"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "knowledge_insufficient"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-10",
+      "scenario_id": "M5-E2E-017",
+      "condition": "normal",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "no_supported_actions",
+                "model_listed_no_actions"
+              ],
+              "kind": "m5",
+              "why": "AI 版建議處置是空的，M4 有依據"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence",
+            "no_supported_actions"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-11",
+      "scenario_id": "M5-E2E-018",
+      "condition": "oa_damper_stuck",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-12",
+      "scenario_id": "M5-E2E-019",
+      "condition": "incorrect_economizer_setpoint",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-13",
+      "scenario_id": "M5-E2E-020",
+      "condition": "supply_air_temperature_sensor_bias",
+      "methods": {
+        "rule_baseline": {
+          "required": [],
+          "allowed": [],
+          "actual": [],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [],
+          "allowed": [],
+          "actual": [],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-14",
+      "scenario_id": "M5-E2E-022",
+      "condition": "missing_data",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "沒有設備編號（只有設備描述）"
+            }
+          ],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "missing_upstream_data"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "沒有設備編號（只有設備描述）"
+            }
+          ],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "missing_upstream_data"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-15",
+      "scenario_id": "M5-E2E-025",
+      "condition": "oa_damper_stuck",
+      "methods": {
+        "rule_baseline": {
+          "required": [],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "impact_level 是 unknown"
+            }
+          ],
+          "actual": [
+            "missing_upstream_data"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "impact_level 是 unknown"
+            }
+          ],
+          "actual": [
+            "missing_upstream_data"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-16",
+      "scenario_id": "M5-E2E-026",
+      "condition": "incorrect_economizer_setpoint",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [],
+          "actual": [
+            "low_confidence"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": []
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-17",
+      "scenario_id": "M5-E2E-028",
+      "condition": "low_confidence",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "impact_level 是 unknown"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "low_confidence"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "impact_level 是 unknown"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "low_confidence"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-18",
+      "scenario_id": "M5-E2E-029",
+      "condition": "missing_data",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "沒有設備編號（只有設備描述）；M3 的故障類別 unknown 不在 M5 的規則表"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "missing_upstream_data"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "沒有設備編號（只有設備描述）；M3 的故障類別 unknown 不在 M5 的規則表"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "missing_upstream_data"
+          ]
+        }
+      }
+    },
+    {
+      "comparison_case_id": "M5-REAL-DEV-19",
+      "scenario_id": "M5-E2E-030",
+      "condition": "rag_insufficient_evidence",
+      "methods": {
+        "rule_baseline": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "impact_level 是 unknown；M3 的故障類別 unknown 不在 M5 的規則表"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "knowledge_insufficient"
+          ]
+        },
+        "llm": {
+          "required": [
+            {
+              "codes": [
+                "low_confidence"
+              ],
+              "kind": "upstream",
+              "why": "M3 故障分析 low_confidence 是 true"
+            },
+            {
+              "codes": [
+                "knowledge_insufficient"
+              ],
+              "kind": "upstream",
+              "why": "M4 回答狀態是 insufficient_evidence，不是 grounded"
+            }
+          ],
+          "allowed": [
+            {
+              "code": "missing_upstream_data",
+              "kind": "m5",
+              "why": "impact_level 是 unknown；M3 的故障類別 unknown 不在 M5 的規則表"
+            }
+          ],
+          "actual": [
+            "low_confidence",
+            "missing_upstream_data",
+            "knowledge_insufficient"
+          ],
+          "missing": [],
+          "extra": [],
+          "ok": true,
+          "scenario_expected": [
+            "knowledge_insufficient"
+          ]
+        }
+      }
+    }
+  ],
+  "upstream_failed": []
+}
