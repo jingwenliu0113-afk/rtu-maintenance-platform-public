@@ -5,6 +5,17 @@
 技師或報修者拍下 RTU 面板螢幕，系統檢查照片能不能用、找出螢幕、讀出警報碼和讀值（SAT、RAT、OAD），
 再由人確認或修正。照片和結果存進共用資料庫，M3～M5 用 `evidence_id` 引用。
 
+**使用者不用安裝任何東西**：OCR 是伺服器上的 API，Tesseract、PaddleOCR 和模型都只裝在伺服器。
+技師、報修者、主管只要用手機或電腦的瀏覽器開網頁，拍照或選照片上傳即可。
+
+```
+手機／電腦瀏覽器 ──上傳照片──▶ 伺服器 API ──▶ OCR（Tesseract 或 PaddleOCR）──▶ 資料庫
+                ◀──辨識結果──   POST /cases/{case_id}/evidence/images
+                                POST /evidence/{evidence_id}/ocr
+```
+
+下面第 1 節和「讀字引擎」的安裝指令，都是**架伺服器的人**（開發者、部署者）在伺服器上做的，使用者不用做。
+
 ## 文件
 
 | 文件 | 內容 |
@@ -114,7 +125,7 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 **讀字引擎（選用：PaddleOCR）**：環境變數 `RTU_OCR_ENGINE`。沒設（或設 `tesseract`）跟以前完全一樣；設 `paddle` 就改用
 PaddleOCR，並一起換成為它定的設定：PP-OCRv6_small 找字＋認字、讀字前縮 0.45 倍、不做點陣模板重認、讀值名稱與單位的形近字修正、
 讀字前直接擋的模糊門檻 0.40 → 0.30、門檻檔 `improved_thresholds_paddle.json`（thr-e9b-1）、自動找不到螢幕時用整張照片讀到的字推螢幕框。
-Paddle **不在** `requirements.txt` 裡，要另外裝（建議獨立虛擬環境）：
+Paddle **不在** `requirements.txt` 裡，要在**伺服器上**另外裝（建議獨立虛擬環境；使用者端不用裝）：
 
 ```
 python -m venv paddle-env
