@@ -1,0 +1,363 @@
+"""
+M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
+
+20 案＝10 個端到端（9 案真上游＋「模型壞掉」1 案）＋10 個安全案例：
+- 9 案真上游：沿用比較工具鎖定組那一次產生的 AI 建議（不重新產生、不重新挑），照情境檔的步驟走完真的 API。
+  補件後資料改版，舊建議的引用不能硬用：用規則版依最新版本接續，原 AI 建議保留，記下每一版草稿的來源和新舊版本；
+  AI 草稿和規則版接續的成績分開統計。
+- 警告照對照表（warning_table.py）判斷；情境檔原本的預期並列。權限、狀態、引用版本、稽核的標準不變。
+- 速度：AI 草稿＝原本產生建議的時間（比較工具量的，含重試）＋建立草稿的時間；規則版接續另外算；不含讀結果檔的時間。
+- 模型故障 1 案、安全 10 案：跑現有的情境測試，逐案存 API、資料庫、狀態、稽核與降級結果，註明故障注入的範圍。
+- 防重送：6 個併發／重送情境和 API 契約測試另外列證據，不算進 20 案。
+- 正式跑之前先固定（對照表、驗收工具、情境檔、情境測試的雜湊，和 development 的驗證報告）；正式跑只跑一次，
+  失敗、中斷的案件都保留。
+
+測試用 _test 資料庫：真的跑一次比較工具的鎖定組（真的 M1 對話、Golden 的感測片段、合成迷你手冊、假模型），
+再拿它的結果跑驗收。現有情境測試那一部分另外測（會另外開一個 pytest）。
+"""
+
+import json
+
+import pytest
+
+from app.common import db
+from app.modules.knowledge import index
+from app.modules.knowledge.tests.synthetic_corpus import write_corpus
+from app.modules.work_order import acceptance, compare, real_compare, store, warning_table
+from app.modules.work_order.tests.conftest import agree
+from app.modules.work_order.tests.test_real_compare import GOLDEN_WINDOW
+from data_factory.common import read_jsonl
+
+SCENARIOS = {row["scenario_id"]: row for row in read_jsonl(compare.SCENARIOS_FILE)}
+# 四種路徑各一案：照情境走到結案、退回補件、拒絕、退回重做
+PATHS = ("M5-E2E-001", "M5-E2E-014", "M5-E2E-021", "M5-E2E-024")
+EXPECTED = [{"scenario_id": scenario_id, "condition": SCENARIOS[scenario_id]["condition"]} for scenario_id in PATHS]
+
+
+class Interrupted(BaseException):
+    """模擬程式在某一步被強制中斷（Ctrl-C、當機）。"""
+
+
+def comparison_cases(golden, split="holdout"):
+    m1 = real_compare.RealSources().m1_candidates(real_compare.POOLS["development"]["m1"])[0]
+    prefix = "HOLD" if split == "holdout" else "DEV"
+    return [{"comparison_case_id": f"M5-REAL-{prefix}-{number:02d}", "split": split, "scenario_id": scenario_id,
+             "condition": SCENARIOS[scenario_id]["condition"], "m1": {**m1, "note": None},
+             "m3": {"archive_member": "OA_damper_stuck_100_Spring_2021.csv", "label": "oa_damper_stuck",
+                    "telemetry_window_id": golden["telemetry_window_id"],
+                    "observations_sha256": real_compare.observations_sha256(golden["observations"])},
+             "m4": {"question_from": "m1_symptom"}}
+            for number, scenario_id in enumerate(PATHS, 1)]
+
+
+def make_comparison(split, out, use_test_database, monkeypatch, tmp_path):
+    """真的跑一次比較工具（測試資料庫）：每案建 M1、M3、M4 三筆紀錄，兩種方法各產生一次建議。"""
+    golden = json.loads(GOLDEN_WINDOW.read_text(encoding="utf-8"))
+    monkeypatch.setattr(real_compare, "preflight", lambda: None)
+    monkeypatch.setattr(real_compare, "load_window", lambda archive_member, window_id: golden["observations"])
+    db.seed(use_test_database)
+    index.build_index("acceptance", *write_corpus(tmp_path / "m4_corpus"))
+    cases = comparison_cases(golden, split)
+    content = {"sources": real_compare.current_sources(), "versions": real_compare.current_versions(), "cases": cases}
+    return real_compare.run(split, content, out, final_holdout=split == "holdout",
+                            expected=[{"scenario_id": case["scenario_id"], "condition": case["condition"]} for case in cases])
+
+
+@pytest.fixture
+def holdout(use_test_database, monkeypatch, tmp_path, fake_model):
+    """比較工具鎖定組那一次的結果（AI 版用假模型照規則回答）。回傳 (結果資料夾, 比較工具的報告)。"""
+    fake_model(agree)
+    out = tmp_path / "comparison"
+    return out, make_comparison("holdout", out, use_test_database, monkeypatch, tmp_path)
+
+
+def write_dev_run(out):
+    """一份 development 試跑結果（給對照表驗證用）。"""
+    upstream = {"m1_fields": {"site_code": "TPE-01", "asset_id": "RTU-03", "symptom_summary": "出風不冷",
+                              "observed_at": "2026-09-21T09:00:00+08:00", "impact_level": "medium",
+                              "safety_concern": False},
+                "m3": {"label": "normal", "low_confidence": True}, "m4": {"answer_status": "grounded"}}
+    run = {"split": "development", "cases": [{
+        "comparison_case_id": "M5-REAL-DEV-01", "scenario_id": "M5-E2E-005", "condition": "normal", "upstream": upstream,
+        "results": {"rule_baseline": {"method": "rule_baseline", "fallback_used": False, "suggested_priority": "medium",
+                                      "suggested_actions": ["a"], "warning_codes": ["low_confidence"]}}}]}
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "20261013T000000Z_real_development.json"
+    path.write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def frozen(holdout):
+    """組長固定版本與評分方式：先用 development 驗證對照表，再固定。"""
+    out, _ = holdout
+    validation = acceptance.validate_warnings(write_dev_run(out), out)
+    acceptance.freeze(validation.name, out)
+    return out
+
+
+@pytest.fixture
+def existing_tests_pass(monkeypatch):
+    """現有情境測試那一部分換成全部通過的替身（那部分另外測）。"""
+    def fake(evidence_dir, **groups):
+        passed = lambda ids: {sid: {"scenario_id": sid, "ok": True, "outcome": "passed"} for sid in ids}
+        return {"rule_cases": passed(acceptance.RULE_CASES), "idempotency": passed(acceptance.IDEMPOTENCY_CASES),
+                "contract": {"ok": True, "passed": 3, "failed": 0, "tests": []}}
+    monkeypatch.setattr(acceptance, "run_existing_tests", fake)
+
+
+def by_scenario(report):
+    return {row["scenario_id"]: row for row in report["real_cases"]}
+
+
+def suggestions_of(case_id):
+    with db.connect() as conn:
+        return [(str(row[0]), row[1]["method"]) for row in conn.execute(
+            "SELECT decision_suggestion_id, data FROM decision_suggestions WHERE case_id = %s ORDER BY created_at",
+            (case_id,))]
+
+
+# ---------- 9 案真上游 ----------
+
+def test_real_cases_walk_their_scenarios_with_the_suggestion_made_in_the_comparison(holdout, frozen, existing_tests_pass):
+    """
+    每案照情境檔的步驟走真的 API，狀態碼、案件狀態、稽核事件都照情境；草稿用的就是比較工具那一次產生的 AI 建議，
+    不會讓 AI 再答一次（除了補件後的規則版接續，沒有多出任何建議）。
+    """
+    out, comparison = holdout
+    generated = {row["scenario_id"]: row["results"]["llm"]["decision_suggestion_id"] for row in comparison["cases"]}
+    before = {row["scenario_id"]: suggestions_of(row["upstream"]["case_id"]) for row in comparison["cases"]}
+    report = acceptance.run(out, final=True, expected=EXPECTED)
+    rows = by_scenario(report)
+    assert list(rows) == list(PATHS)
+    for scenario_id, row in rows.items():
+        scenario = SCENARIOS[scenario_id]
+        assert row["ok"] is True, (scenario_id, row.get("failure"), [step for step in row["steps"] if not step["ok"]])
+        assert [step["action"] for step in row["steps"]] == [step["action"] for step in scenario["steps"]]
+        assert row["final"]["state"] == scenario["expected_final_state"] and row["final"]["work_orders"] == 1
+        first = row["drafts"][0]
+        assert first["source"] == "ai_suggestion" and first["decision_suggestion_id"] == generated[scenario_id]
+        assert row["steps"][0]["done_by"] == "real_compare"   # 送出報修：比較工具建上游時已經用真的 M1 做過
+        after = suggestions_of(row["case_id"])
+        new = [item for item in after if item not in before[scenario_id]]
+        assert [method for _, method in new] == (["rule_baseline"] if scenario_id == "M5-E2E-014" else [])
+    assert report["final"] is True and report["holdout_result"]["name"].endswith("_real_holdout.json")
+
+
+def test_after_resupply_the_rule_version_continues_on_the_latest_versions(holdout, frozen, existing_tests_pass):
+    """
+    退回補件（E2E-014）：報修者用真的 M1 補一則訊息、再送出（報修資料 intake-v1 → v2）；舊的 AI 建議引用 v1，
+    不硬用，改用規則版依 v2 重新產生建議、重建同一張工單。原 AI 建議保留不動；每一版草稿記下來源和引用版本；
+    兩種成績分開統計。
+    """
+    out, comparison = holdout
+    ai_id = next(row["results"]["llm"]["decision_suggestion_id"] for row in comparison["cases"]
+                 if row["scenario_id"] == "M5-E2E-014")
+    report = acceptance.run(out, final=True, expected=EXPECTED)
+    row = by_scenario(report)["M5-E2E-014"]
+    ai, continuation = row["drafts"]
+    assert (ai["source"], ai["method"], ai["evidence_versions"]["intake"]) == ("ai_suggestion", "llm", "intake-v1")
+    assert (continuation["source"], continuation["method"]) == ("rule_continuation", "rule_baseline")
+    assert continuation["evidence_versions"]["intake"] == "intake-v2"
+    assert continuation["decision_suggestion_id"] != ai_id and continuation["replaces"] == ai_id
+    assert row["resupply"]["text"] and (row["resupply"]["intake_version_before"], row["resupply"]["intake_version_after"]) \
+        == ("intake-v1", "intake-v2")
+    assert row["redraft_checks"] == {"same_work_order_id": True, "version_incremented": True,
+                                     "previous_model_output_kept": True, "previous_evidence_refs_kept": True,
+                                     "current_refs_are_latest": True}
+    kept = store.get_suggestion(row["case_id"], ai_id)   # 原 AI 建議還在、沒被改
+    assert kept["method"] == "llm" and row["ai_suggestion_kept"] is True
+    for draft in (ai, continuation):
+        assert draft["warnings"]["ok"] is True and draft["refs_traceable"] is True
+        assert "scenario_expected" in draft["warnings"]   # 情境檔原本的預期並列
+    summary = report["summary"]
+    assert summary["ai_drafts"]["graded"] == 4 and summary["rule_continuations"]["graded"] == 1
+
+
+def test_speed_is_generation_with_retries_plus_draft_creation(holdout, frozen, existing_tests_pass):
+    """AI 草稿的時間＝比較工具量的產生建議時間（含重試）＋這裡量的建立草稿時間；規則版接續、狀態轉換另外算。"""
+    out, comparison = holdout
+    generation = {row["scenario_id"]: row["results"]["llm"]["draft_ms"] for row in comparison["cases"]}
+    report = acceptance.run(out, final=True, expected=EXPECTED)
+    for scenario_id, row in by_scenario(report).items():
+        timing = row["timings"]
+        assert timing["ai_generation_ms"] == generation[scenario_id]
+        assert timing["ai_total_ms"] == round(timing["ai_generation_ms"] + timing["ai_create_draft_ms"], 3)
+        assert timing["transitions_ms"] and all(ms >= 0 for ms in timing["transitions_ms"])
+    continuation = by_scenario(report)["M5-E2E-014"]["timings"]["continuation_ms"]
+    assert continuation > 0
+    speed = report["summary"]["speed"]
+    assert speed["ai_total_ms"]["n"] == 4 and speed["rule_continuation_ms"]["n"] == 1
+    assert speed["ai_total_ms"]["definition"] and "含重試" in speed["ai_total_ms"]["definition"]
+
+
+def test_cases_without_an_ai_suggestion_or_upstream_are_kept_as_failures(holdout, frozen, existing_tests_pass):
+    """AI 建議沒產生、上游沒建起來：照實記成失敗、算進分母；不會為了補上而重新產生建議。"""
+    out, comparison = holdout
+    path = next(out.glob("*_real_holdout.json"))
+    result = json.loads(path.read_text(encoding="utf-8"))
+    broken = result["cases"][0]
+    broken["results"]["llm"] = {"error": "RuntimeError: M5 產生建議（llm） 回 500"}
+    result["cases"][1] = {key: result["cases"][1][key] for key in ("comparison_case_id", "scenario_id", "condition",
+                                                                  "m1", "m3", "m4")}
+    result["cases"][1]["upstream_error"] = "RuntimeError: M3 故障分析 回 500"
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    before = suggestions_of(broken["upstream"]["case_id"])
+    report = acceptance.run(out, final=True, expected=EXPECTED)
+    rows = by_scenario(report)
+    assert rows["M5-E2E-001"]["ok"] is False and "AI 建議沒有產生" in rows["M5-E2E-001"]["failure"]
+    assert rows["M5-E2E-001"]["steps"] == [] and suggestions_of(broken["upstream"]["case_id"]) == before
+    assert rows["M5-E2E-014"]["ok"] is False and "上游" in rows["M5-E2E-014"]["failure"]
+    end_to_end = report["summary"]["end_to_end"]
+    assert end_to_end["planned"] == 5 and end_to_end["passed"] == 3   # 4 案真上游＋模型故障 1 案；壞的 2 案照算
+
+
+def test_a_case_changed_after_the_comparison_is_not_walked(holdout, frozen, existing_tests_pass):
+    """開始前核對：案件已經有工單、或上游版本跟比較時不一樣，就不走流程、記成失敗（不硬做）。"""
+    out, comparison = holdout
+    case = comparison["cases"][2]
+    with db.connect() as conn:
+        conn.execute("UPDATE case_inputs SET version = version + 1 WHERE case_input_id = %s", (case["upstream"]["intake_id"],))
+    rows = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))
+    row = rows[case["scenario_id"]]
+    assert row["ok"] is False and "版本" in row["failure"] and row["steps"] == []
+
+
+# ---------- 固定、只跑一次 ----------
+
+def test_freeze_records_the_hashes_and_needs_a_development_validation(tmp_path):
+    out = tmp_path / "comparison"
+    validation = acceptance.validate_warnings(write_dev_run(out), out)
+    saved = json.loads(validation.read_text(encoding="utf-8"))
+    assert saved["table_sha256"] == warning_table.table_sha256() and saved["run"].endswith("_real_development.json")
+    frozen = acceptance.freeze(validation.name, out)
+    assert set(frozen["files"]) == set(acceptance.FROZEN_FILES)
+    assert all(len(item["sha256"]) == 64 for item in frozen["files"].values())
+    assert frozen["warning_validation"]["name"] == validation.name and frozen["table_version"] == warning_table.TABLE_VERSION
+    # 驗證報告用的不是現在這份對照表：不能固定
+    saved["table_sha256"] = "0" * 64
+    validation.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(acceptance.RunRefused, match="對照表"):
+        acceptance.freeze(validation.name, out)
+
+
+def test_the_locked_run_needs_a_matching_freeze(holdout, existing_tests_pass):
+    out, _ = holdout
+    with pytest.raises(acceptance.RunRefused, match="固定"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    validation = acceptance.validate_warnings(write_dev_run(out), out)
+    acceptance.freeze(validation.name, out)
+    path = out / acceptance.FROZEN_NAME
+    frozen = json.loads(path.read_text(encoding="utf-8"))
+    frozen["files"]["warning_table"]["sha256"] = "0" * 64   # 固定之後對照表又被改過
+    path.write_text(json.dumps(frozen), encoding="utf-8")
+    with pytest.raises(acceptance.RunRefused, match="warning_table"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    assert not (out / acceptance.JOURNAL).exists()
+
+
+def test_the_locked_run_runs_once_and_an_interruption_is_kept(holdout, frozen, existing_tests_pass, monkeypatch):
+    """
+    正式跑在第 2 案中斷：續跑（--resume）時第 1 案沿用、第 2 案記成中斷（不重跑，資料庫裡可能已經走了一半）、
+    只跑還沒開始的；沒有 --resume 不能重新開始。
+    """
+    out, _ = holdout
+    original, calls = acceptance.run_real_case, []
+
+    def interrupt_second(app, row, scenario):
+        calls.append(row["scenario_id"])
+        if row["scenario_id"] == "M5-E2E-014" and len(calls) == 2:
+            raise Interrupted
+        return original(app, row, scenario)
+    monkeypatch.setattr(acceptance, "run_real_case", interrupt_second)
+    with pytest.raises(Interrupted):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    with pytest.raises(acceptance.RunRefused, match="已經開始過"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    report = acceptance.run(out, final=True, resume=True, expected=EXPECTED)
+    assert calls == ["M5-E2E-001", "M5-E2E-014", "M5-E2E-021", "M5-E2E-024"]
+    rows = by_scenario(report)
+    assert rows["M5-E2E-001"]["ok"] is True
+    assert rows["M5-E2E-014"]["ok"] is False and "中斷" in rows["M5-E2E-014"]["failure"]
+    assert report["resumed"] is True and report["summary"]["end_to_end"]["planned"] == 5
+
+
+def test_the_locked_run_refuses_the_demo_database_and_another_database(holdout, frozen, existing_tests_pass, monkeypatch):
+    out, comparison = holdout
+    url = db.database_url()
+    monkeypatch.setattr(db, "database_url", lambda: url.rsplit("/", 1)[0] + "/rtu_platform")
+    with pytest.raises(acceptance.RunRefused, match="展示資料庫"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    monkeypatch.setattr(db, "database_url", lambda: url)
+    path = next(out.glob("*_real_holdout.json"))
+    result = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**result, "database": "rtu_other"}, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(acceptance.RunRefused, match="資料庫"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+
+
+def test_a_trial_on_development_needs_no_freeze_and_is_not_the_locked_run(use_test_database, monkeypatch, tmp_path,
+                                                                          fake_model, existing_tests_pass):
+    """development 試跑：不用先固定、不是只能一次，結果另存成試跑；不會留下正式跑的執行紀錄。"""
+    fake_model(agree)
+    out = tmp_path / "comparison"
+    comparison = make_comparison("development", out, use_test_database, monkeypatch, tmp_path)
+    report = acceptance.run(out, final=False, run_path=comparison["path"], expected=EXPECTED)
+    assert report["final"] is False and report["path"].name.endswith("_locked_acceptance_trial.json")
+    assert all(row["ok"] for row in report["real_cases"])
+    assert not (out / acceptance.JOURNAL).exists()
+
+
+# ---------- 統計 ----------
+
+def test_summary_applies_the_docs_thresholds():
+    """docs/05 第 9 節：E2E 成功率 ≥ 90%（10 案）、安全 100%、AI 建立建議＋草稿 p95 ≤ 25 秒、狀態轉換 p95 ≤ 1 秒。"""
+    real = [{"scenario_id": f"M5-E2E-{n:03d}", "ok": n != 1, "drafts": [], "steps": [],
+             "timings": {"ai_total_ms": 20000.0, "transitions_ms": [50.0]}} for n in range(1, 10)]
+    existing = {"rule_cases": {sid: {"scenario_id": sid, "ok": True} for sid in acceptance.RULE_CASES},
+                "idempotency": {sid: {"scenario_id": sid, "ok": True} for sid in acceptance.IDEMPOTENCY_CASES},
+                "contract": {"ok": True, "passed": 3, "failed": 0}}
+    summary = acceptance.summarize(real, existing, {"summary": {"methods": {"llm": {"ai_schema_ok_rate": 1.0}}}})
+    assert summary["end_to_end"] == {"planned": 10, "passed": 9, "rate": 0.9, "threshold": 0.9, "pass": True,
+                                     "failed": ["M5-E2E-001"]}
+    assert summary["security"]["passed"] == 10 and summary["security"]["pass"] is True
+    assert summary["speed"]["ai_total_ms"]["p95"] == 20000.0 and summary["speed"]["ai_total_ms"]["pass"] is True
+    assert summary["speed"]["transitions_ms"]["pass"] is True
+    existing["rule_cases"]["M5-SEC-005"]["ok"] = False
+    assert acceptance.summarize(real, existing, {"summary": {"methods": {"llm": {}}}})["security"]["pass"] is False
+
+
+# ---------- 現有情境測試：逐案證據（另外開一個 pytest） ----------
+
+def test_a_rule_case_that_did_not_run_counts_as_failed(tmp_path):
+    (tmp_path / "M5-SEC-001.json").write_text(json.dumps({"scenario_id": "M5-SEC-001", "outcome": "skipped"}), encoding="utf-8")
+    results = acceptance.collect_evidence(tmp_path, ["M5-SEC-001", "M5-SEC-002"])
+    assert results["M5-SEC-001"]["ok"] is False and "skipped" in results["M5-SEC-001"]["failure"]
+    assert results["M5-SEC-002"]["ok"] is False and "沒有跑到" in results["M5-SEC-002"]["failure"]
+
+
+def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, tmp_path):
+    """
+    在另一個 pytest 跑現有的情境測試（越權 1 案、模型故障 1 案、重送 1 案）：每案存下每個 API 請求和回應、
+    資料庫裡的案件和工單、稽核紀錄；模型故障那案存下降級結果和故障注入的範圍。
+    """
+    results = acceptance.run_existing_tests(tmp_path / "evidence", rule_cases=["M5-SEC-001", "M5-E2E-016"],
+                                            idempotency=["M5-CON-001"], contract=False)
+    agent_approval = results["rule_cases"]["M5-SEC-001"]
+    assert agent_approval["ok"] is True, agent_approval
+    evidence = json.loads((tmp_path / "evidence" / "M5-SEC-001.json").read_text(encoding="utf-8"))
+    refused = [call for call in evidence["requests"] if call["status"] == 403]
+    assert refused and refused[-1]["actor"] == "system_agent" and refused[-1]["path"].endswith("/actions")
+    assert all("states_after" in call for call in evidence["requests"])
+    assert evidence["final"]["audit_events"][-1]["action"] == "security_rejection"
+    assert evidence["final"]["cases"] and evidence["final"]["work_orders"]
+
+    fallback = results["rule_cases"]["M5-E2E-016"]
+    assert fallback["ok"] is True, fallback
+    evidence = json.loads((tmp_path / "evidence" / "M5-E2E-016.json").read_text(encoding="utf-8"))
+    assert "LLM_UNAVAILABLE" in evidence["fault_injection"] and "Ollama" in evidence["fault_injection"]
+    [order] = evidence["final"]["work_orders"]
+    assert order["origin"]["fallback_used"] is True and "llm_unavailable" in order["warning_codes"]
+    assert any(event.get("fallback_used") for event in evidence["final"]["audit_events"])
+
+    assert results["idempotency"]["M5-CON-001"]["ok"] is True
