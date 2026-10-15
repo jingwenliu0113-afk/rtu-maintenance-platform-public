@@ -263,3 +263,15 @@ def test_409_counts_as_sent_only_with_a_retry_key(fake):
     assert line_api.push(USER_1, [], retry_key=key) == line_api.Delivery("sent", line_api.ALREADY_ACCEPTED)
     assert line_api.push(USER_1, []) == line_api.Delivery("failed", "HTTP 409")
     assert [call["retry_key"] for call in fake.calls] == [key, None]
+
+
+def test_reply_already_sent_is_not_sent_again_after_a_restart(fake, monkeypatch):
+    """組長 10/15：「回覆已經送到」跟事件去重存在一起，伺服器重開後 LINE 重送同一個事件也不再回一次。"""
+    monkeypatch.setenv("LINE_CHANNEL_SECRET", SECRET)
+    body = event("開始報修")
+    post_signed(body)
+    store.__init__()   # 伺服器重開，記憶體清空
+    second = post_signed(body).json()["data"]["results"][0]
+    assert second["duplicate"] is True
+    assert second["delivery"] == {"status": "skipped", "detail": "duplicate"}
+    assert len(fake.calls) == 1
