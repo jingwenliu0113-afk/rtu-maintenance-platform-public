@@ -9,6 +9,8 @@ M5 鎖定驗收：跑現有的情境測試時，逐案存下證據（pytest 外�
 - 測試結果（通過、失敗、跳過、出錯）和失敗原因；模型故障那案註明故障注入的範圍。
 - 每一案開始時先寫一個「開始了」（outcome=started）的證據檔，做完再換成結果：中途當掉時，續跑看得出哪些做完了、
   哪些開始了沒做完（記中斷、不重跑）、哪些還沒開始（組長 10/14 審 #101）。
+- pytest 結束時，自己把這一批（--m5-batch）的結束代碼寫進批次紀錄 _batches.jsonl：驗收工具還沒記到整批結果就中斷，
+  續跑也知道這一批有沒有出錯（組長 10/15）。
 
 用法（acceptance.run_existing_tests 會這樣叫）：
     pytest app/modules/work_order/tests/test_scenarios.py::… -p app.modules.work_order.acceptance_evidence --m5-evidence=<資料夾>
@@ -17,6 +19,7 @@ M5 鎖定驗收：跑現有的情境測試時，逐案存下證據（pytest 外�
 
 import base64
 import json
+import os
 import re
 import threading
 import time
@@ -36,12 +39,14 @@ FAULT_INJECTION = {
 NO_FAULT = ("沒有注入故障。所有 M5 測試預設模型不能用（conftest 的 model_unavailable_by_default），"
             "這類情境不呼叫模型；上游是合成紀錄，M1 的步驟用直接設定案件狀態模擬。")
 
-_STATE: dict[str, Any] = {"current": None, "folder": None}
+BATCHES = "_batches.jsonl"   # 批次紀錄（驗收工具和這個外掛都寫）
+_STATE: dict[str, Any] = {"current": None, "folder": None, "batch": None}
 _LOCK = threading.Lock()
 
 
 def pytest_addoption(parser):
     parser.addoption("--m5-evidence", default=None, help="M5 鎖定驗收：每一案的證據存到這個資料夾")
+    parser.addoption("--m5-batch", default=None, help="M5 鎖定驗收：這一批的編號（結束時把結束代碼記進批次紀錄）")
 
 
 def pytest_configure(config):
@@ -50,6 +55,7 @@ def pytest_configure(config):
         return
     _STATE["folder"] = Path(folder)
     _STATE["folder"].mkdir(parents=True, exist_ok=True)
+    _STATE["batch"] = config.getoption("--m5-batch")
     from starlette.testclient import TestClient
     if not getattr(TestClient.request, "_m5_evidence", False):
         TestClient.request = _recording(TestClient.request)
@@ -214,3 +220,15 @@ def pytest_runtest_teardown(item, nextitem):
         except Exception as error:   # 證據沒存到也要看得出來，不影響測試本身
             current["final"] = {"error": f"{type(error).__name__}: {error}"}
     yield
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """pytest 要結束了：把這一批的結束代碼寫進批次紀錄（落到磁碟），驗收工具還沒記到就中斷也看得到。"""
+    if _STATE["folder"] is None or not _STATE.get("batch"):
+        return
+    record = {"kind": "session_finished", "batch": _STATE["batch"], "exit_code": int(exitstatus),
+              "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    with (_STATE["folder"] / BATCHES).open("a", encoding="utf-8") as batches:
+        batches.write(json.dumps(record, ensure_ascii=False) + "\n")
+        batches.flush()
+        os.fsync(batches.fileno())
