@@ -158,7 +158,8 @@ def validate_output(data: dict[str, Any], text: str, reporter_id: str,
                     strict: bool = False) -> tuple[dict[str, Any], list[str]]:
     """
     跟規則版一樣的檢查（docs/01 第 7.2 節第 3 點）。回傳 (檢查後的欄位, 被改成 null 的原因)。
-    strict（v2）：再擋設備不在抽出來的那個地點的名冊、有設備編號還寫設備描述。
+    strict（v2）：名冊和原文依據都檢查完之後，再擋設備不在抽出來的那個地點的名冊；
+    最後還有有效的設備編號，才把設備描述改成 null。
     """
     fields = dict(data.get("fields") or {})
     sources = data.get("field_sources") or {}
@@ -174,11 +175,6 @@ def validate_output(data: dict[str, Any], text: str, reporter_id: str,
         reject("site_code", "不在名冊")
     if fields.get("asset_id") is not None and not any(fields["asset_id"] in assets for assets in ASSETS.values()):
         reject("asset_id", "不在名冊")
-    if strict and fields.get("asset_id") is not None and fields.get("site_code") is not None \
-            and fields["asset_id"] not in ASSETS.get(fields["site_code"], frozenset()):
-        reject("asset_id", "不在這個地點的名冊")
-    if strict and fields.get("asset_id") is not None:
-        reject("asset_description", "有設備編號，不用設備描述")
     if fields.get("impact_level") not in IMPACT_LEVELS:
         reject("impact_level", "不是固定的等級")
     if fields.get("observed_at") is not None:
@@ -193,6 +189,14 @@ def validate_output(data: dict[str, Any], text: str, reporter_id: str,
         quotes = [item.get("quote", "") for item in sources.get(name) or [] if isinstance(item, dict)]
         if not any(quote and normalize(quote).text in whole for quote in quotes):
             reject(name, "沒有原文依據")
+    if strict:
+        # 名冊和原文依據都檢查完，才看地點和設備對不對得上、要不要清描述：
+        # 設備編號被拒絕時，有依據的設備描述要留著（不能兩欄都變空）
+        site, asset = fields.get("site_code"), fields.get("asset_id")
+        if asset is not None and site is not None and asset not in ASSETS.get(site, frozenset()):
+            reject("asset_id", "不在這個地點的名冊")
+        if fields.get("asset_id") is not None:
+            reject("asset_description", "有設備編號，不用設備描述")
     fields["observed_at_unknown"] = fields.get("observed_at") is None
     fields["reporter_id"] = reporter_id
     return fields, notes
@@ -244,7 +248,9 @@ def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None, pro
         per_case.append({"case_id": case["evaluation_case_id"], "split": case["split"],
                          "failed": result["data"] is None, "schema_problems": result["problems"][:5],
                          "attempts": result["attempts"], "validator_rejections": notes,
-                         "ms": round(result["ms"], 1), "raw_output": result["raw"][:2000]})
+                         "ms": round(result["ms"], 1),
+                         # 合格的輸出完整保存，rescore 才能重算；不合格的只留前 2,000 字元看原因
+                         "raw_output": result["raw"] if result["data"] is not None else result["raw"][:2000]})
     score, errors, by_split = _scores(cases, predictions)
     for item, case_errors in zip(per_case, errors):
         item["errors"] = case_errors
@@ -284,16 +290,42 @@ def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None, pro
     }
 
 
+class RescoreError(ValueError):
+    """結果檔存的模型輸出不能拿來重算（例如舊檔只存了前 2,000 字元）。"""
+
+
+def _saved_output(item: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any] | None:
+    """結果檔裡一案存下的模型輸出；當初就失敗的是 None。存下的輸出不完整或不合格就丟 RescoreError。"""
+    if item["failed"]:
+        return None
+    try:
+        data = json.loads(item["raw_output"])
+    except json.JSONDecodeError:
+        raise RescoreError(item["case_id"]) from None
+    if llm.validate_schema(data, schema):
+        raise RescoreError(item["case_id"])
+    return data
+
+
 def rescore(saved: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str, Any]:
     """
     不跑模型：用結果檔存的模型原始輸出（raw_output）照同一套檢查重算，整體和每個 split 各一份。
     用哪一版提示詞（決定 strict）看結果檔的 versions.prompt；舊的結果檔沒寫就是 v1。
+    有一案存下的輸出不完整（舊檔截在 2,000 字元）或不合格，就整個停下來、列出是哪幾案，不跳過。
     """
     strict = PROMPTS[saved.get("versions", {}).get("prompt", "v1")].strict
+    schema = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))
     by_id = {case["evaluation_case_id"]: case for case in cases}
     used = [by_id[item["case_id"]] for item in saved["per_case"]]
-    predictions = [_predict(case, None if item["failed"] else json.loads(item["raw_output"]), strict)[0]
-                   for case, item in zip(used, saved["per_case"])]
+    outputs, broken = [], []
+    for item in saved["per_case"]:
+        try:
+            outputs.append(_saved_output(item, schema))
+        except RescoreError:
+            broken.append(item["case_id"])
+    if broken:
+        raise RescoreError(f"這些案件存下的模型輸出不完整（舊結果檔只存前 2,000 字元）或不合格，無法重算：{'、'.join(broken)}")
+    predictions = [_predict(case, data, strict)[0] for case, data in zip(used, outputs)]
     score, _, by_split = _scores(used, predictions)
     return {"metrics": score.summary(), "metrics_by_split": by_split}
 
@@ -307,7 +339,11 @@ def main() -> int:
     args = parser.parse_args()
     cases = evaluate.load_cases(include_unreviewed=args.include_unreviewed)
     if args.rescore:
-        again = rescore(json.loads(args.rescore.read_text(encoding="utf-8")), cases)
+        try:
+            again = rescore(json.loads(args.rescore.read_text(encoding="utf-8")), cases)
+        except RescoreError as error:
+            print(error)
+            return 1
         summary = {split: {"cases": item["cases"], "ai_macro_f1": item["ai"]["macro_f1"],
                            "ai_unsupported_fill_rate": item["ai"]["unsupported_fill_rate"],
                            "rule_macro_f1": item["rule"]["macro_f1"]} for split, item in again["metrics_by_split"].items()}

@@ -197,3 +197,57 @@ def test_rescore_reproduces_a_saved_result_without_the_model():
     assert again["metrics"]["macro_f1"] == saved["metrics"]["macro_f1"]
     assert again["metrics"]["unsupported_fill_rate"] == saved["metrics"]["unsupported_fill_rate"]
     assert set(again["metrics_by_split"]) == {"development", "validation"}
+
+
+# ---------- 組長 10/16 複查：先驗設備編號再清描述；完整保存模型輸出 ----------
+
+def test_v2_keeps_a_supported_description_when_the_asset_id_is_rejected():
+    """設備編號沒有原文依據被拒絕時，有依據的設備描述要留著（不能兩欄都變空）。"""
+    output = v2_output(asset_description="三樓的箱子")
+    output["field_sources"]["asset_id"] = [{"quote": "RTU-05"}]          # 原文裡沒有這句 → 編號被拒絕
+    fields, notes = gemma_offline.validate_output(output, gemma_offline.conversation_text(PERFECT),
+                                                  "demo-reporter-01", strict=True)
+    assert fields["asset_id"] is None and "asset_id: 沒有原文依據" in notes
+    assert fields["asset_description"] == "三樓的箱子"
+    assert not any(note.startswith("asset_description") for note in notes)
+
+
+def test_v2_keeps_the_description_when_the_asset_is_not_in_that_sites_roster(monkeypatch):
+    monkeypatch.setattr(gemma_offline, "ASSETS", {"TY-PLANT-01": frozenset({"RTU-01"}),
+                                                  "TY-OFFICE-01": frozenset({"RTU-03"}), "TC-WH-01": frozenset()})
+    fields, notes = gemma_offline.validate_output(v2_output(asset_description="三樓的箱子"),
+                                                  gemma_offline.conversation_text(PERFECT), "demo-reporter-01", strict=True)
+    assert fields["asset_id"] is None and "asset_id: 不在這個地點的名冊" in notes
+    assert fields["asset_description"] == "三樓的箱子"
+
+
+def test_v2_still_drops_the_description_when_the_asset_id_is_valid():
+    fields, notes = gemma_offline.validate_output(v2_output(asset_description="三樓的箱子"),
+                                                  gemma_offline.conversation_text(PERFECT), "demo-reporter-01", strict=True)
+    assert fields["asset_id"] == "RTU-03" and fields["asset_description"] is None
+    assert "asset_description: 有設備編號，不用設備描述" in notes
+
+
+def long_output() -> dict:
+    """超過 2,000 字元、但完全合格的模型輸出（warnings 很長）。"""
+    output = good_output()
+    output["warnings"] = ["長的提醒" * 200] * 3
+    assert len(json.dumps(output, ensure_ascii=False)) > 2000
+    return output
+
+
+def test_long_valid_output_is_saved_in_full_and_can_be_rescored():
+    saved = gemma_offline.run([PERFECT], transport=FakeOllama(long_output()))
+    raw = saved["per_case"][0]["raw_output"]
+    assert len(raw) > 2000 and json.loads(raw) == long_output(), "完整保存，不截斷"
+    again = gemma_offline.rescore(saved, [PERFECT])
+    assert again["metrics"]["macro_f1"] == saved["metrics"]["macro_f1"]
+
+
+def test_rescore_stops_on_a_truncated_old_result_instead_of_skipping_it():
+    """舊結果檔被截在 2,000 字元：要明確說哪一案無法重算，不能跳過。"""
+    saved = gemma_offline.run([PERFECT], transport=FakeOllama(long_output()))
+    saved["per_case"][0]["raw_output"] = saved["per_case"][0]["raw_output"][:2000]
+    with pytest.raises(gemma_offline.RescoreError) as error:
+        gemma_offline.rescore(saved, [PERFECT])
+    assert "M1-101" in str(error.value) and "無法重算" in str(error.value)
