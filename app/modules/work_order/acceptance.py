@@ -34,7 +34,8 @@ M5 完整鎖定驗收（docs/05 第 6、9 節；組長 10/12、10/14）
   正式驗收找不到比較工具的執行紀錄就不跑。
 - 現有測試那段：收集測試出錯、或 pytest 本身出錯（結束代碼不是 0、1），明確判失敗，不拿收得到的部分當通過。
 - 正式跑（--final）只跑一次：執行紀錄＋鎖；中斷了用 --resume，做完的沿用，開始了沒做完的記成中斷、不重跑。
-  現有測試那段也一樣：有完整證據的沿用、開始了沒做完的記中斷、還沒開始的才跑（不會把已通過的改算失敗）。
+  現有測試那段也一樣：有完整證據的沿用、開始了沒做完的記中斷、還沒開始的才跑（不會把已通過的改算失敗）；
+  每一批跑完（或收集出錯）馬上寫進批次紀錄，出錯那一批續跑時照樣算失敗、不重跑（組長 10/15 再複查 #101）。
 - 不能用展示資料庫；要跟比較工具鎖定組用同一個資料庫。
 - development 試跑（--trial --run <結果檔>）：不用先固定、不是只能一次，結果另存成試跑；會在那些開發案件上建工單，
   同一份開發結果再試跑一次，案件已經有工單，會在開始前核對時記成失敗（要重試請先複製一份資料庫）。
@@ -658,63 +659,100 @@ def _ran(run) -> dict[str, Any]:
     return {"exit_code": run.returncode, "output_tail": (run.stdout or "")[-3000:]}
 
 
+BATCHES = "_batches.jsonl"
+
+
+def _batches(folder: Path) -> list[dict[str, Any]]:
+    """這個證據資料夾的批次紀錄：每跑完一批（或收集出錯）就記一行。"""
+    path = folder / BATCHES
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _record_batch(folder: Path, record: dict[str, Any]) -> None:
+    """一批跑完馬上寫進批次紀錄（落到磁碟）：之後整輪中斷，續跑也看得到這一批出過錯。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / BATCHES).open("a", encoding="utf-8") as batches:
+        batches.write(json.dumps(record, ensure_ascii=False) + "\n")
+        batches.flush()
+        os.fsync(batches.fileno())
+
+
+def _batch_errors(folder: Path) -> dict[str, str]:
+    """出錯的批次裡每一案（情境編號或測試節點）→ 錯誤原因。這些案件一律算失敗、不重跑。"""
+    return {name: record["error"] for record in _batches(folder) if record.get("error") for name in record.get("ran") or []}
+
+
+def _run_batch(folder: Path, names: list[str], arguments: list[str]) -> dict[str, Any]:
+    """跑一批、馬上記下結果；結束代碼不是 0（都過）或 1（有測試沒過）就是收集或 pytest 本身出錯，這一批不算通過。"""
+    ran = _pytest(arguments, folder)
+    error = None if ran.returncode in (0, 1) else (
+        f"pytest 收集或執行出錯（結束代碼 {ran.returncode}），這一批不算通過：" + (ran.stdout or "")[-500:])
+    _record_batch(folder, {"kind": "run", "ran": names, "exit_code": ran.returncode, "error": error,
+                           "at": _now().isoformat(timespec="seconds")})
+    return {"ran": names, **_ran(ran)}
+
+
 def run_existing_tests(evidence_dir: Path, rule_cases: list[str] | None = None, idempotency: list[str] | None = None,
                        contract: bool = True, resume: bool = False) -> dict[str, Any]:
     """
     模型故障 1 案、安全 10 案、防重送 6 案跑現有的情境測試；API 契約測試另外跑。逐案存證據。
-    續跑（resume）：有完整證據的沿用、開始了沒做完的記中斷（不重跑）、還沒開始的才跑；已經通過的照樣算通過。
+    每跑完一批（或收集出錯）就寫進批次紀錄（組長 10/15 再複查 #101）。續跑（resume）時：出錯那一批的案件照樣失敗、
+    不重跑；有完整證據的沿用；開始了沒做完的記中斷（不重跑）；還沒開始的才跑。已經通過的照樣算通過。
     """
     rule_cases = RULE_CASES if rule_cases is None else rule_cases
     idempotency = IDEMPOTENCY_CASES if idempotency is None else idempotency
     evidence_dir = Path(evidence_dir)
-    if not resume and any(evidence_dir.glob("*/*.json")):
+    if not resume and any(evidence_dir.glob("*/*")):
         raise RunRefused("證據資料夾裡已經有上次的證據；中斷後要用 --resume 接著跑")
     report: dict[str, Any] = {"rule_cases": {}, "idempotency": {}, "pytest": {}, "contract": None, "resumed": resume}
     ids = rule_cases + idempotency
     if ids:   # 沒指定情境就不開（pytest 沒給測試會跑整套）
         folder = evidence_dir / "scenarios"
-        pending = [sid for sid in ids if _evidence_state(folder / f"{sid}.json") == "missing"]
-        results_error = None
+        errors = _batch_errors(folder)
+        pending = [sid for sid in ids if sid not in errors and _evidence_state(folder / f"{sid}.json") == "missing"]
         if pending:
-            ran = _pytest([node_id(sid) for sid in pending], folder)
-            report["pytest"]["scenarios"] = {"ran": pending, **_ran(ran)}
-            if ran.returncode not in (0, 1):   # 0＝都過、1＝有測試沒過；其他是收集或 pytest 本身出錯
-                results_error = (f"pytest 收集或執行出錯（結束代碼 {ran.returncode}），這一批不算通過："
-                                 + (ran.stdout or "")[-500:])
+            report["pytest"]["scenarios"] = _run_batch(folder, pending, [node_id(sid) for sid in pending])
+        errors = _batch_errors(folder)
         results = collect_evidence(folder, ids)
-        if results_error:
-            for sid in pending:
-                results[sid] = {**results[sid], "ok": False, "failure": results_error}
+        for sid in ids:
+            if sid in errors:
+                results[sid] = {**results[sid], "ok": False, "failure": errors[sid]}
         report["rule_cases"] = {sid: {**results[sid], "reused": sid not in pending} for sid in rule_cases}
         report["idempotency"] = {sid: {**results[sid], "reused": sid not in pending} for sid in idempotency}
     if contract:
         from app.modules.work_order.acceptance_evidence import evidence_name
         folder = evidence_dir / "contract"
-        try:
-            nodes = contract_node_ids()
-        except CollectionError as error:   # 收集出錯：明確判失敗，不拿收得到的部分當通過
+        failed_collect = next((record["error"] for record in _batches(folder) if record.get("kind") == "collect"), None)
+        if failed_collect is None:
+            try:
+                nodes = contract_node_ids()
+            except CollectionError as error:   # 收集出錯：明確判失敗，記下來（續跑時也算失敗、不重新收集）
+                failed_collect = f"收集契約測試時出錯，不算通過（{error}）"
+                _record_batch(folder, {"kind": "collect", "error": failed_collect, "at": _now().isoformat(timespec="seconds")})
+        if failed_collect is not None:
             report["contract"] = {"ok": False, "collected": 0, "passed": 0, "failed": 0, "interrupted": 0, "not_run": 0,
-                                  "failure": f"收集契約測試時出錯，不算通過（{error}）"}
+                                  "failure": failed_collect}
             return report
         path_of = {node: folder / f"{evidence_name(node, None)}.json" for node in nodes}
-        pending = [node for node in nodes if _evidence_state(path_of[node]) == "missing"]
-        run_error = None
+        errors = _batch_errors(folder)
+        pending = [node for node in nodes if node not in errors and _evidence_state(path_of[node]) == "missing"]
         if pending:
-            ran = _pytest(pending, folder)
-            report["pytest"]["contract"] = {"ran": len(pending), **_ran(ran)}
-            if ran.returncode not in (0, 1):
-                run_error = f"pytest 收集或執行出錯（結束代碼 {ran.returncode}），不算通過"
+            report["pytest"]["contract"] = {**_run_batch(folder, pending, pending), "ran": len(pending)}
+        errors = _batch_errors(folder)
         outcomes = Counter()
         for node in nodes:
             state = _evidence_state(path_of[node])
             outcomes[json.loads(path_of[node].read_text(encoding="utf-8"))["outcome"] if state == "done"
                      else "interrupted" if state == "started" else "not_run"] += 1
-        report["contract"] = {"ok": not run_error and bool(nodes) and outcomes.get("passed", 0) == len(nodes),
-                              "failure": run_error,
+        batch_error = next((errors[node] for node in nodes if node in errors), None)
+        report["contract"] = {"ok": batch_error is None and bool(nodes) and outcomes.get("passed", 0) == len(nodes),
+                              "failure": batch_error,
                               "collected": len(nodes), "passed": outcomes.get("passed", 0),
                               "failed": sum(outcomes[key] for key in ("failed", "error", "skipped")),
                               "interrupted": outcomes.get("interrupted", 0), "not_run": outcomes.get("not_run", 0),
-                              "outcomes": dict(outcomes)}
+                              "in_failed_batch": sum(node in errors for node in nodes), "outcomes": dict(outcomes)}
     return report
 
 
