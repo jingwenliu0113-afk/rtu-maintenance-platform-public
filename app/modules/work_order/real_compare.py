@@ -175,9 +175,10 @@ def _text_sha256(value: Any) -> str:
 
 def method_settings(index_version: str | None) -> dict[str, Any]:
     """
-    會影響這一輪結果的 M4／M5 方法設定：M5 提示詞版本和內容、輸出格式、規則版版本，語言模型和 digest，
+    會影響這一輪結果的 M4／M5 方法設定：M5 提示詞版本和內容、輸出格式、規則版版本，AI 版（agent.py）和規則版
+    （baseline.py）整個檔案的雜湊（輸出檢查、規則表改了也看得出來；組長 10/14 審 #101），語言模型和 digest，
     M4 的索引版本、檢索和重新排序的設定、交給模型的方式、提示詞內容、embedding／reranker 模型、詞彙表、規則版版本。
-    第一次開始時封存在執行紀錄，續跑前核對。
+    第一次開始時封存在執行紀錄，續跑前核對；M5 鎖定驗收（acceptance.py）開始和續跑前也拿來核對。
     """
     from app.modules.knowledge import glossary, models, rag
     from app.modules.knowledge import router as knowledge_router
@@ -187,6 +188,8 @@ def method_settings(index_version: str | None) -> dict[str, Any]:
         "m5_system_prompt_sha256": _text_sha256(agent.SYSTEM_PROMPT),
         "m5_output_schema_sha256": _text_sha256(agent.OUTPUT_SCHEMA),
         "m5_rules_version": baseline.RULES_VERSION,
+        "m5_agent_sha256": _sha256(Path(agent.__file__)),
+        "m5_baseline_sha256": _sha256(Path(baseline.__file__)),
         "llm_model": llm.ACTIVE_MODEL, "llm_digest": llm.ACTIVE_DIGEST,
         "m4_index_version": index_version,
         "m4_rag_version": rag.RAG_VERSION,
@@ -554,6 +557,11 @@ def _traceable(case_id: str, refs: list[dict[str, Any]]) -> bool:
             and {ref["record_type"] for ref in refs} >= {"intake", "fault_analysis", "knowledge_answer"})
 
 
+def suggestion_sha256(data: dict[str, Any]) -> str:
+    """一份決策建議（資料庫裡存的內容）的雜湊：產生當下記進結果檔，鎖定驗收開始前拿來核對有沒有被改過。"""
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
 def suggest(app, built: dict[str, Any], method: str) -> dict[str, Any]:
     """用三筆真的紀錄，讓 M5 用一種方法產生建議，記下結果和指標（跟 compare.measure 同樣的欄位）。"""
     supervisor = _login(app, "supervisor_a")
@@ -563,7 +571,8 @@ def suggest(app, built: dict[str, Any], method: str) -> dict[str, Any]:
               "knowledge_answer_id": built["knowledge_answer_id"], "method": method}))
     body = _expect(response, 200, f"M5 產生建議（{method}）")
     data = body["data"]
-    trace = store.get_suggestion(built["case_id"], data["decision_suggestion_id"]).get("agent_trace") or []
+    stored = store.get_suggestion(built["case_id"], data["decision_suggestion_id"])
+    trace = stored.get("agent_trace") or []
     return {
         "status_code": response.status_code, "decision_suggestion_id": data["decision_suggestion_id"],
         "method": data["method"], "fallback_used": data["fallback_used"], "model_version": body["model_version"],
@@ -572,6 +581,7 @@ def suggest(app, built: dict[str, Any], method: str) -> dict[str, Any]:
         "fields_needing_edit": compare.fields_needing_edit(data),
         "suggested_title": data["suggested_title"], "suggested_priority": data["suggested_priority"],
         "suggested_actions": data["suggested_actions"], "description": data.get("description"),
+        "safety_notes": data.get("safety_notes"), "suggestion_sha256": suggestion_sha256(stored),
         "warning_codes": data["warning_codes"],
         "attempts": len(trace), "first_try_ok": bool(trace) and not trace[0]["error"] and not trace[0]["problems"],
         "evidence_refs": [{key: ref.get(key) for key in ("record_type", "id", "version")} for ref in body["evidence"]],
