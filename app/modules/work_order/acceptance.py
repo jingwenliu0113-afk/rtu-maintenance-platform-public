@@ -29,6 +29,10 @@ M5 完整鎖定驗收（docs/05 第 6、9 節；組長 10/12、10/14）
   跟比較結果封存的比；有不一樣就拒絕，一張草稿都不建、一個 API 都不叫。
 - 原 AI 建議要跟比較時保存的一樣：比較工具產生建議當下記下雜湊；開始前拿資料庫的建議比，被改過、或沒有雜湊無法核對，
   那一案記失敗、寫明原因，不走流程、不重新產生；建草稿用比較時保存的內容；最後「原建議有沒有被改」也跟這個雜湊比。
+- 結果檔本身也要核對（組長 10/15 複查 #101）：每一案要跟比較工具的執行紀錄（每做完一案就寫的那份）一模一樣，
+  保存的建議內容要跟核對過雜湊的資料庫建議一樣；不一樣就那一案記失敗（標題、產生時間被改都看得出來）。
+  正式驗收找不到比較工具的執行紀錄就不跑。
+- 現有測試那段：收集測試出錯、或 pytest 本身出錯（結束代碼不是 0、1），明確判失敗，不拿收得到的部分當通過。
 - 正式跑（--final）只跑一次：執行紀錄＋鎖；中斷了用 --resume，做完的沿用，開始了沒做完的記成中斷、不重跑。
   現有測試那段也一樣：有完整證據的沿用、開始了沒做完的記中斷、還沒開始的才跑（不會把已通過的改算失敗）。
 - 不能用展示資料庫；要跟比較工具鎖定組用同一個資料庫。
@@ -214,6 +218,46 @@ def check_frozen(out_dir: Path = OUTPUT_DIR) -> dict[str, Any]:
     return frozen
 
 
+def comparison_journal_rows(run_path: Path, comparison: dict[str, Any], final: bool) -> dict[str, dict[str, Any]] | None:
+    """
+    比較工具的執行紀錄裡，每一案做完時寫下的內容（{比較案件編號: 那一案}）。結果檔就是照它整理出來的，
+    所以兩邊要一模一樣。正式驗收找不到執行紀錄就不跑；試跑沒有就回 None（不核對，報告裡寫明）。
+    """
+    path = run_path.parent / (real_compare.HOLDOUT_JOURNAL if final else (comparison.get("journal") or ""))
+    if not path.is_file():
+        if final:
+            raise RunRefused(f"找不到比較工具的執行紀錄 {path.name}，沒辦法核對結果檔有沒有被改過，不能正式驗收")
+        return None
+    rows = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            item = json.loads(line)
+            if item.get("kind") == "finished":
+                rows[item["comparison_case_id"]] = item["row"]
+    return rows
+
+
+def _differences(saved: Any, recorded: Any, where: str = "") -> list[str]:
+    """兩份內容不一樣的地方（列到欄位）。"""
+    if isinstance(saved, dict) and isinstance(recorded, dict):
+        return [found for key in sorted(set(saved) | set(recorded), key=str)
+                for found in _differences(saved.get(key), recorded.get(key), f"{where}.{key}" if where else str(key))]
+    return [] if saved == recorded else [where or "整份"]
+
+
+def journal_problem(row: dict[str, Any], journal_rows: dict[str, dict[str, Any]] | None) -> str | None:
+    """結果檔的這一案跟比較工具的執行紀錄對不上：回原因；對得上（或試跑沒有執行紀錄）回 None。"""
+    if journal_rows is None:
+        return None
+    recorded = journal_rows.get(row["comparison_case_id"])
+    if recorded is None:
+        return "比較工具的執行紀錄裡沒有這一案做完的紀錄，沒辦法核對結果檔"
+    different = _differences(row, recorded)
+    if different:
+        return "比較結果檔跟比較工具的執行紀錄對不上（結果檔被改過）：" + "、".join(different[:10])
+    return None
+
+
 def method_differences(comparison: dict[str, Any], index_version: str | None) -> list[str]:
     """現在的 M4／M5 方法設定跟比較那一次封存的不一樣的項目（比較時沒記的也算）。"""
     sealed = comparison.get("method_settings") or {}
@@ -281,10 +325,12 @@ def _suggestion_problem(case_id: str, ai: dict[str, Any]) -> str | None:
         return "找不到比較工具產生的 AI 建議"
     if not ai.get("suggestion_sha256"):
         return "比較結果沒有保存這份 AI 建議的雜湊，無法核對原始內容"
-    if real_compare.suggestion_sha256(stored) == ai["suggestion_sha256"]:
-        return None
     different = [key for key in SAVED_FIELDS if key in ai and stored.get(key) != ai[key]]
-    return "資料庫裡的 AI 建議跟比較時保存的不一樣（被改過）：" + ("、".join(different) or "內容雜湊不同")
+    if real_compare.suggestion_sha256(stored) != ai["suggestion_sha256"]:
+        return "資料庫裡的 AI 建議跟比較時保存的不一樣（被改過）：" + ("、".join(different) or "內容雜湊不同")
+    if different:   # 資料庫的建議核對過雜湊是原本那份；結果檔保存的內容跟它不一樣，就是結果檔被改過
+        return "比較結果保存的內容跟核對過的資料庫建議不一樣（結果檔被改過）：" + "、".join(different)
+    return None
 
 
 def _precheck(row: dict[str, Any], ai: dict[str, Any]) -> list[str]:
@@ -594,11 +640,18 @@ def _pytest(arguments: list[str], evidence_dir: Path) -> subprocess.CompletedPro
     return subprocess.run(command, cwd=ROOT, env={**os.environ, "REQUIRE_DATABASE": "1"}, capture_output=True, text=True)
 
 
+class CollectionError(RuntimeError):
+    """收集測試時出錯（有測試檔載入失敗等）：不能拿收得到的部分當成全部。"""
+
+
 def contract_node_ids() -> list[str]:
-    """API 契約測試有哪些（只收集、不跑）：續跑時才知道哪些還沒開始。"""
+    """API 契約測試有哪些（只收集、不跑）：續跑時才知道哪些還沒開始。收集出錯（結束代碼不是 0）或一個都沒有就丟 CollectionError。"""
     collected = subprocess.run([sys.executable, "-m", "pytest", CONTRACT_TESTS, "--collect-only", "-q", "-p", "no:cacheprovider"],
                                cwd=ROOT, capture_output=True, text=True)
-    return [line.strip() for line in collected.stdout.splitlines() if "::" in line]
+    nodes = [line.strip() for line in collected.stdout.splitlines() if "::" in line]
+    if collected.returncode != 0 or not nodes:
+        raise CollectionError(f"結束代碼 {collected.returncode}，收到 {len(nodes)} 個：" + (collected.stdout or "")[-1500:])
+    return nodes
 
 
 def _ran(run) -> dict[str, Any]:
@@ -621,25 +674,43 @@ def run_existing_tests(evidence_dir: Path, rule_cases: list[str] | None = None, 
     if ids:   # 沒指定情境就不開（pytest 沒給測試會跑整套）
         folder = evidence_dir / "scenarios"
         pending = [sid for sid in ids if _evidence_state(folder / f"{sid}.json") == "missing"]
+        results_error = None
         if pending:
-            report["pytest"]["scenarios"] = {"ran": pending, **_ran(_pytest([node_id(sid) for sid in pending], folder))}
+            ran = _pytest([node_id(sid) for sid in pending], folder)
+            report["pytest"]["scenarios"] = {"ran": pending, **_ran(ran)}
+            if ran.returncode not in (0, 1):   # 0＝都過、1＝有測試沒過；其他是收集或 pytest 本身出錯
+                results_error = (f"pytest 收集或執行出錯（結束代碼 {ran.returncode}），這一批不算通過："
+                                 + (ran.stdout or "")[-500:])
         results = collect_evidence(folder, ids)
+        if results_error:
+            for sid in pending:
+                results[sid] = {**results[sid], "ok": False, "failure": results_error}
         report["rule_cases"] = {sid: {**results[sid], "reused": sid not in pending} for sid in rule_cases}
         report["idempotency"] = {sid: {**results[sid], "reused": sid not in pending} for sid in idempotency}
     if contract:
         from app.modules.work_order.acceptance_evidence import evidence_name
         folder = evidence_dir / "contract"
-        nodes = contract_node_ids()
+        try:
+            nodes = contract_node_ids()
+        except CollectionError as error:   # 收集出錯：明確判失敗，不拿收得到的部分當通過
+            report["contract"] = {"ok": False, "collected": 0, "passed": 0, "failed": 0, "interrupted": 0, "not_run": 0,
+                                  "failure": f"收集契約測試時出錯，不算通過（{error}）"}
+            return report
         path_of = {node: folder / f"{evidence_name(node, None)}.json" for node in nodes}
         pending = [node for node in nodes if _evidence_state(path_of[node]) == "missing"]
+        run_error = None
         if pending:
-            report["pytest"]["contract"] = {"ran": len(pending), **_ran(_pytest(pending, folder))}
+            ran = _pytest(pending, folder)
+            report["pytest"]["contract"] = {"ran": len(pending), **_ran(ran)}
+            if ran.returncode not in (0, 1):
+                run_error = f"pytest 收集或執行出錯（結束代碼 {ran.returncode}），不算通過"
         outcomes = Counter()
         for node in nodes:
             state = _evidence_state(path_of[node])
             outcomes[json.loads(path_of[node].read_text(encoding="utf-8"))["outcome"] if state == "done"
                      else "interrupted" if state == "started" else "not_run"] += 1
-        report["contract"] = {"ok": bool(nodes) and outcomes.get("passed", 0) == len(nodes),
+        report["contract"] = {"ok": not run_error and bool(nodes) and outcomes.get("passed", 0) == len(nodes),
+                              "failure": run_error,
                               "collected": len(nodes), "passed": outcomes.get("passed", 0),
                               "failed": sum(outcomes[key] for key in ("failed", "error", "skipped")),
                               "interrupted": outcomes.get("interrupted", 0), "not_run": outcomes.get("not_run", 0),
@@ -777,6 +848,7 @@ def run(out_dir: Path = OUTPUT_DIR, final: bool = True, resume: bool = False, ru
     if final and differences:
         raise RunRefused("M4／M5 的方法設定跟比較那一次不一樣：" + "、".join(differences)
                          + "；不能正式驗收（一張草稿都不建）")
+    journal_rows = comparison_journal_rows(run_path, comparison, final)
     scenarios = _scenario_map()
     expected = real_compare.comparison_scenarios(split) if expected is None else expected
     rows = comparison["cases"]
@@ -822,7 +894,13 @@ def run(out_dir: Path = OUTPUT_DIR, final: bool = True, resume: bool = False, ru
                           "steps": [], "drafts": [], "timings": {}}
             else:
                 _append(journal, {"kind": "started", "comparison_case_id": case_id})
-                result = run_real_case(app, row, scenarios[row["scenario_id"]])
+                problem = journal_problem(row, journal_rows)
+                if problem:   # 結果檔被改過：不走流程、不建草稿、不算速度
+                    result = {"comparison_case_id": case_id, "scenario_id": row["scenario_id"],
+                              "condition": row["condition"], "case_id": (row.get("upstream") or {}).get("case_id"),
+                              "ok": False, "failure": problem, "steps": [], "drafts": [], "timings": {}}
+                else:
+                    result = run_real_case(app, row, scenarios[row["scenario_id"]])
             _append(journal, {"kind": "finished", "comparison_case_id": case_id, "row": result})
             real_rows.append(result)
             print(f"{row['scenario_id']} {row['condition']}：{'通過' if result['ok'] else '沒通過 ' + str(result['failure'])}",
@@ -848,6 +926,8 @@ def run(out_dir: Path = OUTPUT_DIR, final: bool = True, resume: bool = False, ru
             "database": database, "holdout_result" if final else "development_result": comparison_info,
             "comparison_method_settings": comparison.get("method_settings"),
             "method_check": {"same_as_comparison": not differences, "differences": differences},
+            "comparison_journal_check": "每一案都跟比較工具的執行紀錄核對" if journal_rows is not None
+                                        else "沒有比較工具的執行紀錄，沒有核對（只有試跑會這樣）",
             "environment": {**compare.collect_environment(), "prompt_version": agent.PROMPT_VERSION},
             "frozen": frozen, "warning_table": {"version": warning_table.TABLE_VERSION, "sha256": warning_table.table_sha256(),
                                                 "rules": warning_table.rules()},
