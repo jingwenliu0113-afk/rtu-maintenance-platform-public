@@ -25,4 +25,4 @@
 
 ## 還沒做的
 
-- 安全事件（內部頁的 `security_flags`、LINE 的 `line_security_events`）、抽不出欄位的紀錄目前存在記憶體；第 8 步改存共用資料庫時寫進 `audit_logs`。
+- 安全事件和抽不出欄位的紀錄**沒有寫進 `audit_logs`**（跟 README「限制」一致）：內部頁的 `security_flags`、抽不出欄位的 `extraction_failures` 跟著草稿存在 `intake_drafts`（第 8 步起存資料庫，重開還在）；LINE 上的安全事件（`line_security_events`）只放記憶體，伺服器重開就清空。
