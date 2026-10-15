@@ -16,7 +16,7 @@ M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
 - 組長 10/15 複查 #101：結果檔每一案要跟比較工具的執行紀錄一致、保存的建議內容要跟核對過雜湊的資料庫建議一致；
   測試收集或 pytest 本身出錯，明確判失敗。
 - 組長 10/15 再複查 #101：批次出錯（結束代碼不是 0、1）和收集出錯要寫進批次紀錄，整輪中斷後續跑照樣算失敗、
-  不重跑已經跑過的。
+  不重跑已經跑過的。pytest 結束時自己先記下結束代碼：就算還沒寫進整批完成紀錄就中斷，續跑也看得到（組長 10/15）。
 
 測試用 _test 資料庫：真的跑一次比較工具的鎖定組（真的 M1 對話、Golden 的感測片段、合成迷你手冊、假模型），
 再拿它的結果跑驗收。現有情境測試那一部分另外測（會另外開一個 pytest）。
@@ -364,7 +364,7 @@ def test_a_rule_case_that_did_not_run_counts_as_failed(tmp_path):
 
 def test_no_scenarios_means_no_extra_pytest(tmp_path, monkeypatch):
     """沒指定情境就不另外開 pytest（pytest 沒給測試會把整套都跑一遍）。"""
-    def refuse(arguments, evidence_dir):
+    def refuse(arguments, evidence_dir, batch=None):
         raise AssertionError(f"不應該開 pytest：{arguments}")
     monkeypatch.setattr(acceptance, "_pytest", refuse)
     assert acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=False) == {
@@ -467,12 +467,17 @@ def test_resume_is_refused_when_the_method_changed_after_the_start(holdout, froz
 # ---------- 組長 10/14 審 #101：現有測試那段中斷續跑 ----------
 
 class FakePytest:
-    """替身：照節點寫證據檔（通過）；可以指定哪一案寫到「開始了」就中斷。"""
+    """
+    替身：照節點寫證據檔（通過）；可以指定哪一案寫到「開始了」就中斷。
+    session_exit：像證據外掛一樣，pytest 結束時自己記下結束代碼；interrupt_after：pytest 結束了、
+    驗收工具還沒寫進整批完成紀錄就中斷。
+    """
 
-    def __init__(self, stop_at=None, returncode=0, stdout="", write=True):
+    def __init__(self, stop_at=None, returncode=0, stdout="", write=True, session_exit=None, interrupt_after=False):
         self.calls, self.stop_at, self.returncode, self.stdout, self.write = [], stop_at, returncode, stdout, write
+        self.session_exit, self.interrupt_after = session_exit, interrupt_after
 
-    def __call__(self, arguments, evidence_dir):
+    def __call__(self, arguments, evidence_dir, batch=None):
         self.calls.append(list(arguments))
         evidence_dir.mkdir(parents=True, exist_ok=True)
         for argument in arguments if self.write else []:   # write=False：收集就失敗，一案都沒跑
@@ -484,6 +489,11 @@ class FakePytest:
                 raise Interrupted
             path.write_text(json.dumps({"nodeid": argument, "scenario_id": name, "outcome": "passed", "requests": []}),
                             encoding="utf-8")
+        if self.session_exit is not None:
+            with (evidence_dir / acceptance_evidence.BATCHES).open("a", encoding="utf-8") as batches:
+                batches.write(json.dumps({"kind": "session_finished", "batch": batch, "exit_code": self.session_exit}) + "\n")
+        if self.interrupt_after:
+            raise Interrupted
         return type("Done", (), {"returncode": self.returncode, "stdout": self.stdout})()
 
 
@@ -739,3 +749,65 @@ def test_batch_errors_are_kept_when_the_whole_run_is_resumed(holdout, frozen, mo
     existing = report["existing_tests"]
     assert all(not item["ok"] and "結束代碼 2" in item["failure"] for item in existing["rule_cases"].values())
     assert report["summary"]["security"]["pass"] is False and report["summary"]["contract_tests"]["pass"] is False
+
+
+# ---------- 組長 10/15：續跑不能遺失批次的執行錯誤（兩條指定的回歸） ----------
+
+def test_scenario_batch_exit_3_then_interrupted_during_contract_keeps_the_failure(tmp_path, monkeypatch):
+    """情境那一批 exit 3 → 跑契約測試途中整輪中斷 → 續跑：情境那一批照樣失敗（不被單案 passed 蓋掉）、不重跑。"""
+    ids = acceptance.RULE_CASES[:3]
+    nodes = [f"tests/contract/test_x.py::test_{number}" for number in range(3)]
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: list(nodes))
+    first = FakePytest(returncode=3, stdout="INTERNALERROR")
+
+    def scenarios_then_crash_in_contract(arguments, evidence_dir, batch=None):
+        if arguments[0].startswith("tests/contract"):
+            return FakePytest(stop_at=acceptance_evidence.evidence_name(nodes[1], None))(arguments, evidence_dir, batch)
+        return first(arguments, evidence_dir, batch)
+    monkeypatch.setattr(acceptance, "_pytest", scenarios_then_crash_in_contract)
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=True)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    report = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=True, resume=True)
+    assert all(not report["rule_cases"][sid]["ok"] and "結束代碼 3" in report["rule_cases"][sid]["failure"] for sid in ids)
+    assert again.calls == [nodes[2:]]   # 只跑契約測試還沒開始的；情境那一批、契約做完的和開始了的都不重跑
+    assert report["contract"]["passed"] == 2 and report["contract"]["interrupted"] == 1
+
+
+def test_contract_batch_exit_3_then_interrupted_before_recording_keeps_the_failure(tmp_path, monkeypatch):
+    """契約那一批 exit 3（pytest 自己記下了）→ 還沒寫進整批完成紀錄就中斷 → 續跑：照樣失敗、不重跑。"""
+    nodes = [f"tests/contract/test_x.py::test_{number}" for number in range(3)]
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: list(nodes))
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=3, session_exit=3, interrupt_after=True))
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    contract = acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True, resume=True)["contract"]
+    assert again.calls == [] and contract["ok"] is False and "結束代碼 3" in contract["failure"]
+
+
+def test_a_finished_batch_without_any_exit_record_is_not_a_pass(tmp_path, monkeypatch):
+    """
+    一批的每一案都做完了，但 pytest 和驗收工具都沒記到結束代碼（記之前就中斷）：沒辦法確定 pytest 有沒有正常結束，
+    不算通過、不重跑。（跑到一半中斷的還是照每一案的證據：做完的沿用、開始了的記中斷、沒開始的才跑）
+    """
+    ids = acceptance.RULE_CASES[:3]
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(interrupt_after=True))
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False, resume=True)
+    assert again.calls == []
+    assert all(not results["rule_cases"][sid]["ok"] and "沒有記到" in results["rule_cases"][sid]["failure"] for sid in ids)
+
+
+def test_the_plugin_records_the_exit_status_when_pytest_finishes(tmp_path, monkeypatch):
+    """證據外掛在 pytest 結束時，自己把這一批的結束代碼寫進批次紀錄（驗收工具還沒記到也看得到）。"""
+    monkeypatch.setitem(acceptance_evidence._STATE, "folder", tmp_path)
+    monkeypatch.setitem(acceptance_evidence._STATE, "batch", "b1")
+    acceptance_evidence.pytest_sessionfinish(session=None, exitstatus=3)
+    [record] = [json.loads(line) for line in (tmp_path / acceptance_evidence.BATCHES).read_text(encoding="utf-8").splitlines()]
+    assert (record["kind"], record["batch"], record["exit_code"]) == ("session_finished", "b1", 3)
