@@ -36,7 +36,8 @@ M5 完整鎖定驗收（docs/05 第 6、9 節；組長 10/12、10/14）
 - 正式跑（--final）只跑一次：執行紀錄＋鎖；中斷了用 --resume，做完的沿用，開始了沒做完的記成中斷、不重跑。
   現有測試那段也一樣：有完整證據的沿用、開始了沒做完的記中斷、還沒開始的才跑（不會把已通過的改算失敗）；
   每一批跑完（或收集出錯）馬上寫進批次紀錄，出錯那一批續跑時照樣算失敗、不重跑（組長 10/15 再複查 #101）；
-  開跑前先記「開始了這一批」、pytest 結束時外掛自己記結束代碼，驗收工具還沒記到整批結果就中斷也不會漏（組長 10/15）。
+  開跑前先記「開始了這一批」、pytest 完全結束後由啟動程式記真正的最終退出碼，驗收工具還沒記到整批結果就中斷也不會漏
+  （組長 10/15）；沒記到退出碼的批次，判斷固定在中斷當時、只看那一批自己跑出的證據（組長 10/15 重審 #101）。
 - 不能用展示資料庫；要跟比較工具鎖定組用同一個資料庫。
 - development 試跑（--trial --run <結果檔>）：不用先固定、不是只能一次，結果另存成試跑；會在那些開發案件上建工單，
   同一份開發結果再試跑一次，案件已經有工單，會在開始前核對時記成失敗（要重試請先複製一份資料庫）。
@@ -640,7 +641,9 @@ def _pytest(arguments: list[str], evidence_dir: Path, batch: str | None = None) 
     另外開一個 pytest 跑現有的測試，掛上證據外掛；要有資料庫（連不上就算失敗，不會跳過）。
     batch：這一批的編號，pytest 結束時外掛會自己把結束代碼記進批次紀錄。
     """
-    command = [sys.executable, "-m", "pytest", *arguments, "-p", "app.modules.work_order.acceptance_evidence",
+    # 用證據外掛當啟動程式（python -m …acceptance_evidence）：pytest 完全結束後由它記下真正的最終退出碼
+    command = [sys.executable, "-m", "app.modules.work_order.acceptance_evidence", *arguments,
+               "-p", "app.modules.work_order.acceptance_evidence",
                f"--m5-evidence={evidence_dir}", "-q", "-p", "no:cacheprovider"] + ([f"--m5-batch={batch}"] if batch else [])
     return subprocess.run(command, cwd=ROOT, env={**os.environ, "REQUIRE_DATABASE": "1"}, capture_output=True, text=True)
 
@@ -688,36 +691,60 @@ def _exit_error(code: int, tail: str = "") -> str | None:
     return None if code in (0, 1) else f"pytest 收集或執行出錯（結束代碼 {code}），這一批不算通過" + (f"：{tail}" if tail else "")
 
 
+def _evidence_in_batch(path: Path, batch: str) -> str:
+    """一案的證據在這一批裡的狀態：done、started、missing（沒有證據），other（是別一批跑出來的，不算這一批的）。"""
+    if not path.exists():
+        return "missing"
+    evidence = json.loads(path.read_text(encoding="utf-8"))
+    if evidence.get("batch") != batch:
+        return "other"
+    return "done" if evidence.get("outcome") in DONE_OUTCOMES else "started"
+
+
 def _batch_errors(folder: Path, path_of) -> dict[str, str]:
     """
     出錯的批次裡每一案（情境編號或測試節點）→ 原因；這些案件一律算失敗、不重跑，不會被單案的 passed 蓋掉。
-    每一批的結束代碼依序找：驗收工具跑完記的（run）→ pytest 結束時外掛自己記的（session_finished，
-    驗收工具還沒記到就中斷）。兩個都沒有：如果每一案都做完了，沒辦法確定 pytest 有沒有正常結束，不算通過；
-    有案件沒做完，就是跑到一半中斷，照每一案的證據（做完的沿用、開始了的記中斷、沒開始的才跑）。
+    每一批的結束代碼依序找：驗收工具跑完記的（run）→ 啟動 pytest 的小程式在 pytest 完全結束後記的最終退出碼（exit，
+    驗收工具還沒記到就中斷）。外掛快結束時記的（session_finished）不一定是最終退出碼，只當參考（組長 10/15 重審）。
+    兩個都沒有（中斷了）：第一次看到時照「中斷當時」判斷並寫進紀錄固定（unfinished），之後補跑別批也不會改判：
+    - 這一批自己跑出的證據每一案都做完了、或 pytest 已經走到結束那一步：最終退出碼不知道，不能確定，不算通過；
+    - 不然就是跑到一半中斷：照每一案的證據（做完的沿用、開始了的記中斷、沒開始的才跑）。
     path_of：案件名稱 → 證據檔。
     """
     records = _batches(folder)
-    finished = {record["batch"]: record for record in records if record.get("kind") == "run"}
-    session = {record["batch"]: record for record in records if record.get("kind") == "session_finished"}
+    by_kind: dict[str, dict[str, dict[str, Any]]] = {}
+    for record in records:
+        if record.get("batch"):
+            by_kind.setdefault(record.get("kind"), {})[record["batch"]] = record
+    finished, exits = by_kind.get("run", {}), by_kind.get("exit", {})
+    sessions, verdicts = by_kind.get("session_finished", {}), by_kind.get("unfinished", {})
     errors: dict[str, str] = {}
-    for start in (record for record in records if record.get("kind") == "run_started"):
-        batch, names = start["batch"], start["ran"]
+    for batch, start in by_kind.get("run_started", {}).items():
+        names = start["ran"]
         if batch in finished:
             error = finished[batch].get("error")
-        elif batch in session:
-            error = _exit_error(session[batch]["exit_code"])
-            error = error and error + "（pytest 自己記下的結束代碼；驗收工具還沒記到整批結果就中斷）"
-        elif all(_evidence_state(path_of(name)) == "done" for name in names):
-            error = "這一批每一案都做完了，但 pytest 有沒有正常結束沒有記到（記之前就中斷），不能確定，不算通過"
+        elif batch in exits:
+            error = _exit_error(exits[batch]["exit_code"])
+            error = error and error + "（pytest 完全結束後記下的最終退出碼；驗收工具還沒記到整批結果就中斷）"
         else:
-            continue
+            verdict = verdicts.get(batch)
+            if verdict is None:   # 第一次看到這一批沒有結束代碼：照中斷當時判斷，寫下來固定
+                states = {name: _evidence_in_batch(path_of(name), batch) for name in names}
+                unsure = all(state == "done" for state in states.values()) or batch in sessions
+                verdict = {"kind": "unfinished", "batch": batch, "states": states,
+                           "error": ("這一批 pytest 的最終退出碼沒有記到（記之前就中斷），不能確定有沒有正常結束，不算通過"
+                                     if unsure else None), "at": _now().isoformat(timespec="seconds")}
+                _record_batch(folder, verdict)
+            error = verdict["error"]
         if error:
             errors.update({name: error for name in names})
     return errors
 
 
 def _run_batch(folder: Path, names: list[str], arguments: list[str]) -> dict[str, Any]:
-    """跑一批：開跑前先記「開始了這一批、有哪些」，pytest 結束時外掛記結束代碼，跑完再記整批結果（都落到磁碟）。"""
+    """
+    跑一批：開跑前先記「開始了這一批、有哪些」；pytest 完全結束後，啟動程式記最終退出碼；跑完再記整批結果（都落到磁碟）。
+    """
     batch = uuid4().hex[:12]
     _record_batch(folder, {"kind": "run_started", "batch": batch, "ran": names, "at": _now().isoformat(timespec="seconds")})
     ran = _pytest(arguments, folder, batch=batch)

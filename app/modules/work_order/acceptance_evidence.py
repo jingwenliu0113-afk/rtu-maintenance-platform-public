@@ -9,8 +9,11 @@ M5 鎖定驗收：跑現有的情境測試時，逐案存下證據（pytest 外�
 - 測試結果（通過、失敗、跳過、出錯）和失敗原因；模型故障那案註明故障注入的範圍。
 - 每一案開始時先寫一個「開始了」（outcome=started）的證據檔，做完再換成結果：中途當掉時，續跑看得出哪些做完了、
   哪些開始了沒做完（記中斷、不重跑）、哪些還沒開始（組長 10/14 審 #101）。
-- pytest 結束時，自己把這一批（--m5-batch）的結束代碼寫進批次紀錄 _batches.jsonl：驗收工具還沒記到整批結果就中斷，
-  續跑也知道這一批有沒有出錯（組長 10/15）。
+- pytest 快結束時，把這一批（--m5-batch）當時的結束代碼寫進批次紀錄 _batches.jsonl（session_finished，只當參考：
+  之後還可能出錯，最後退出碼不一定一樣）；每一案的證據也標上是哪一批跑的。
+- 這個檔案也是「啟動 pytest 的小程式」（python -m app.modules.work_order.acceptance_evidence …）：pytest 完全結束、
+  拿到真正的最終退出碼後，馬上寫進批次紀錄（exit），再用同一個碼結束；驗收工具還沒記到整批結果就中斷，
+  續跑也拿得到真正的退出碼（組長 10/15 重審 #101）。
 
 用法（acceptance.run_existing_tests 會這樣叫）：
     pytest app/modules/work_order/tests/test_scenarios.py::… -p app.modules.work_order.acceptance_evidence --m5-evidence=<資料夾>
@@ -21,6 +24,7 @@ import base64
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -175,9 +179,10 @@ def pytest_runtest_protocol(item, nextitem):
     scenario = _scenario(item)
     _STATE["current"] = {"nodeid": item.nodeid, "scenario_id": scenario["scenario_id"] if scenario else None,
                          "scenario_type": scenario.get("scenario_type") if scenario else None,
-                         "requests": [], "phases": {}, "final": None}
+                         "batch": _STATE.get("batch"), "requests": [], "phases": {}, "final": None}
     path = _STATE["folder"] / f"{evidence_name(item.nodeid, _STATE['current']['scenario_id'])}.json"
-    _write({"nodeid": item.nodeid, "scenario_id": _STATE["current"]["scenario_id"], "outcome": "started"}, path)
+    _write({"nodeid": item.nodeid, "scenario_id": _STATE["current"]["scenario_id"], "batch": _STATE.get("batch"),
+            "outcome": "started"}, path)
     yield
     current, _STATE["current"] = _STATE["current"], None
     phases = current.pop("phases")
@@ -222,13 +227,43 @@ def pytest_runtest_teardown(item, nextitem):
     yield
 
 
-def pytest_sessionfinish(session, exitstatus):
-    """pytest 要結束了：把這一批的結束代碼寫進批次紀錄（落到磁碟），驗收工具還沒記到就中斷也看得到。"""
-    if _STATE["folder"] is None or not _STATE.get("batch"):
-        return
-    record = {"kind": "session_finished", "batch": _STATE["batch"], "exit_code": int(exitstatus),
-              "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    with (_STATE["folder"] / BATCHES).open("a", encoding="utf-8") as batches:
+def _append_batch(folder: Path, record: dict[str, Any]) -> None:
+    with (folder / BATCHES).open("a", encoding="utf-8") as batches:
         batches.write(json.dumps(record, ensure_ascii=False) + "\n")
         batches.flush()
         os.fsync(batches.fileno())
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """pytest 快結束了：把這一批當時的結束代碼記進批次紀錄（只當參考；最終退出碼由 main 記）。"""
+    if _STATE["folder"] is None or not _STATE.get("batch"):
+        return
+    _append_batch(_STATE["folder"], {"kind": "session_finished", "batch": _STATE["batch"], "exit_code": int(exitstatus),
+                                     "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+
+
+def _option(argv: list[str], name: str) -> str | None:
+    return next((item.split("=", 1)[1] for item in argv if item.startswith(name + "=")), None)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """
+    啟動 pytest 的小程式：跑 pytest（參數原樣交給它），完全結束後把真正的最終退出碼寫進批次紀錄（exit，落到磁碟），
+    再用同一個碼結束。pytest 自己當掉算 3（內部錯誤）。被強制中斷就什麼都不記（續跑時照「沒記到」處理）。
+    """
+    argv = list(sys.argv[1:] if argv is None else argv)
+    folder, batch = _option(argv, "--m5-evidence"), _option(argv, "--m5-batch")
+    error = None
+    try:
+        code = int(pytest.main(argv))
+    except Exception as crash:   # pytest 自己當掉
+        code, error = 3, f"{type(crash).__name__}: {crash}"
+    if folder and batch:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        _append_batch(Path(folder), {"kind": "exit", "batch": batch, "exit_code": code, "error": error,
+                                     "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+    raise SystemExit(code)
+
+
+if __name__ == "__main__":
+    main()
