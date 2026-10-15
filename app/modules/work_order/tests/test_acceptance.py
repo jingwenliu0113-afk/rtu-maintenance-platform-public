@@ -15,6 +15,8 @@ M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
   現有測試那段中斷續跑，有完整證據的沿用、開始沒做完的記中斷、沒開始的才跑；原 AI 建議跟比較時保存的雜湊核對。
 - 組長 10/15 複查 #101：結果檔每一案要跟比較工具的執行紀錄一致、保存的建議內容要跟核對過雜湊的資料庫建議一致；
   測試收集或 pytest 本身出錯，明確判失敗。
+- 組長 10/15 再複查 #101：批次出錯（結束代碼不是 0、1）和收集出錯要寫進批次紀錄，整輪中斷後續跑照樣算失敗、
+  不重跑已經跑過的。
 
 測試用 _test 資料庫：真的跑一次比較工具的鎖定組（真的 M1 對話、Golden 的感測片段、合成迷你手冊、假模型），
 再拿它的結果跑驗收。現有情境測試那一部分另外測（會另外開一個 pytest）。
@@ -467,13 +469,13 @@ def test_resume_is_refused_when_the_method_changed_after_the_start(holdout, froz
 class FakePytest:
     """替身：照節點寫證據檔（通過）；可以指定哪一案寫到「開始了」就中斷。"""
 
-    def __init__(self, stop_at=None, returncode=0, stdout=""):
-        self.calls, self.stop_at, self.returncode, self.stdout = [], stop_at, returncode, stdout
+    def __init__(self, stop_at=None, returncode=0, stdout="", write=True):
+        self.calls, self.stop_at, self.returncode, self.stdout, self.write = [], stop_at, returncode, stdout, write
 
     def __call__(self, arguments, evidence_dir):
         self.calls.append(list(arguments))
         evidence_dir.mkdir(parents=True, exist_ok=True)
-        for argument in arguments:
+        for argument in arguments if self.write else []:   # write=False：收集就失敗，一案都沒跑
             found = re.search(r"\[(.+)\]$", argument)
             name = found.group(1) if found else acceptance_evidence.evidence_name(argument, None)
             path = evidence_dir / f"{name}.json"
@@ -666,3 +668,74 @@ def test_a_scenario_run_that_errors_is_not_a_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=1))
     results = acceptance.run_existing_tests(tmp_path / "again", rule_cases=ids, idempotency=[], contract=False)["rule_cases"]
     assert all(results[sid]["ok"] for sid in ids)
+
+
+# ---------- 組長 10/15 再複查 #101：批次出錯要寫進紀錄，續跑照樣算失敗 ----------
+
+@pytest.mark.parametrize("ran_any", [True, False], ids=["證據檔寫著通過", "收集失敗一案都沒跑"])
+def test_a_scenario_batch_error_survives_a_resume(tmp_path, monkeypatch, ran_any):
+    """
+    情境測試那一批異常退出（結束代碼 2），整輪接著中斷、還沒寫進驗收執行紀錄：續跑時那一批照樣失敗，
+    不會因為證據檔寫著通過就算過，也不會把收集失敗沒跑到的重跑一次。
+    """
+    ids = acceptance.RULE_CASES[:3]
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=2, stdout="1 error during collection", write=ran_any))
+    acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False, resume=True)
+    assert again.calls == []
+    assert all(results["rule_cases"][sid]["ok"] is False and "結束代碼 2" in results["rule_cases"][sid]["failure"]
+               for sid in ids)
+
+
+def test_a_contract_collection_error_survives_a_resume(tmp_path, monkeypatch):
+    """契約測試收集出錯，整輪接著中斷：續跑時收集變正常了，也照樣算失敗，不重新收集、不跑。"""
+    def broken():
+        raise acceptance.CollectionError("結束代碼 2，test_broken.py 載入失敗")
+    monkeypatch.setattr(acceptance, "contract_node_ids", broken)
+    acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: ["tests/contract/test_x.py::test_0"])
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    contract = acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True, resume=True)["contract"]
+    assert again.calls == [] and contract["ok"] is False and "收集" in contract["failure"]
+
+
+def test_a_contract_batch_error_survives_a_resume(tmp_path, monkeypatch):
+    """契約測試那一批異常退出：續跑時照樣算失敗、不重跑。"""
+    nodes = [f"tests/contract/test_x.py::test_{number}" for number in range(3)]
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: list(nodes))
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=3, stdout="INTERNALERROR"))
+    acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    contract = acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True, resume=True)["contract"]
+    assert again.calls == [] and contract["ok"] is False and "結束代碼 3" in contract["failure"]
+
+
+def test_batch_errors_are_kept_when_the_whole_run_is_resumed(holdout, frozen, monkeypatch):
+    """
+    正式跑：現有測試那一批異常退出後，還沒寫進驗收執行紀錄整輪就中斷。續跑時 9 案真上游不重走、
+    現有測試不重跑，那一批照樣失敗，安全案例不算通過。
+    """
+    out, _ = holdout
+    monkeypatch.setattr(acceptance, "contract_node_ids", lambda: ["tests/contract/test_x.py::test_0"])
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=2, stdout="1 error during collection"))
+    original = acceptance.run_existing_tests
+
+    def crash_after(*args, **kwargs):
+        original(*args, **kwargs)
+        raise Interrupted   # 跑完那一批、還沒寫進驗收執行紀錄就中斷
+    monkeypatch.setattr(acceptance, "run_existing_tests", crash_after)
+    with pytest.raises(Interrupted):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    walked, again = [], FakePytest()
+    monkeypatch.setattr(acceptance, "run_existing_tests", original)
+    monkeypatch.setattr(acceptance, "run_real_case", lambda *args: walked.append(args))
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    report = acceptance.run(out, final=True, resume=True, expected=EXPECTED)
+    assert walked == [] and again.calls == []
+    existing = report["existing_tests"]
+    assert all(not item["ok"] and "結束代碼 2" in item["failure"] for item in existing["rule_cases"].values())
+    assert report["summary"]["security"]["pass"] is False and report["summary"]["contract_tests"]["pass"] is False
