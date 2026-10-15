@@ -6,7 +6,8 @@
 - 從 LINE 開始的案件是哪個 LINE 使用者：M1 的 intake_line_users，只給送通知用；
   LINE 使用者 ID 不放進任何回應、畫面、日誌或稽核紀錄（docs/01 第 5.5 節）
 - 建立案件、綁定報修者都留稽核紀錄（docs/06 第 3 節），跟資料寫在同一個交易
-- LINE 事件去重、回覆有沒有送到、LINE 上的安全事件、模擬器收到的通知：放記憶體（伺服器重開會清空，README 寫明）
+- LINE 事件去重和「回覆有沒有送到」：存共用的 idempotency_keys（line.py；伺服器重開也記得）
+- LINE 上的安全事件、模擬器收到的通知：放記憶體（伺服器重開會清空，README 寫明）
 """
 
 import hashlib
@@ -74,11 +75,6 @@ def _uuid(value: str) -> str | None:
 
 class CaseStore:
     def __init__(self) -> None:
-        # 處理過的 LINE 事件：webhookEventId → 第一次的結果（重送時原樣回傳，docs/01 第 5.5 節）
-        self.line_events: dict[str, dict] = {}
-        # 回覆已經送到 LINE 的事件。跟上面「處理過、案件已建立」分開記：
-        # 回覆送失敗的事件，LINE 重送時要再送一次，但不能再建一次案件
-        self.line_replies_sent: set[str] = set()
         # LINE 上的越權、要求內部資料請求（去識別：不存原話、不存 LINE 使用者識別值）
         self.line_security_events: list[dict[str, str]] = []
         # 送到本機 LINE 模擬器的狀態通知（notify.py 放進來、模擬器頁面列出來）：user 只放 line.user_tag 代號
@@ -89,11 +85,15 @@ class CaseStore:
     # ---------- 建立 ----------
 
     def create(self, reporter_id: str | None, idempotency_key: str | None = None, *, actor: Actor,
-               request_id: str, line_user_id: str | None = None, channel: str = "internal_web") -> CaseRecord:
+               request_id: str, line_user_id: str | None = None, channel: str = "internal_web",
+               conn: psycopg.Connection | None = None) -> CaseRecord:
         """
         建立案件：case_id、intake_id、不透明的 case_code，狀態 INTAKE_DRAFT，留一筆稽核紀錄。
         同一個人用同一個 Idempotency-Key 重送，回傳第一次建立的案件（用共用的 idempotency_keys）。
+        給了 conn 就在呼叫端的交易裡建立（LINE 事件去重跟建立案件要同一個交易，line.py）。
         """
+        if conn is not None:
+            return self.lock(conn, self._insert(conn, reporter_id, actor, request_id, line_user_id, channel))
         key = idempotency_key if idempotency_key and reporter_id else None
         with db.connect() as conn, conn.transaction():
             if key:
@@ -107,23 +107,28 @@ class CaseStore:
                         raise ApiError(409, "IDEMPOTENCY_KEY_REUSED", "這個 Idempotency-Key 已經用在不同的請求上",
                                        module=MODULE)
                     return self.get(saved[1]["case_id"])
-            case_id, intake_id, code = str(uuid4()), str(uuid4()), self._new_code(conn)
-            draft = IntakeDraft(reporter_id=reporter_id)
-            conn.execute("INSERT INTO cases (case_id, state, reporter_id, case_code) "
-                         "VALUES (%s, 'INTAKE_DRAFT', %s, %s)", (case_id, reporter_id, code))
-            conn.execute("INSERT INTO intake_drafts (case_id, intake_id, channel, draft) VALUES (%s, %s, %s, %s)",
-                         (case_id, intake_id, channel, Jsonb(draft.to_json())))
-            if line_user_id:
-                conn.execute("INSERT INTO intake_line_users (case_id, line_user_id, channel) VALUES (%s, %s, %s)",
-                             (case_id, line_user_id, channel))
-            audit.append(conn, MODULE, audit.new_event(case_id, "create_case", actor, None,
-                                                       {"case_state": "INTAKE_DRAFT", "channel": channel},
-                                                       request_id))
+            case_id = self._insert(conn, reporter_id, actor, request_id, line_user_id, channel)
             if key:
                 conn.execute("UPDATE idempotency_keys SET status_code = 201, response = %s "
                              "WHERE actor_id = %s AND idempotency_key = %s",
                              (Jsonb({"case_id": case_id}), reporter_id, key))
         return self.get(case_id)
+
+    def _insert(self, conn: psycopg.Connection, reporter_id: str | None, actor: Actor, request_id: str,
+                line_user_id: str | None, channel: str) -> str:
+        """在呼叫端的交易裡寫入案件、草稿、LINE 使用者和稽核紀錄，回傳 case_id。"""
+        case_id, intake_id, code = str(uuid4()), str(uuid4()), self._new_code(conn)
+        draft = IntakeDraft(reporter_id=reporter_id)
+        conn.execute("INSERT INTO cases (case_id, state, reporter_id, case_code) "
+                     "VALUES (%s, 'INTAKE_DRAFT', %s, %s)", (case_id, reporter_id, code))
+        conn.execute("INSERT INTO intake_drafts (case_id, intake_id, channel, draft) VALUES (%s, %s, %s, %s)",
+                     (case_id, intake_id, channel, Jsonb(draft.to_json())))
+        if line_user_id:
+            conn.execute("INSERT INTO intake_line_users (case_id, line_user_id, channel) VALUES (%s, %s, %s)",
+                         (case_id, line_user_id, channel))
+        audit.append(conn, MODULE, audit.new_event(case_id, "create_case", actor, None,
+                                                   {"case_state": "INTAKE_DRAFT", "channel": channel}, request_id))
+        return case_id
 
     # ---------- 讀 ----------
 

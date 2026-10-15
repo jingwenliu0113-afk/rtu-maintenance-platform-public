@@ -231,17 +231,21 @@ def notification_id(record):
                             (record.case_id,)).fetchone()[0]
 
 
-def break_db_write_once(monkeypatch):
-    """送出之後、寫回送達狀態時資料庫出錯一次（整個交易復原，通知還是 queued）。"""
+def break_db_write(monkeypatch, times=1):
+    """送出之後、寫回送達狀態時資料庫出錯 times 次（那個交易整個復原）。"""
     real, broken = audit.append, []
 
     def append(conn, module, event):
-        if event["action"] == "send_notification" and not broken:
+        if event["action"] == "send_notification" and len(broken) < times:
             broken.append(event)
             raise RuntimeError("資料庫寫回中斷")
         return real(conn, module, event)
 
     monkeypatch.setattr(audit, "append", append)
+
+
+def is_internal_error(value):
+    return value == f"{notify.INTERNAL_ERROR}：RuntimeError"
 
 
 def test_every_attempt_uses_the_notifications_fixed_retry_key(once_only_line):
@@ -264,26 +268,55 @@ def test_response_lost_is_not_sent_twice(once_only_line):
 
 
 def test_db_write_interrupted_after_sending_is_not_sent_twice(monkeypatch, once_only_line):
-    """LINE 送到了，但寫回資料庫時中斷（還是 queued）：重跑時帶同一個 retry key，LINE 擋掉重複，只收到一則。"""
+    """
+    LINE 送到了，但寫回資料庫時中斷：這一筆另外記 failed（組長 10/15：不往外丟）；
+    重跑時帶同一個 retry key，LINE 擋掉重複，只收到一則。
+    """
     fake = once_only_line()
     record = queue(line_case(channel="line", line_user=REAL_USER))
-    break_db_write_once(monkeypatch)
-    with pytest.raises(RuntimeError):
-        notify.dispatch()
-    assert row(record) == ("queued", 0, None)
+    break_db_write(monkeypatch)
+    [result] = notify.dispatch()
+    assert result["status"] == "failed" and is_internal_error(result["detail"])
+    status, attempts, error = row(record)
+    assert (status, attempts) == ("failed", 1) and is_internal_error(error)
     notify.dispatch()
-    assert row(record) == ("sent", 1, None)
+    assert row(record) == ("sent", 2, None)
     assert fake.delivered == [notification_id(record)]
-    [event] = [e for e in audit.list_for_case(record.case_id) if e["action"] == "send_notification"]
-    assert event["after"]["delivery_status"] == "sent"
+    events = [e for e in audit.list_for_case(record.case_id) if e["action"] == "send_notification"]
+    assert [e["after"]["delivery_status"] for e in events] == ["failed", "sent"]
 
 
 def test_simulator_does_not_show_the_same_notification_twice(monkeypatch):
     """模擬器跟 LINE 一樣：同一筆通知（同一個 retry key）只收一次。"""
     record = queue(line_case())
-    break_db_write_once(monkeypatch)
-    with pytest.raises(RuntimeError):
-        notify.dispatch()
+    break_db_write(monkeypatch)
     notify.dispatch()
-    assert row(record) == ("sent", 1, None)
+    notify.dispatch()
+    assert row(record) == ("sent", 2, None)
     assert len(store.simulator_outbox) == 1
+
+
+# ---------- 組長 10/15：一筆出錯不影響其他筆 ----------
+
+def test_one_failing_notification_does_not_stop_the_rest(monkeypatch):
+    """一筆寫回資料庫出錯：那一筆記 failed，其餘照送；API 回 200，不是 500。"""
+    first = queue(line_case())
+    second = queue(line_case(line_user="Usim00000000000000000000000000002"))
+    break_db_write(monkeypatch)
+    response = login("supervisor_a").post(DISPATCH)
+    assert response.status_code == 200, response.text
+    assert (response.json()["data"]["sent"], response.json()["data"]["failed"]) == (1, 1)
+    assert row(first)[:2] == ("failed", 1) and row(second) == ("sent", 1, None)
+
+
+def test_failure_that_cannot_be_recorded_is_reported_and_retried_later(monkeypatch):
+    """連記 failed 都寫不進去（資料庫又出錯）：只在結果回報失敗，通知留在 queued，下次照樣重試；其餘照送。"""
+    first = queue(line_case())
+    second = queue(line_case(line_user="Usim00000000000000000000000000002"))
+    break_db_write(monkeypatch, times=2)
+    results = notify.dispatch()
+    assert [r["status"] for r in results] == ["failed", "sent"]
+    assert row(first) == ("queued", 0, None) and row(second) == ("sent", 1, None)
+    notify.dispatch()
+    assert row(first) == ("sent", 1, None)
+    assert len(store.simulator_outbox) == 2, "第一筆模擬器已經收過，重試不會多一則"

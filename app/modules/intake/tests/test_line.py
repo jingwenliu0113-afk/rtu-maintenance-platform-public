@@ -23,6 +23,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common import db
 from app.common.auth import install_demo_login
 from app.common.auth import router as demo_login_router
 from app.common.errors import register_error_handlers
@@ -388,3 +389,28 @@ def test_public_link_adds_the_internal_base_url(monkeypatch, base, expected):
     else:
         monkeypatch.setenv(line.BASE_URL_ENV, base)
     assert line.public_link("ABC234") == expected
+
+
+# ---------- 組長 10/15：LINE 事件去重存在共用的 idempotency_keys（伺服器重開也記得） ----------
+
+def restart_server():
+    """伺服器重開：記憶體裡的東西都清空。"""
+    store.__init__()
+
+
+def test_same_event_after_a_restart_creates_one_case():
+    body = event("開始報修", event_id="01JRESTARTEVENT0000000001")
+    before = len(store.recent(limit=10_000))
+    first = first_result(simulate(body))
+    restart_server()
+    again = first_result(simulate(body))
+    assert again["duplicate"] is True and again["replies"] == first["replies"], "重送回第一次的案件代碼"
+    assert len(store.recent(limit=10_000)) == before + 1
+
+
+def test_dedup_record_has_no_line_user_id():
+    """去重紀錄只存第一次的結果（回覆、使用者代號），不存 LINE 使用者識別值（docs/01 第 5.5 節）。"""
+    simulate(event("開始報修", USER_1))
+    with db.connect() as conn:
+        saved = conn.execute("SELECT response::text FROM idempotency_keys").fetchall()
+    assert saved and USER_1 not in str(saved)
