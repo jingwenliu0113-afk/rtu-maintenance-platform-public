@@ -5,9 +5,20 @@ M1 第 6 步：AI 方法離線比較（docs/01 第 7.2 節；tasks/M1 第 6 步�
 這裡只在「已確認、而且不是 holdout」的資料上，用選定的 gemma4:12b-it-q4_K_M 抽欄位，跟正式規則版比欄位指標和處理時間。
 
 在正式 Mac 上執行（要先開 Ollama：sh evaluation/llm_bakeoff/serve_ollama_local.sh）：
-    python -m app.modules.intake.experiments.gemma_offline
-    python -m app.modules.intake.experiments.gemma_offline --limit 3      先試 3 筆
+    python -m app.modules.intake.experiments.gemma_offline                 v1（選型時的提示詞）
+    python -m app.modules.intake.experiments.gemma_offline --prompt v2     v2（組長 2026-10-15：更嚴格）
+    python -m app.modules.intake.experiments.gemma_offline --limit 3       先試 3 筆
+    python -m app.modules.intake.experiments.gemma_offline --rescore 結果檔
+                                  不跑模型：用結果檔存的模型原始輸出重算（分開發組、驗證組），只印彙總數字
 結果存在 app/modules/intake/evaluation/（檔名有 _ai_），評估頁的「AI 方法」會顯示最新一份。
+結果分 development、validation 兩組各算一次（metrics_by_split），規則版也一樣分開。
+
+提示詞第二版（v2，app/modules/intake/experiments/prompts/m1_v2.txt）：v1 在同一批 40 筆輸在亂填
+（無依據填值 34.5%，大多是有設備編號還寫設備描述）、影響程度判錯、安全疑慮全部留空。v2 改嚴格：
+沒講就填 null、客服的話不算證據、有設備編號就不要寫設備描述、設備要在那個地點的名冊裡、
+影響程度照跟規則版同一套五級定義、講明怎樣算「沒有安全疑慮」、時間一定要帶時區。
+程式另外再擋兩條（只有 v2）：有設備編號就把設備描述改成 null、設備不在抽出來的那個地點的名冊就改成 null。
+v1 的提示詞和程式行為不變，v1 的數字照舊有效。
 
 跟選型時一樣（結果才能跟 docs/11 比）：
 - 提示詞、輸出格式照抄組長選型用的 evaluation/llm_bakeoff/prompts/m1.txt、schemas/m1.json（會核對 SHA-256）
@@ -32,7 +43,7 @@ import statistics
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.common import llm
 from app.modules.intake import evaluate
@@ -42,23 +53,36 @@ from app.modules.intake.textnorm import normalize
 
 ROOT = Path(__file__).resolve().parents[4]
 BAKEOFF = ROOT / "evaluation" / "llm_bakeoff"
-PROMPT_FILE = BAKEOFF / "prompts" / "m1.txt"
-SCHEMA_FILE = BAKEOFF / "schemas" / "m1.json"
-# docs：evaluation/llm_bakeoff/2026-09-23_M1提示詞與延遲Smoke紀錄.md（原版提示詞的 SHA-256）
-PROMPT_SHA256 = "47f00c02b04cf70a8c994c09749b48503e3f3f9b9a855b81f93475182a311e93"
+SCHEMA_FILE = BAKEOFF / "schemas" / "m1.json"   # v1、v2 輸出格式一樣
+
+
+class Prompt(NamedTuple):
+    path: Path
+    sha256: str
+    strict: bool   # True：程式另外擋「有設備編號還寫描述」「設備不在那個地點的名冊」
+
+
+PROMPTS = {
+    # 選型時的原版（docs：evaluation/llm_bakeoff/2026-09-23_M1提示詞與延遲Smoke紀錄.md）
+    "v1": Prompt(BAKEOFF / "prompts" / "m1.txt",
+                 "47f00c02b04cf70a8c994c09749b48503e3f3f9b9a855b81f93475182a311e93", strict=False),
+    # 組長 2026-10-15：更嚴格的第二版
+    "v2": Prompt(Path(__file__).resolve().parent / "prompts" / "m1_v2.txt", "a5c0ee6ae7af87b1023b9780159c80d88a34622d50f18a194dc342cdb1f38e1e", strict=True),
+}
 NUM_PREDICT = 512           # 選型時 M1 的上限（evaluation/llm_bakeoff/models.json）
 TIMEOUT_SECONDS = 120       # 選型時 M1 最慢約 28 秒；Mac 以外的電腦會更慢
-EXPERIMENT_VERSION = "m1-gemma-offline-v1"
+EXPERIMENT_VERSION = "m1-gemma-offline-v2"   # 程式版本（加了 v2 和分組）；用哪一版提示詞記在 versions.prompt
 FIELDS = ("site_code", "asset_id", "asset_description", "symptom_summary", "observed_at",
           "impact_level", "safety_concern")
 IMPACT_LEVELS = {"none", "low", "medium", "high", "unknown"}
 
 
-def load_prompt() -> str:
-    raw = PROMPT_FILE.read_bytes()
+def load_prompt(version: str = "v1") -> str:
+    prompt = PROMPTS[version]
+    raw = prompt.path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
-    if digest != PROMPT_SHA256:
-        raise SystemExit(f"選型用的 M1 提示詞被改過（SHA-256 {digest[:12]}…），不能拿來跟選型結果比")
+    if digest != prompt.sha256:
+        raise SystemExit(f"M1 提示詞 {version} 被改過（SHA-256 {digest[:12]}…），不能拿來跟之前的結果比")
     return raw.decode("utf-8")
 
 
@@ -130,8 +154,12 @@ def call_model(transport: llm.Transport, system: str, prompt: str, schema: dict[
     return result
 
 
-def validate_output(data: dict[str, Any], text: str, reporter_id: str) -> tuple[dict[str, Any], list[str]]:
-    """跟規則版一樣的檢查（docs/01 第 7.2 節第 3 點）。回傳 (檢查後的欄位, 被改成 null 的原因)。"""
+def validate_output(data: dict[str, Any], text: str, reporter_id: str,
+                    strict: bool = False) -> tuple[dict[str, Any], list[str]]:
+    """
+    跟規則版一樣的檢查（docs/01 第 7.2 節第 3 點）。回傳 (檢查後的欄位, 被改成 null 的原因)。
+    strict（v2）：再擋設備不在抽出來的那個地點的名冊、有設備編號還寫設備描述。
+    """
     fields = dict(data.get("fields") or {})
     sources = data.get("field_sources") or {}
     whole = normalize(text).text
@@ -146,6 +174,11 @@ def validate_output(data: dict[str, Any], text: str, reporter_id: str) -> tuple[
         reject("site_code", "不在名冊")
     if fields.get("asset_id") is not None and not any(fields["asset_id"] in assets for assets in ASSETS.values()):
         reject("asset_id", "不在名冊")
+    if strict and fields.get("asset_id") is not None and fields.get("site_code") is not None \
+            and fields["asset_id"] not in ASSETS.get(fields["site_code"], frozenset()):
+        reject("asset_id", "不在這個地點的名冊")
+    if strict and fields.get("asset_id") is not None:
+        reject("asset_description", "有設備編號，不用設備描述")
     if fields.get("impact_level") not in IMPACT_LEVELS:
         reject("impact_level", "不是固定的等級")
     if fields.get("observed_at") is not None:
@@ -165,39 +198,62 @@ def validate_output(data: dict[str, Any], text: str, reporter_id: str) -> tuple[
     return fields, notes
 
 
-def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None) -> dict[str, Any]:
+def _predict(case: dict[str, Any], data: dict[str, Any] | None, strict: bool) -> tuple[dict[str, Any], list[str]]:
+    """模型輸出（已經過 schema 檢查；失敗是 None）→ 檢查後拿來算分的欄位。"""
+    if data is None:
+        return {name: None for name in FIELDS}, []
+    reporter_id = case["ground_truth"]["fields"].get("reporter_id") or "evaluation"
+    return validate_output(data, conversation_text(case), reporter_id, strict)
+
+
+def _scores(cases: list[dict[str, Any]], predictions: list[dict[str, Any]]):
+    """整體一份分數，加上每個 split 各一份（AI 和規則版都算）。回傳 (整體 FieldScore, 每筆的錯誤, 分組結果)。"""
+    overall, by_split, errors = evaluate.FieldScore(), {}, []
+    for case, predicted in zip(cases, predictions):
+        truth, missing = case["ground_truth"]["fields"], case["ground_truth"].get("missing_fields") or []
+        errors.append(overall.add(truth, predicted, "hour", missing))
+        by_split.setdefault(case["split"], evaluate.FieldScore()).add(truth, predicted, "hour", missing)
+    split_results = {}
+    for split, score in sorted(by_split.items()):
+        subset = [case for case in cases if case["split"] == split]
+        rule = evaluate.evaluate(subset)["metrics"]
+        split_results[split] = {"cases": len(subset), "ai": score.summary(),
+                                "rule": {key: rule[key] for key in ("macro_f1", "unsupported_fill_rate", "field_f1")}}
+    return overall, errors, split_results
+
+
+def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None, prompt: str = "v1") -> dict[str, Any]:
     transport = transport or llm.OllamaTransport()
     check_model(transport)
-    system = load_prompt()
+    system = load_prompt(prompt)
+    strict = PROMPTS[prompt].strict
     schema = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))
-    score = evaluate.FieldScore()
     latencies: list[float] = []
     per_case: list[dict[str, Any]] = []
+    predictions: list[dict[str, Any]] = []
     failures = repaired = rejected = 0
     for case in cases:
         text = conversation_text(case)
-        truth = case["ground_truth"]["fields"]
-        reporter_id = truth.get("reporter_id") or "evaluation"
         result = call_model(transport, system, model_input(case, text), schema)
         latencies.append(result["ms"])
-        if result["data"] is None:
-            failures += 1
-            predicted, notes = {name: None for name in FIELDS}, []
-        else:
-            repaired += result["repaired"]
-            predicted, notes = validate_output(result["data"], text, reporter_id)
-            rejected += len(notes)
-        precision = "hour"
-        errors = score.add(truth, predicted, precision, case["ground_truth"].get("missing_fields") or [])
-        per_case.append({"case_id": case["evaluation_case_id"], "split": case["split"], "errors": errors,
+        failures += result["data"] is None
+        repaired += result["data"] is not None and result["repaired"]
+        predicted, notes = _predict(case, result["data"], strict)
+        rejected += len(notes)
+        predictions.append(predicted)
+        per_case.append({"case_id": case["evaluation_case_id"], "split": case["split"],
                          "failed": result["data"] is None, "schema_problems": result["problems"][:5],
                          "attempts": result["attempts"], "validator_rejections": notes,
                          "ms": round(result["ms"], 1), "raw_output": result["raw"][:2000]})
+    score, errors, by_split = _scores(cases, predictions)
+    for item, case_errors in zip(per_case, errors):
+        item["errors"] = case_errors
     rule = evaluate.evaluate(cases)
     return {
         "method": "ai",
         "cases": len(cases),
         "splits": sorted({case["split"] for case in cases}),
+        "metrics_by_split": by_split,
         "metrics": {
             **score.summary(),
             "schema_valid_rate": (len(cases) - failures) / len(cases) if cases else None,
@@ -210,7 +266,8 @@ def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None) -> 
         "rule_metrics": {key: rule["metrics"][key] for key in ("macro_f1", "unsupported_fill_rate", "field_f1",
                                                                "latency_ms")},
         "per_case": per_case,
-        "versions": {"model": llm.MODEL_VERSION, "prompt_sha256": PROMPT_SHA256, "experiment": EXPERIMENT_VERSION,
+        "versions": {"model": llm.MODEL_VERSION, "prompt": prompt, "prompt_sha256": PROMPTS[prompt].sha256,
+                     "experiment": EXPERIMENT_VERSION,
                      "rule": RULE_VERSION, "dataset": evaluate.RELEASE_ID, "git_commit": evaluate._git_commit(),
                      "python": platform.python_version(), "machine": platform.platform()},
         "definitions": {
@@ -227,20 +284,44 @@ def run(cases: list[dict[str, Any]], transport: llm.Transport | None = None) -> 
     }
 
 
+def rescore(saved: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    不跑模型：用結果檔存的模型原始輸出（raw_output）照同一套檢查重算，整體和每個 split 各一份。
+    用哪一版提示詞（決定 strict）看結果檔的 versions.prompt；舊的結果檔沒寫就是 v1。
+    """
+    strict = PROMPTS[saved.get("versions", {}).get("prompt", "v1")].strict
+    by_id = {case["evaluation_case_id"]: case for case in cases}
+    used = [by_id[item["case_id"]] for item in saved["per_case"]]
+    predictions = [_predict(case, None if item["failed"] else json.loads(item["raw_output"]), strict)[0]
+                   for case, item in zip(used, saved["per_case"])]
+    score, _, by_split = _scores(used, predictions)
+    return {"metrics": score.summary(), "metrics_by_split": by_split}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="M1 AI 離線比較（Gemma 4）")
+    parser.add_argument("--prompt", choices=sorted(PROMPTS), default="v1", help="用哪一版提示詞（預設 v1）")
     parser.add_argument("--limit", type=int, help="只跑前幾筆（先試用）")
     parser.add_argument("--include-unreviewed", action="store_true", help="連還沒確認的資料一起跑（只能試用，不能當結果）")
+    parser.add_argument("--rescore", type=Path, help="不跑模型：用這個結果檔存的模型輸出重算，只印彙總數字")
     args = parser.parse_args()
-    cases = evaluate.load_cases(include_unreviewed=args.include_unreviewed)[:args.limit]
+    cases = evaluate.load_cases(include_unreviewed=args.include_unreviewed)
+    if args.rescore:
+        again = rescore(json.loads(args.rescore.read_text(encoding="utf-8")), cases)
+        summary = {split: {"cases": item["cases"], "ai_macro_f1": item["ai"]["macro_f1"],
+                           "ai_unsupported_fill_rate": item["ai"]["unsupported_fill_rate"],
+                           "rule_macro_f1": item["rule"]["macro_f1"]} for split, item in again["metrics_by_split"].items()}
+        print(json.dumps({"macro_f1": again["metrics"]["macro_f1"], "by_split": summary}, ensure_ascii=False, indent=2))
+        return 0
+    cases = cases[:args.limit]
     if not cases:
         print("沒有可以比的資料：development、validation 還沒有已確認的案件")
         return 1
-    result = run(cases)
+    result = run(cases, prompt=args.prompt)
     result["reviewed_only"] = not args.include_unreviewed
     evaluate.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
-    path = evaluate.OUTPUT_DIR / f"{stamp}_ai_{'_'.join(result['splits'])}.json"
+    path = evaluate.OUTPUT_DIR / f"{stamp}_ai_{args.prompt}_{'_'.join(result['splits'])}.json"
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     m, r = result["metrics"], result["rule_metrics"]
     print(f"{result['cases']} 筆；AI macro-F1 {m['macro_f1']}（規則版 {r['macro_f1']}）；"
