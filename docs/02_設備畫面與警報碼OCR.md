@@ -89,12 +89,12 @@
 | `quality_issues` | string array | `blur`、`glare`、`overexposed`、`skew`、`cropped`、`too_small`、`blank`（螢幕沒有顯示）、`screen_not_found`（系統自動找不到螢幕，只由系統輸出、不用於人工標註）等白名單值 |
 | `screen_region` | polygon \| null | 影像座標；找不到時為 `null` |
 | `screen_source` | `auto`、`manual` \| null | `screen_region` 的來源：`auto` 系統自動找螢幕（**自動找不到螢幕時也是 `auto`**，此時 `screen_region` 為 `null`、`quality_issues` 含 `screen_not_found`）；`manual` 使用者手動框選螢幕後重新辨識（第 10 節）；`null` 表示沒有找螢幕（baseline）或還沒辨識。只表示框選來源，**不代表辨識成功** |
-| `raw_text` | string | 全文辨識引擎（主引擎）的原文，不改字、不刪字；同一行用空白、不同行用換行接起；沒讀字或結果為空時為空字串 |
-| `recognized_text` | string | 完整全文：`raw_text` 經影像重辨識（第 7.2 節第 7 點）**逐字替換同一個字的位置**後的結果；沒有替換時等於 `raw_text`；沒讀字時為空字串。不得由 `alarm_code`、`readings` 拼回，也不得為了配合它們改寫或刪除其他文字 |
+| `raw_text` | string | 全文辨識引擎（主引擎）的原文，不改字、不刪字（形近字修正也不能改這裡）；同一行用空白、不同行用換行接起；沒讀字或結果為空時為空字串 |
+| `recognized_text` | string | 完整全文：`raw_text` 經影像重辨識（第 7.2 節第 7 點）或 Paddle 形近字修正（`fieldfix-v1`）**逐字替換同一個字的位置**後的結果；沒有替換時等於 `raw_text`；沒讀字時為空字串。不得由 `alarm_code`、`readings` 拼回，也不得為了配合它們改寫或刪除其他文字 |
 | `normalized_text` | string | 只對 `recognized_text` 做轉大寫、空白合併，不做其他修改 |
 | `tesseract_text` | string \| null | 同一張轉正後螢幕的 Tesseract 原文。主引擎是 Tesseract 時等於 `raw_text`；沒跑 Tesseract（讀字前被擋、主引擎不是 Tesseract）或不保留文字（`unrelated`）時為 `null` |
-| `text_source` | object \| null | 全文怎麼產生：`engine`（主引擎與版本）、`engine_mode`（版面模式）、`preprocess`（前處理版本，baseline 為 `null`）、`reread`（影像重辨識方法與版本；這張沒有任何重辨識時為 `null`）、`composer`（文字組合版本）。沒有保留任何文字時為 `null` |
-| `text_rereads` | object array | 機器重辨識紀錄，每個被重辨識的字一筆：`field`（例如 `SAT.value`）、`engine_text`（主引擎原字）、`engine_confidence`、`candidate_text`（重辨識候選字，認不出時為 `null`）、`confidence`（重辨識信心 0–1）、`bbox`（原圖座標）、`method`（方法與版本）、`position`（`{"line", "word"}`：在 `text_blocks` 第幾行第幾個字，從 0 起算）、`adopted`（是否換進 `recognized_text`）。沒有時為 `[]`。未經人工確認的候選不得當正式值 |
+| `text_source` | object \| null | 全文怎麼產生：`engine`（主引擎與版本）、`engine_mode`（版面模式）、`preprocess`（前處理版本，baseline 為 `null`）、`reread`（這張實際用到的重辨識／修正方法與版本，例如 `dotmatrix-v4`、`fieldfix-v1`；沒有任何重辨識或修正時為 `null`）、`composer`（文字組合版本）。沒有保留任何文字時為 `null` |
+| `text_rereads` | object array | 機器重辨識與修正紀錄，每個被重辨識或修正的字一筆：`field`（例如 `SAT.value`）、`engine_text`（主引擎原字）、`engine_confidence`、`candidate_text`（重辨識候選字，認不出時為 `null`）、`confidence`（重辨識信心 0–1）、`bbox`（原圖座標）、`method`（修正來源：方法與版本，點陣重辨識 `dotmatrix-v4`、Paddle 形近字修正 `fieldfix-v1`；形近字修正的 `confidence` 沿用主引擎信心、`adopted` 一定是 `true`）、`position`（`{"line", "word"}`：在 `text_blocks` 第幾行第幾個字，從 0 起算）、`adopted`（是否換進 `recognized_text`）。沒有時為 `[]`。未經人工確認的候選不得當正式值 |
 | `text_blocks` | object array | 跟 `recognized_text` 一致的每一行：`text`、`confidence`（該行最低字信心；重辨識採用的字用重辨識信心）、`bbox`（原圖座標），照閱讀順序；`"\n"` 接起所有 `text` 等於 `recognized_text`；沒有文字時為 `[]` |
 | `alarm_code` | string \| null | 必須符合警報碼格式及信心門檻，否則為 `null` |
 | `readings` | object array | 每筆含 `name`、`value`、`unit`、`confidence`、`bbox` |
@@ -102,7 +102,7 @@
 | `review_status` | `unreviewed`、`confirmed`、`corrected`、`rejected` | 由人工覆核操作更新 |
 | `model_version` | string | 照這張實際用到的設定，包含 OCR 引擎、前處理、重辨識（沒有重辨識時寫 `reread-none`）、文字組合、解析規則與把關規則（`gate-v1`）版本；固定假資料為 `mock-v0` |
 
-`raw_text`、`recognized_text`、`text_blocks` 的關係：主引擎讀出的每個字只有兩種結果——原字保留，或被重辨識採用的候選字替換在**同一個位置**；字的數量、順序、行都不變。被替換和認不出的字都記在 `text_rereads`。
+`raw_text`、`recognized_text`、`text_blocks` 的關係：主引擎讀出的每個字只有兩種結果——原字保留，或被重辨識採用的候選字（或形近字修正後的字）替換在**同一個位置**；字的數量、順序、行都不變。被替換、修正和認不出的字都記在 `text_rereads`（原字、修正後的字、修正來源）。
 
 ---
 
@@ -434,3 +434,5 @@ Gate 是「可執行成果」，不是口頭進度。未附程式、測試、資
 | 2026-10-11 | 把關規則 `gate-v1`：點陣模板認不出來的警報碼／讀值獨立攔下、不輸出，標 `needs_review`（不靠信心門檻）；`model_version` 加 `gate-v1` 一段 | 組長 10/11 第 2 點（在 c44dbac 重現門檻 0.00 時仍輸出） |
 | 2026-10-11 | 把關規則 `gate-v2`：同時讀到「ALARM NONE」和其他警報列（有代碼或讀不懂）判成衝突，警報碼不輸出、標 `needs_review`；`model_version` 的把關段改寫 `gate-v2` | 組長 10/11 第 5 點（ALARM NONE 與 E 碼衝突） |
 | 2026-10-13 | 誤擋修正：`quality-v5`（螢幕銳利度 0.40～0.56 先讀字，設備關鍵字讀到 3 種以上才可讀，可讀時 `quality_issues` 標 `blur` 並提醒人工對照原圖；裁切要貼邊的字旁邊有同一行的字才算）、`pre-v5`（沒讀齊設備關鍵字時強制平場校正再讀一次）、`gate-v3`（標 `blur`、或平場校正再讀時，信心低於 0.46 的警報碼、讀值不輸出）。輸出欄位不變；首次正式結果（holdout 10/13）保留 | 組長 10/13（正常手機照片被誤擋，只用 development 和補拍照片修） |
+| 2026-10-14 | 選用讀字引擎：環境變數 `RTU_OCR_ENGINE=paddle` 改用 PaddleOCR（PP-OCRv6_small 找字＋認字），一起換成 Paddle 的設定：不做點陣重認、形近字修正 `fieldfix-v1`、模糊直接擋的門檻 0.30（品質版本寫 `quality-v5p`）、門檻 `thr-e9b-1`、自動找不到螢幕時用整張照片讀到的字推螢幕框（找螢幕那一段寫 `screen-text-v1`，`screen_source` 仍是 `auto`）。預設（沒設）跟以前完全一樣；輸出欄位不變 | 使用者 10/14（降低整體錯誤率；validation 比較見 REPORT 第 11 節） |
+| 2026-10-14 | Paddle 模式修正：① Paddle 出錯時整張照片改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻與信心門檻、同一個人工框），引擎版本加 `+fallback`（`model_version`、`text_source.engine`）；之前只換讀字器、沿用 Paddle 的設定，會跳過點陣重辨識。② `raw_text` 保留 Paddle 原文；形近字修正 `fieldfix-v1` 只放進 `recognized_text`，每個改過的字記在 `text_rereads`（`method` 寫 `fieldfix-v1`），`text_source.reread` 照實際方法寫。欄位不增減；Paddle 模式正常時 `model_version` 不變 | 組長 10/14 PR #99 複查（組長重現 SAT 12.0 輸出成 12.8；原輸出「0ad 35 x」被改成「OAD 35 %」） |

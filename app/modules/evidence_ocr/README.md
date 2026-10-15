@@ -5,6 +5,17 @@
 技師或報修者拍下 RTU 面板螢幕，系統檢查照片能不能用、找出螢幕、讀出警報碼和讀值（SAT、RAT、OAD），
 再由人確認或修正。照片和結果存進共用資料庫，M3～M5 用 `evidence_id` 引用。
 
+**使用者不用安裝任何東西**：OCR 是伺服器上的 API，Tesseract、PaddleOCR 和模型都只裝在伺服器。
+技師、報修者、主管只要用手機或電腦的瀏覽器開網頁，拍照或選照片上傳即可。
+
+```
+手機／電腦瀏覽器 ──上傳照片──▶ 伺服器 API ──▶ OCR（Tesseract 或 PaddleOCR）──▶ 資料庫
+                ◀──辨識結果──   POST /cases/{case_id}/evidence/images
+                                POST /evidence/{evidence_id}/ocr
+```
+
+下面第 1 節和「讀字引擎」的安裝指令，都是**架伺服器的人**（開發者、部署者）在伺服器上做的，使用者不用做。
+
 ## 文件
 
 | 文件 | 內容 |
@@ -94,6 +105,7 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 | `calibrate.py` | 用驗證組選信心門檻 |
 | `evaluation.py` | baseline、改良版、改良版（未套門檻）跑同一批照片，算契約第 9 節的指標 |
 | `ocr_engine.py`、`parsing.py` | 呼叫 Tesseract；從文字抽出警報碼和讀值 |
+| `paddle_engine.py`、`improved_thresholds_paddle.json` | 選用的讀字引擎 PaddleOCR（`RTU_OCR_ENGINE=paddle`，見下方「讀字引擎」）和它的信心門檻 |
 | `review.py`、`access.py` | 覆核規則；誰能上傳、辨識、覆核、查看 |
 
 **模型和規則版本**（每次辨識都寫進回應和資料庫的 `model_version`，評估報告第一段有同一份）：
@@ -102,12 +114,28 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 |---|---|
 | 改良版（OCR 端點） | `improved+screen-v2+quality-v5+pre-v5+tesseract-<版本>+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5`（quality-v5、pre-v5、gate-v3 是 10/13 誤擋修正，見 REPORT 第 10 節） |
 | 改良版（人工框選螢幕） | 同上，找螢幕那一段是 `screen-manual` |
+| 改良版（`RTU_OCR_ENGINE=paddle`） | `improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1`；找不到螢幕、改用字推螢幕框時，找螢幕那一段是 `screen-text-v1`（REPORT 第 11 節） |
 | baseline | `baseline-raw+tesseract-<版本>+text-v1+regex-v2` |
 | 信心門檻 | thr-v5：警報碼 0.00、讀值 0.00（`improved_thresholds.json`，只用 validation 選；10/14 誤擋修正後重選，數值跟 thr-v4 相同） |
 | OCR 引擎 | Tesseract 5.x、英文 `eng`（開發機 Windows 5.5.3；正式 Mac 5.5.3，`brew pin`） |
 | 資料表 | `db/migrations/001`（evidence、ocr_results）、`008`（metadata、revision、ocr_reviews、evidence_current） |
 
 版本字串裡任何一段改了（換引擎版本、改規則、重選門檻），就代表結果可能不同，要重跑評估。
+
+**讀字引擎（選用：PaddleOCR）**：環境變數 `RTU_OCR_ENGINE`。沒設（或設 `tesseract`）跟以前完全一樣；設 `paddle` 就改用
+PaddleOCR，並一起換成為它定的設定：PP-OCRv6_small 找字＋認字、讀字前縮 0.45 倍、不做點陣模板重認、讀值名稱與單位的形近字修正、
+讀字前直接擋的模糊門檻 0.40 → 0.30、門檻檔 `improved_thresholds_paddle.json`（thr-e9b-1）、自動找不到螢幕時用整張照片讀到的字推螢幕框。
+Paddle **不在** `requirements.txt` 裡，要在**伺服器上**另外裝（建議獨立虛擬環境；使用者端不用裝）：
+
+```
+python -m venv paddle-env
+paddle-env\Scripts\python.exe -m pip install paddlepaddle==3.4.0 paddleocr==3.7.0
+paddle-env\Scripts\python.exe -m pip install -r requirements.txt
+set RTU_OCR_ENGINE=paddle
+```
+
+第一次讀字會自動下載模型（PP-OCRv6_small_det、PP-OCRv6_small_rec）；要放在指定資料夾就設 `RTU_PADDLE_MODEL_DIR`。
+Paddle 出任何錯，整張照片會從頭改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻和信心門檻，版本字串跟 Tesseract 模式一樣、引擎那一段多 `+fallback`；錯誤記在紀錄的 `details.engine_fallback`）。`raw_text` 是 Paddle 原文，形近字修正只放進 `recognized_text`，改過的字記在 `text_rereads`（`method` 是 `fieldfix-v1`）。validation 比較見 REPORT 第 11 節；**Mac 上的速度還沒量**。
 
 評估（Windows 命令提示字元，專案根目錄、已啟用 `.venv`）：
 

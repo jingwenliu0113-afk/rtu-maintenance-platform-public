@@ -91,6 +91,10 @@ SCREEN_BLUR_MIN_SHARPNESS = 0.56
 # development 補拍的正常照片（輕微晃動）0.464～0.487、晃動負例 NEG-001 0.502：銳利度本身分不開，所以改看讀不讀得到字。
 # 0.40 低於補拍正常照片最低的 0.464，留一點餘裕；只用 development 定。
 SCREEN_BLUR_HARD_MIN_SHARPNESS = 0.40
+# 讀字引擎是 PaddleOCR 時（improved.py，RTU_OCR_ENGINE=paddle）直接擋的門檻：PP-OCRv6 small 對模糊比較不怕。
+# development＋變化圖 86 組比較 0.40／0.30／0.20／0：0.30 起較模糊變化圖被擋 6 → 2 張、讀錯 0、負例全擋，
+# 0.30／0.20／0 結果一樣 → 取最保守的 0.30。只在 Paddle 上測過，Tesseract 照舊用 0.40。
+PADDLE_SCREEN_BLUR_HARD_MIN_SHARPNESS = 0.30
 # 量螢幕銳利度時，轉正後的寬度上限（只縮小、不放大）
 SCREEN_SHARPNESS_MAX_WIDTH = 1000
 # 螢幕區域亮度範圍小於這個值、平均亮度又大於 OVEREXPOSED_MIN_MEAN → 過曝（過曝負例範圍 3～4、平均 235；可讀照片範圍最小 26）
@@ -318,7 +322,7 @@ def _report(status: QualityStatus, issues: list[str], metrics: QualityMetrics, a
     return QualityReport(status=status, issues=issues, advice=[ADVICE[key] for key in advice_keys], metrics=metrics)
 
 
-def precheck(metrics: QualityMetrics) -> QualityReport | None:
+def precheck(metrics: QualityMetrics, hard_floor: float = SCREEN_BLUR_HARD_MIN_SHARPNESS) -> QualityReport | None:
     """
     OCR 之前就能判斷「不能用」的照片：空白、模糊、過曝、找不到螢幕。可以繼續 OCR 時回 None。
     判斷順序：空白 → 模糊 → 過曝 → 找不到螢幕（前面的成立就不再往下看，給使用者一個最主要的原因）。
@@ -336,7 +340,7 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
         return _report("needs_recapture", ["blank"], metrics, ["blank"])
     # quality-v3：找得到螢幕就只看螢幕區域，找不到才看整張照片（見檔案開頭 blur）
     # quality-v5：找得到螢幕時，只有很模糊（< SCREEN_BLUR_HARD_MIN_SHARPNESS）才在讀字前擋；可能模糊的交給 final_check
-    blurred = (metrics.screen_sharpness < SCREEN_BLUR_HARD_MIN_SHARPNESS if metrics.screen_found
+    blurred = (metrics.screen_sharpness < hard_floor if metrics.screen_found
                else metrics.whole_sharpness < BLUR_MIN_SHARPNESS)
     if blurred:
         return _report("needs_recapture", ["blur"], metrics, ["blur"])
@@ -354,13 +358,14 @@ def precheck(metrics: QualityMetrics) -> QualityReport | None:
 MAYBE_BLURRED_MIN_ANCHORS = 3
 
 
-def maybe_blurred(metrics: QualityMetrics) -> bool:
+def maybe_blurred(metrics: QualityMetrics, hard_floor: float = SCREEN_BLUR_HARD_MIN_SHARPNESS) -> bool:
     """quality-v5：找得到螢幕，銳利度介於 SCREEN_BLUR_HARD_MIN_SHARPNESS 和 SCREEN_BLUR_MIN_SHARPNESS 之間（可能模糊）。"""
     return (metrics.screen_found and metrics.screen_sharpness is not None
-            and SCREEN_BLUR_HARD_MIN_SHARPNESS <= metrics.screen_sharpness < SCREEN_BLUR_MIN_SHARPNESS)
+            and hard_floor <= metrics.screen_sharpness < SCREEN_BLUR_MIN_SHARPNESS)
 
 
-def final_check(metrics: QualityMetrics, anchor_words: int, near_anchor_words: int | None = None) -> QualityReport:
+def final_check(metrics: QualityMetrics, anchor_words: int, near_anchor_words: int | None = None,
+                hard_floor: float = SCREEN_BLUR_HARD_MIN_SHARPNESS) -> QualityReport:
     """
     OCR 之後的判斷。anchor_words：OCR 讀到幾個設備關鍵字（ALARM、SAT、RAT、OAD，improved.py 算）。
     near_anchor_words：允許差一個字母時讀到幾種（improved.count_near_anchor_words）；不給就跟 anchor_words 一樣。
@@ -384,10 +389,10 @@ def final_check(metrics: QualityMetrics, anchor_words: int, near_anchor_words: i
         rejecting.append("too_small")
 
     near_anchor_words = anchor_words if near_anchor_words is None else near_anchor_words
-    if maybe_blurred(metrics) and near_anchor_words < MAYBE_BLURRED_MIN_ANCHORS:
+    if maybe_blurred(metrics, hard_floor) and near_anchor_words < MAYBE_BLURRED_MIN_ANCHORS:
         # quality-v5：可能模糊的照片，設備關鍵字讀不到 MAYBE_BLURRED_MIN_ANCHORS 種 → 當成模糊，請使用者重拍（也列出其他問題）
         return _report("needs_recapture", ["blur", *rejecting], metrics, ["blur", *rejecting])
-    if maybe_blurred(metrics):
+    if maybe_blurred(metrics, hard_floor):
         anchor_words = max(anchor_words, near_anchor_words)    # 可能模糊時，差一個字母的關鍵字也算讀到
     if anchor_words == 0:
         # 讀不到關鍵字、像字的區塊又少：當成非設備畫面（例如門牌、海報），不再細分反光或裁切
@@ -398,7 +403,7 @@ def final_check(metrics: QualityMetrics, anchor_words: int, near_anchor_words: i
         return _report("needs_recapture", rejecting, metrics, rejecting)
 
     warn = []
-    if maybe_blurred(metrics):
+    if maybe_blurred(metrics, hard_floor):
         warn.append("blur")
     if glare >= GLARE_WARN_RATIO:
         warn.append("glare")

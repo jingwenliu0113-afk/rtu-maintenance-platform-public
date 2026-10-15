@@ -207,7 +207,7 @@ def test_low_confidence_candidates_are_kept_for_the_review_page(monkeypatch):
 def test_text_after_reading_is_kept_when_recapture_is_needed(monkeypatch):
     """讀完字才判定要重拍（例如反光）：保留讀到的全文與重辨識紀錄，但不輸出警報碼和讀值。"""
     monkeypatch.setattr(improved, "reread_fields", fake_reread({3: ("alarm_code", "E07", 0.93)}))
-    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors, near_anchors=None: quality.QualityReport(
+    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors, near_anchors=None, hard_floor=None: quality.QualityReport(
         status="needs_recapture", issues=["glare"], advice=["避開反光"], metrics=metrics))
     data = run(ocr=fake_ocr(MISREAD_PANEL), thresholds=LOW).data
     assert_ocr_data(data, 1280, 960)
@@ -289,7 +289,7 @@ def test_gate_version_records_the_alarm_none_conflict_rule():
 
 def test_maybe_blurred_photo_withholds_low_confidence_fields(monkeypatch):
     """gate-v3：品質標 blur（可能模糊）時，信心低於 MAYBE_BLURRED_MIN_CONFIDENCE 的值不輸出，即使門檻檔是 0。"""
-    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors, near_anchors=None: quality.QualityReport(
+    monkeypatch.setattr(quality, "final_check", lambda metrics, anchors, near_anchors=None, hard_floor=None: quality.QualityReport(
         status="readable", issues=["blur"], advice=[], metrics=metrics))
     data = run(ocr=fake_ocr(confidence=improved.MAYBE_BLURRED_MIN_CONFIDENCE - 0.1), thresholds=LOW).data
     assert data["alarm_code"] is None and data["readings"] == []

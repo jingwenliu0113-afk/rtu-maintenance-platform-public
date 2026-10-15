@@ -1,0 +1,643 @@
+{
+  "version": "thr-e9b-1",
+  "alarm_code": 0.0,
+  "reading": 0.0,
+  "selected_on": "validation",
+  "selected_at": "2026-10-14T02:31:05+00:00",
+  "rule": "信心 ≥ 門檻才輸出；選『輸出欄位錯誤率 ≤ 5%』的門檻中最小的（grid 0.05）",
+  "pipeline": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-(engine)+reread-none+text-v1+regex-v2+gate-v3",
+  "images": 20,
+  "data_fingerprint": "f2451a7d95567c75d782b044a1f05539aa4597c22f2f7646d22bf832611588fe",
+  "tables": {
+    "alarm_code": [
+      {
+        "threshold": 0.0,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.05,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.1,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.15,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.2,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.25,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.3,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.35,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.4,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.45,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.5,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.55,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.6,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.65,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.7,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.75,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.8,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.85,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.9,
+        "accepted": 11,
+        "wrong": 0,
+        "correct": 11,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.95,
+        "accepted": 10,
+        "wrong": 0,
+        "correct": 10,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 1.0,
+        "accepted": 0,
+        "wrong": 0,
+        "correct": 0,
+        "error_rate": 0.0
+      }
+    ],
+    "reading": [
+      {
+        "threshold": 0.0,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.05,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.1,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.15,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.2,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.25,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.3,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.35,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.4,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.45,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.5,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.55,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.6,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.65,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.7,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.75,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.8,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.85,
+        "accepted": 45,
+        "wrong": 0,
+        "correct": 45,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.9,
+        "accepted": 43,
+        "wrong": 0,
+        "correct": 43,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 0.95,
+        "accepted": 35,
+        "wrong": 0,
+        "correct": 35,
+        "error_rate": 0.0
+      },
+      {
+        "threshold": 1.0,
+        "accepted": 0,
+        "wrong": 0,
+        "correct": 0,
+        "error_rate": 0.0
+      }
+    ]
+  },
+  "candidates": {
+    "alarm_code": [
+      {
+        "image_id": "M2-CLEAN-042",
+        "confidence": 0.9998,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-043",
+        "confidence": 0.9994,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-044",
+        "confidence": 0.9985,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-046",
+        "confidence": 0.9993,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-047",
+        "confidence": 0.9993,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-048",
+        "confidence": 0.9454,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-050",
+        "confidence": 0.9992,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-016",
+        "confidence": 0.9865,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-018",
+        "confidence": 0.999,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-019",
+        "confidence": 0.9994,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-020",
+        "confidence": 0.9971,
+        "correct": true
+      }
+    ],
+    "reading": [
+      {
+        "image_id": "M2-CLEAN-041",
+        "name": "SAT",
+        "confidence": 0.9737,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-041",
+        "name": "OAD",
+        "confidence": 0.9483,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-041",
+        "name": "RAT",
+        "confidence": 0.9504,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-042",
+        "name": "SAT",
+        "confidence": 0.9998,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-042",
+        "name": "OAD",
+        "confidence": 0.9348,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-042",
+        "name": "RAT",
+        "confidence": 0.9999,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-043",
+        "name": "SAT",
+        "confidence": 0.9994,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-043",
+        "name": "OAD",
+        "confidence": 0.9641,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-043",
+        "name": "RAT",
+        "confidence": 0.999,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-044",
+        "name": "SAT",
+        "confidence": 0.9543,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-044",
+        "name": "OAD",
+        "confidence": 0.9473,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-044",
+        "name": "RAT",
+        "confidence": 0.9538,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-045",
+        "name": "SAT",
+        "confidence": 0.9801,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-045",
+        "name": "OAD",
+        "confidence": 0.9068,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-045",
+        "name": "RAT",
+        "confidence": 0.9999,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-046",
+        "name": "SAT",
+        "confidence": 0.9998,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-046",
+        "name": "OAD",
+        "confidence": 0.9472,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-046",
+        "name": "RAT",
+        "confidence": 0.9614,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-047",
+        "name": "SAT",
+        "confidence": 0.9761,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-047",
+        "name": "OAD",
+        "confidence": 0.9579,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-047",
+        "name": "RAT",
+        "confidence": 0.999,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-048",
+        "name": "SAT",
+        "confidence": 0.9718,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-048",
+        "name": "OAD",
+        "confidence": 0.9557,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-048",
+        "name": "RAT",
+        "confidence": 0.9805,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-049",
+        "name": "SAT",
+        "confidence": 0.9998,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-049",
+        "name": "OAD",
+        "confidence": 0.9576,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-049",
+        "name": "RAT",
+        "confidence": 0.9991,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-050",
+        "name": "SAT",
+        "confidence": 0.9852,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-050",
+        "name": "OAD",
+        "confidence": 0.941,
+        "correct": true
+      },
+      {
+        "image_id": "M2-CLEAN-050",
+        "name": "RAT",
+        "confidence": 0.998,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-016",
+        "name": "SAT",
+        "confidence": 0.9537,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-016",
+        "name": "OAD",
+        "confidence": 0.9769,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-016",
+        "name": "RAT",
+        "confidence": 0.9454,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-017",
+        "name": "SAT",
+        "confidence": 0.9995,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-017",
+        "name": "OAD",
+        "confidence": 0.9166,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-017",
+        "name": "RAT",
+        "confidence": 0.9541,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-018",
+        "name": "SAT",
+        "confidence": 0.9546,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-018",
+        "name": "OAD",
+        "confidence": 0.9671,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-018",
+        "name": "RAT",
+        "confidence": 0.9859,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-019",
+        "name": "SAT",
+        "confidence": 0.9821,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-019",
+        "name": "OAD",
+        "confidence": 0.8653,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-019",
+        "name": "RAT",
+        "confidence": 0.9619,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-020",
+        "name": "SAT",
+        "confidence": 0.9918,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-020",
+        "name": "OAD",
+        "confidence": 0.8902,
+        "correct": true
+      },
+      {
+        "image_id": "M2-PHONE-020",
+        "name": "RAT",
+        "confidence": 0.9993,
+        "correct": true
+      }
+    ]
+  },
+  "note": "讀字引擎 PaddleOCR（RTU_OCR_ENGINE=paddle）的門檻：2026-10-14 用 calibrate.py 既有規則在 validation 選出（實驗分支 m2-lab 的 lab/paddle_finetune/validation_e9b.py）。pipeline 欄位以 paddleocr-(engine) 代表引擎；選的時候 calibrate 記的是 Tesseract 管線字串，這裡改成 Paddle 模式實際的管線。REPORT 第 11 節。"
+}
