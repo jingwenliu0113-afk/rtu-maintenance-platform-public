@@ -17,6 +17,8 @@ M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
   測試收集或 pytest 本身出錯，明確判失敗。
 - 組長 10/15 再複查 #101：批次出錯（結束代碼不是 0、1）和收集出錯要寫進批次紀錄，整輪中斷後續跑照樣算失敗、
   不重跑已經跑過的。pytest 結束時自己先記下結束代碼：就算還沒寫進整批完成紀錄就中斷，續跑也看得到（組長 10/15）。
+- 組長 10/15 重審 #101：沒記到結束代碼的批次，判斷固定在中斷當時、只看那一批自己跑出的證據（補跑剩下的不會把舊批次
+  改算失敗）；結束代碼以 pytest 完全結束後的最終退出碼為準（由啟動 pytest 的小程式記下），外掛結束前記的只當參考。
 
 測試用 _test 資料庫：真的跑一次比較工具的鎖定組（真的 M1 對話、Golden 的感測片段、合成迷你手冊、假模型），
 再拿它的結果跑驗收。現有情境測試那一部分另外測（會另外開一個 pytest）。
@@ -396,6 +398,11 @@ def test_existing_scenario_tests_keep_evidence_case_by_case(test_database_url, t
     assert any(event.get("fallback_used") for event in evidence["final"]["audit_events"])
 
     assert results["idempotency"]["M5-CON-001"]["ok"] is True
+    # 啟動 pytest 的小程式在 pytest 完全結束後，記下這一批真正的最終退出碼
+    records = [json.loads(line) for line in (tmp_path / "evidence" / "scenarios" / acceptance_evidence.BATCHES)
+               .read_text(encoding="utf-8").splitlines()]
+    assert [(record["kind"], record.get("exit_code")) for record in records if record["kind"] == "exit"] == [("exit", 0)]
+    assert evidence["batch"] == records[0]["batch"]   # 每一案的證據標上是哪一批跑的
 
 
 # ---------- 組長 10/14 審 #101：方法封存 ----------
@@ -468,14 +475,17 @@ def test_resume_is_refused_when_the_method_changed_after_the_start(holdout, froz
 
 class FakePytest:
     """
-    替身：照節點寫證據檔（通過）；可以指定哪一案寫到「開始了」就中斷。
-    session_exit：像證據外掛一樣，pytest 結束時自己記下結束代碼；interrupt_after：pytest 結束了、
+    替身：照節點寫證據檔（通過，標上是哪一批跑的）；stop_at：那一案寫到「開始了」就中斷；
+    stop_before：那一案開始之前就中斷（兩案之間）。session_exit：像證據外掛一樣，pytest 快結束時記的代碼；
+    exit_record：像啟動 pytest 的小程式一樣，pytest 完全結束後記的最終退出碼；interrupt_after：pytest 結束了、
     驗收工具還沒寫進整批完成紀錄就中斷。
     """
 
-    def __init__(self, stop_at=None, returncode=0, stdout="", write=True, session_exit=None, interrupt_after=False):
+    def __init__(self, stop_at=None, returncode=0, stdout="", write=True, session_exit=None, interrupt_after=False,
+                 stop_before=None, exit_record=None):
         self.calls, self.stop_at, self.returncode, self.stdout, self.write = [], stop_at, returncode, stdout, write
         self.session_exit, self.interrupt_after = session_exit, interrupt_after
+        self.stop_before, self.exit_record = stop_before, exit_record
 
     def __call__(self, arguments, evidence_dir, batch=None):
         self.calls.append(list(arguments))
@@ -484,14 +494,17 @@ class FakePytest:
             found = re.search(r"\[(.+)\]$", argument)
             name = found.group(1) if found else acceptance_evidence.evidence_name(argument, None)
             path = evidence_dir / f"{name}.json"
-            path.write_text(json.dumps({"nodeid": argument, "outcome": "started"}), encoding="utf-8")
+            if name == self.stop_before:
+                raise Interrupted
+            path.write_text(json.dumps({"nodeid": argument, "batch": batch, "outcome": "started"}), encoding="utf-8")
             if name == self.stop_at:
                 raise Interrupted
-            path.write_text(json.dumps({"nodeid": argument, "scenario_id": name, "outcome": "passed", "requests": []}),
-                            encoding="utf-8")
-        if self.session_exit is not None:
-            with (evidence_dir / acceptance_evidence.BATCHES).open("a", encoding="utf-8") as batches:
-                batches.write(json.dumps({"kind": "session_finished", "batch": batch, "exit_code": self.session_exit}) + "\n")
+            path.write_text(json.dumps({"nodeid": argument, "scenario_id": name, "batch": batch, "outcome": "passed",
+                                        "requests": []}), encoding="utf-8")
+        for kind, code in (("session_finished", self.session_exit), ("exit", self.exit_record)):
+            if code is not None:
+                with (evidence_dir / acceptance_evidence.BATCHES).open("a", encoding="utf-8") as batches:
+                    batches.write(json.dumps({"kind": kind, "batch": batch, "exit_code": code}) + "\n")
         if self.interrupt_after:
             raise Interrupted
         return type("Done", (), {"returncode": self.returncode, "stdout": self.stdout})()
@@ -776,10 +789,10 @@ def test_scenario_batch_exit_3_then_interrupted_during_contract_keeps_the_failur
 
 
 def test_contract_batch_exit_3_then_interrupted_before_recording_keeps_the_failure(tmp_path, monkeypatch):
-    """契約那一批 exit 3（pytest 自己記下了）→ 還沒寫進整批完成紀錄就中斷 → 續跑：照樣失敗、不重跑。"""
+    """契約那一批 exit 3（啟動 pytest 的小程式記下了最終退出碼）→ 還沒寫進整批完成紀錄就中斷 → 續跑：照樣失敗、不重跑。"""
     nodes = [f"tests/contract/test_x.py::test_{number}" for number in range(3)]
     monkeypatch.setattr(acceptance, "contract_node_ids", lambda: list(nodes))
-    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=3, session_exit=3, interrupt_after=True))
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=3, session_exit=3, exit_record=3, interrupt_after=True))
     with pytest.raises(Interrupted):
         acceptance.run_existing_tests(tmp_path, rule_cases=[], idempotency=[], contract=True)
     again = FakePytest()
@@ -811,3 +824,59 @@ def test_the_plugin_records_the_exit_status_when_pytest_finishes(tmp_path, monke
     acceptance_evidence.pytest_sessionfinish(session=None, exitstatus=3)
     [record] = [json.loads(line) for line in (tmp_path / acceptance_evidence.BATCHES).read_text(encoding="utf-8").splitlines()]
     assert (record["kind"], record["batch"], record["exit_code"]) == ("session_finished", "b1", 3)
+
+
+# ---------- 組長 10/15 重審 #101：判斷固定在中斷當時、以最終退出碼為準 ----------
+
+def test_an_interruption_between_two_cases_resumes_normally(tmp_path, monkeypatch):
+    """
+    一批跑完第 1 案、第 2 案還沒開始就中斷：續跑補跑第 2、3 案都成功，三案都算通過（舊批次不會因為補跑之後
+    「看起來都做完了」就改算失敗）；之後再續跑一次，判斷也不變、不重跑。
+    """
+    ids = acceptance.RULE_CASES[:3]
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(stop_before=ids[1]))
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False)
+    again = FakePytest(exit_record=0)
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False, resume=True)
+    assert again.calls == [[acceptance.node_id(sid) for sid in ids[1:]]]
+    assert all(results["rule_cases"][sid]["ok"] for sid in ids), results["rule_cases"]
+    third = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", third)
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False, resume=True)
+    assert third.calls == [] and all(results["rule_cases"][sid]["ok"] for sid in ids)
+
+
+@pytest.mark.parametrize("exit_record", [3, None], ids=["最終退出碼是 3", "最終退出碼沒記到"])
+def test_the_real_final_exit_code_wins_over_the_plugin_record(tmp_path, monkeypatch, exit_record):
+    """
+    外掛在 pytest 快結束時記了 0，但 pytest 最後回傳 3（或最終退出碼沒記到），驗收工具還沒寫整批結果就中斷：
+    續跑不能拿外掛的 0 當真，照樣算失敗、不重跑。
+    """
+    ids = acceptance.RULE_CASES[:3]
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=3, session_exit=0, exit_record=exit_record,
+                                                          interrupt_after=True))
+    with pytest.raises(Interrupted):
+        acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False)
+    again = FakePytest()
+    monkeypatch.setattr(acceptance, "_pytest", again)
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False, resume=True)
+    assert again.calls == []
+    expected = "結束代碼 3" if exit_record == 3 else "不能確定"
+    assert all(not results["rule_cases"][sid]["ok"] and expected in results["rule_cases"][sid]["failure"] for sid in ids)
+
+
+@pytest.mark.parametrize("outcome, code", [(3, 3), (RuntimeError("pytest 自己當掉"), 3), (0, 0)])
+def test_the_runner_records_the_real_final_exit_code(tmp_path, monkeypatch, outcome, code):
+    """啟動 pytest 的小程式：pytest 完全結束後，把真正的最終退出碼記進批次紀錄，再用同一個碼結束（當掉算 3）。"""
+    def fake_main(arguments):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+    monkeypatch.setattr(acceptance_evidence.pytest, "main", fake_main)
+    with pytest.raises(SystemExit) as exited:
+        acceptance_evidence.main([f"--m5-evidence={tmp_path}", "--m5-batch=b1", "tests/x.py::test_y"])
+    assert exited.value.code == code
+    [record] = [json.loads(line) for line in (tmp_path / acceptance_evidence.BATCHES).read_text(encoding="utf-8").splitlines()]
+    assert (record["kind"], record["batch"], record["exit_code"]) == ("exit", "b1", code)
