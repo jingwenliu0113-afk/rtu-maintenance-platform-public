@@ -56,7 +56,7 @@ PADDLE_SETTINGS: dict[str, Any] = {
 }
 # 模型存放位置：有設這個環境變數就用它（短試用 F:\paddle-models），沒設就用 Paddle 的預設位置
 MODEL_DIR_ENV = "RTU_PADDLE_MODEL_DIR"
-# 換成自己微調的辨識模型（實驗分支 m2-lab 的 lab/paddle_finetune）（匯出後的推論模型資料夾）。沒設就用官方的 en_PP-OCRv5_mobile_rec
+# 換成自己微調的辨識模型（實驗分支 m2-lab 的 lab/paddle_finetune）（匯出後的推論模型資料夾）。沒設就用上面的官方 RECOGNITION_MODEL（PP-OCRv6_small_rec）
 REC_MODEL_DIR_ENV = "RTU_PADDLE_REC_MODEL_DIR"
 
 
