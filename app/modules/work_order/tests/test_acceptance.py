@@ -13,6 +13,8 @@ M5 完整鎖定驗收（acceptance.py；docs/05 第 6、9 節；組長 10/14）
   失敗、中斷的案件都保留。
 - 組長 10/14 審 #101：封存要包含 M5 提示詞、規則版和評分實際用到的程式，開始和續跑前都核對跟比較那一次一樣；
   現有測試那段中斷續跑，有完整證據的沿用、開始沒做完的記中斷、沒開始的才跑；原 AI 建議跟比較時保存的雜湊核對。
+- 組長 10/15 複查 #101：結果檔每一案要跟比較工具的執行紀錄一致、保存的建議內容要跟核對過雜湊的資料庫建議一致；
+  測試收集或 pytest 本身出錯，明確判失敗。
 
 測試用 _test 資料庫：真的跑一次比較工具的鎖定組（真的 M1 對話、Golden 的感測片段、合成迷你手冊、假模型），
 再拿它的結果跑驗收。現有情境測試那一部分另外測（會另外開一個 pytest）。
@@ -111,6 +113,25 @@ def existing_tests_pass(monkeypatch):
     monkeypatch.setattr(acceptance, "run_existing_tests", fake)
 
 
+def edit_comparison(out, change):
+    """
+    模擬比較工具真的跑出這樣的結果：結果檔和執行紀錄一起改（只改結果檔會被當成結果檔被改過）。
+    change(cases) 直接改結果檔的案件清單。
+    """
+    path = next(out.glob("*_real_holdout.json"))
+    result = json.loads(path.read_text(encoding="utf-8"))
+    change(result["cases"])
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    journal = out / real_compare.HOLDOUT_JOURNAL
+    rows = {row["comparison_case_id"]: row for row in result["cases"]}
+    lines = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for line in lines:
+        if line.get("kind") == "finished":
+            line["row"] = rows[line["comparison_case_id"]]
+    journal.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    return result
+
+
 def by_scenario(report):
     return {row["scenario_id"]: row for row in report["real_cases"]}
 
@@ -199,14 +220,12 @@ def test_speed_is_generation_with_retries_plus_draft_creation(holdout, frozen, e
 def test_cases_without_an_ai_suggestion_or_upstream_are_kept_as_failures(holdout, frozen, existing_tests_pass):
     """AI 建議沒產生、上游沒建起來：照實記成失敗、算進分母；不會為了補上而重新產生建議。"""
     out, comparison = holdout
-    path = next(out.glob("*_real_holdout.json"))
-    result = json.loads(path.read_text(encoding="utf-8"))
-    broken = result["cases"][0]
-    broken["results"]["llm"] = {"error": "RuntimeError: M5 產生建議（llm） 回 500"}
-    result["cases"][1] = {key: result["cases"][1][key] for key in ("comparison_case_id", "scenario_id", "condition",
-                                                                  "m1", "m3", "m4")}
-    result["cases"][1]["upstream_error"] = "RuntimeError: M3 故障分析 回 500"
-    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+
+    def broke(cases):
+        cases[0]["results"]["llm"] = {"error": "RuntimeError: M5 產生建議（llm） 回 500"}
+        cases[1] = {key: cases[1][key] for key in ("comparison_case_id", "scenario_id", "condition", "m1", "m3", "m4")}
+        cases[1]["upstream_error"] = "RuntimeError: M3 故障分析 回 500"
+    broken = edit_comparison(out, broke)["cases"][0]
     before = suggestions_of(broken["upstream"]["case_id"])
     report = acceptance.run(out, final=True, expected=EXPECTED)
     rows = by_scenario(report)
@@ -448,8 +467,8 @@ def test_resume_is_refused_when_the_method_changed_after_the_start(holdout, froz
 class FakePytest:
     """替身：照節點寫證據檔（通過）；可以指定哪一案寫到「開始了」就中斷。"""
 
-    def __init__(self, stop_at=None):
-        self.calls, self.stop_at = [], stop_at
+    def __init__(self, stop_at=None, returncode=0, stdout=""):
+        self.calls, self.stop_at, self.returncode, self.stdout = [], stop_at, returncode, stdout
 
     def __call__(self, arguments, evidence_dir):
         self.calls.append(list(arguments))
@@ -463,7 +482,7 @@ class FakePytest:
                 raise Interrupted
             path.write_text(json.dumps({"nodeid": argument, "scenario_id": name, "outcome": "passed", "requests": []}),
                             encoding="utf-8")
-        return type("Done", (), {"returncode": 0, "stdout": ""})()
+        return type("Done", (), {"returncode": self.returncode, "stdout": self.stdout})()
 
 
 def test_resume_keeps_finished_cases_and_only_runs_the_ones_not_started(tmp_path, monkeypatch):
@@ -562,10 +581,7 @@ def test_a_suggestion_changed_after_the_comparison_fails_that_case_without_a_dra
 
 def test_a_comparison_without_the_suggestion_hash_cannot_be_checked(holdout, frozen, existing_tests_pass):
     out, comparison = holdout
-    path = next(out.glob("*_real_holdout.json"))
-    result = json.loads(path.read_text(encoding="utf-8"))
-    del result["cases"][2]["results"]["llm"]["suggestion_sha256"]
-    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    result = edit_comparison(out, lambda cases: cases[2]["results"]["llm"].pop("suggestion_sha256"))
     row = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))[result["cases"][2]["scenario_id"]]
     assert row["ok"] is False and "無法核對" in row["failure"] and row["steps"] == []
 
@@ -585,3 +601,68 @@ def test_a_suggestion_changed_during_the_walk_is_caught_against_the_comparison(h
     monkeypatch.setattr(acceptance, "_precheck", change_after_check)
     result = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))[row["scenario_id"]]
     assert result["ai_suggestion_kept"] is False and result["ok"] is False and "原 AI 建議" in result["failure"]
+
+
+# ---------- 組長 10/15 複查 #101：結果檔保存的內容要核對 ----------
+
+def work_orders_for(case_id):
+    with db.connect() as conn:
+        return conn.execute("SELECT count(*) FROM work_orders WHERE case_id = %s", (case_id,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("field, value", [("suggested_title", "結果檔裡被改過的標題"), ("draft_ms", 1.0)])
+def test_a_result_file_edited_after_the_comparison_is_not_used(holdout, frozen, existing_tests_pass, field, value):
+    """只改結果檔（標題、產生建議的時間），執行紀錄沒改：那一案記失敗、寫明對不上的地方，不建草稿、不算速度。"""
+    out, comparison = holdout
+    path = next(out.glob("*_real_holdout.json"))
+    result = json.loads(path.read_text(encoding="utf-8"))
+    result["cases"][0]["results"]["llm"][field] = value
+    path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    report = acceptance.run(out, final=True, expected=EXPECTED)
+    row = by_scenario(report)[result["cases"][0]["scenario_id"]]
+    assert row["ok"] is False and "執行紀錄" in row["failure"] and field in row["failure"]
+    assert row["steps"] == [] and work_orders_for(result["cases"][0]["upstream"]["case_id"]) == 0
+    assert report["summary"]["speed"]["ai_total_ms"]["n"] == 3
+
+
+def test_saved_content_must_match_the_verified_suggestion(holdout, frozen, existing_tests_pass):
+    """結果檔和執行紀錄一起被改（資料庫沒動、雜湊對得上）：保存的內容跟核對過的資料庫建議不一樣，照樣抓得到。"""
+    out, comparison = holdout
+    result = edit_comparison(out, lambda cases: cases[1]["results"]["llm"].update(suggested_title="一起被改過的標題"))
+    row = by_scenario(acceptance.run(out, final=True, expected=EXPECTED))[result["cases"][1]["scenario_id"]]
+    assert row["ok"] is False and "保存的內容" in row["failure"] and "suggested_title" in row["failure"]
+    assert row["steps"] == [] and work_orders_for(result["cases"][1]["upstream"]["case_id"]) == 0
+
+
+def test_the_locked_run_needs_the_comparison_journal(holdout, frozen, existing_tests_pass):
+    """沒有比較工具的執行紀錄，就沒辦法核對結果檔：正式驗收不跑。"""
+    out, comparison = holdout
+    (out / real_compare.HOLDOUT_JOURNAL).unlink()
+    with pytest.raises(acceptance.RunRefused, match="執行紀錄"):
+        acceptance.run(out, final=True, expected=EXPECTED)
+    assert work_orders_of(comparison) == 0 and not (out / acceptance.JOURNAL).exists()
+
+
+# ---------- 組長 10/15 複查 #101：收集或 pytest 出錯要明確判失敗 ----------
+
+def test_a_contract_collection_error_is_a_failure(tmp_path, monkeypatch):
+    """契約測試有一個檔案收集失敗：不能因為收得到的都通過就算通過，要明確判失敗、寫明是收集出錯。"""
+    folder = tmp_path / "contract_tests"
+    folder.mkdir()
+    (folder / "test_good.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    (folder / "test_broken.py").write_text("import module_that_does_not_exist\n", encoding="utf-8")
+    monkeypatch.setattr(acceptance, "CONTRACT_TESTS", str(folder))
+    contract = acceptance.run_existing_tests(tmp_path / "evidence", rule_cases=[], idempotency=[], contract=True)["contract"]
+    assert contract["ok"] is False and "收集" in contract["failure"]
+
+
+def test_a_scenario_run_that_errors_is_not_a_pass(tmp_path, monkeypatch):
+    """跑情境測試的 pytest 本身出錯（結束代碼不是 0 或 1，例如收集失敗）：這一批都不算通過，就算有證據檔寫著通過。"""
+    ids = acceptance.RULE_CASES[:3]
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=2, stdout="1 error during collection"))
+    results = acceptance.run_existing_tests(tmp_path, rule_cases=ids, idempotency=[], contract=False)["rule_cases"]
+    assert all(results[sid]["ok"] is False and "結束代碼 2" in results[sid]["failure"] for sid in ids)
+    # 結束代碼 1 只是有測試沒過：每一案照自己的證據算
+    monkeypatch.setattr(acceptance, "_pytest", FakePytest(returncode=1))
+    results = acceptance.run_existing_tests(tmp_path / "again", rule_cases=ids, idempotency=[], contract=False)["rule_cases"]
+    assert all(results[sid]["ok"] for sid in ids)
