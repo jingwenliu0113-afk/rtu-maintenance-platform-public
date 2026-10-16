@@ -247,3 +247,17 @@ def test_m4_pending_confirmed_with_golden_flow():
     assert not [item for item in case.get("pending", []) if item["owner"] == "M4"], "M4 的 pending 10/11 已確認，要拿掉"
     readme = (FIXTURE / "README.md").read_text(encoding="utf-8")
     assert "10/11" in readme and "Golden 流程" in readme and "第 64、144 頁" in readme, "README 要記下 10/11 的確認結果"
+
+
+def test_photo_step_names_where_each_expectation_comes_from():
+    """
+    步驟 3 分三類核對（組長 10/16）：設備 RTU-02 是上傳時帶的關聯資料（不是 OCR 讀的）；警報碼和三個讀數是 M2 辨識的結構化輸出；
+    「STATUS FAULT」只出現在辨識全文，M2 沒有 status 這個結構化欄位，所以不能寫成 OCR 欄位的預期。
+    """
+    expected = step_of(load(), "M2")["expected"]
+    assert "status" not in expected, "FAULT 不是 M2 的結構化欄位，改寫在 full_text_contains"
+    assert expected["full_text_contains"] == ["STATUS FAULT"]
+    assert set(expected["sources"]) == {"asset_id", "alarm_code_and_readings", "full_text"}
+    assert "上傳" in expected["sources"]["asset_id"]
+    assert "辨識" in expected["sources"]["alarm_code_and_readings"]
+    assert "全文" in expected["sources"]["full_text"]

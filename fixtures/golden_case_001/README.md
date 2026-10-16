@@ -1,4 +1,4 @@
-# Golden Case 001（草稿 draft-1）
+# Golden Case 001（草稿 draft-2）
 
 全組正式展示用的**唯一主案例**（docs/06 第 9 節）。五個模組都要能用這個案例，從報修一路走到結案。
 
@@ -17,7 +17,7 @@
 |---|---|---|---|
 | 1 | M1 | 報修者從 LINE（或本機模擬器）只送「開始報修」 | 建立 `case_id` 和 `case_code`；LINE 只回內部連結 |
 | 2 | M1 | 內部 Web 輸入「空調不冷，面板有警報」，再回答追問（桃園辦公室三樓、屋頂那台 RTU-02…） | 只追問缺的欄位；影響程度 `medium`；`INTAKE_DRAFT` → `PENDING_ANALYSIS` |
-| 3 | M2 | 上傳 `inputs/m2_panel_alarm_E23.png` | 取出 RTU-02、警報 E23、SAT 13.9°C／OAD 100%／RAT 20.2°C |
+| 3 | M2 | 上傳 `inputs/m2_panel_alarm_E23.png`（上傳時選設備 RTU-02） | 分三類核對：① 設備 RTU-02 是上傳時帶的關聯資料（不是 OCR 讀的）；② 辨識出警報 E23、SAT 13.9°C／OAD 100%／RAT 20.2°C（沒把握的交人工確認）；③ 辨識全文有 STATUS FAULT（M2 沒有 status 欄位，只比全文） |
 | 4 | M3 | 載入 LBNL 感測片段 `inputs/m3_sensor_fragment_oa_damper_stuck.json` | 判斷 `oa_damper_stuck`，顯示信心、證據、跟其他類別的比較 |
 | 5 | M4 | 問「外氣風門卡住時，依手冊要檢查哪些項目？」（M4 評估題 `M4-Q-001`） | 只引用核准文件：至少 ReliaTel 第 64 頁（比對風門的命令和回授）；第 90 頁（服務測試模式）有更好、沒有也算過 |
 | 6 | M5 | 用步驟 2～5 的紀錄產生建議、建立草稿 | 只建立待主管核准的草稿，不自動核准 |
@@ -92,3 +92,18 @@
 2. `pending` 清空後，組長確認內容，把 `status` 改成 `final`、`version` 改成 `final-1`。
 3. 執行 `pytest tests/common/test_golden_case.py -q`：定稿時所有素材都要到齊、`pending` 要是空的，而且檔案的雜湊要對得上。
 4. 在決策紀錄記下定稿日期和 commit。
+
+## 步驟 3 改成分三類核對（draft-2，2026-10-16，待 M2 負責人確認）
+
+draft-1 把「RTU-02」「FAULT」跟警報碼、讀數寫在一起，看起來像都是 OCR 要讀出的結構化欄位；實際上：
+
+| 預期 | 從哪裡來 | 怎麼檢查 |
+|---|---|---|
+| 設備 RTU-02 | 報修者上傳照片時選的設備（`asset_id`，關聯資料） | 上傳回應的 `asset_id`（`golden_run` 步驟 3「上傳 201、設備是上傳時帶的關聯資料」） |
+| 警報 E23、SAT 13.9／OAD 100／RAT 20.2 | M2 辨識的結構化輸出 `alarm_code`、`readings` | 「辨識讀對警報碼和三個讀數」；沒把握的值不輸出，人工對照原圖確認或修正後才給 M5 |
+| STATUS FAULT | M2 辨識全文 `recognized_text` | 「辨識全文有 STATUS FAULT」（轉大寫、空白合併後比對）；M2 沒有 status 欄位 |
+
+- 固定素材（面板圖 `aeacf8af…`）沒有換；畫圖程式改從 `full_text_contains` 取 STATUS 那一行，重畫一模一樣。
+- 2026-10-16 正式 Mac 讀固定素材：Tesseract（預設）和 Paddle 都讀出 E23 和三個讀數、全文都有 STATUS FAULT；
+  Tesseract 把「UNIT RTU-02」讀成「WHIT RTU-s2」，所以設備編號要用上傳時選的，不靠 OCR。
+- M2 負責人確認這個寫法後，由組長定稿（`status` 改 `final`、清空 `pending`），在 docs/09 和決策紀錄記下 `golden_case.json` 的 SHA-256。

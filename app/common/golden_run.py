@@ -83,6 +83,27 @@ def _step(case: dict[str, Any], number: int) -> dict[str, Any]:
     return next(item for item in case["steps"] if item["step"] == number)
 
 
+def _normalize(text: str) -> str:
+    """跟 M2 評估一樣的正規化：轉大寫、空白合併（app/modules/evidence_ocr/evaluation.normalize）。"""
+    return " ".join(str(text or "").upper().split())
+
+
+def photo_checks(expected: dict[str, Any], ocr: dict[str, Any]) -> list[tuple[str, bool, Any]]:
+    """
+    步驟 3 辨識結果分兩項檢查（組長 10/16：設備、警報與讀數、STATUS FAULT 分開核對）：
+    ① 警報碼和三個讀數：M2 辨識的結構化欄位；② 全文要包含 full_text_contains（STATUS FAULT 只在全文，M2 沒有 status 欄位）。
+    設備 RTU-02 是上傳時帶的關聯資料，在上傳那一項檢查。回傳 [(檢查名稱, 有沒有過, 細節)]。
+    """
+    got = {"alarm_code": ocr.get("alarm_code"),
+           "readings": sorted((item["name"], item["value"]) for item in ocr.get("readings") or [])}
+    want = {"alarm_code": expected["alarm_code"], "readings": sorted(expected["readings"].items())}
+    text = _normalize(ocr.get("recognized_text"))
+    missing = [phrase for phrase in expected.get("full_text_contains", []) if _normalize(phrase) not in text]
+    return [("辨識讀對警報碼和三個讀數（不用人工修正）", got == want, {"讀到": got}),
+            ("辨識全文有 " + "、".join(expected.get("full_text_contains", [])) + "（全文比對，不是結構化欄位）",
+             not missing, {"沒找到": missing, "全文": ocr.get("recognized_text")})]
+
+
 def _key() -> dict[str, str]:
     return {"Idempotency-Key": str(uuid4())}
 
@@ -143,12 +164,11 @@ def walk(run: Run, app) -> str | None:
     evidence_id = uploaded.json()["data"]["evidence_id"]
     recognized = run.timed(3, "M2 辨識", lambda: reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=_key()))
     ocr = recognized.json().get("data", {}) if recognized.status_code == 200 else {}
-    got = {"alarm_code": ocr.get("alarm_code"),
-           "readings": sorted((item["name"], item["value"]) for item in ocr.get("readings") or [])}
-    want = {"alarm_code": photo_expected["alarm_code"], "readings": sorted(photo_expected["readings"].items())}
-    run.check(3, "辨識讀對警報碼和三個讀數（不用人工修正）", got == want,
-              {"讀到": got, "status": recognized.json().get("status"), "model_version": recognized.json().get("model_version")})
-    review = {"reviewer_id": "reporter_a", "reason": "對照原圖確認警報碼和讀數", "decision": "confirm"} if got == want else {
+    (values_name, values_ok, values_detail), (text_name, text_ok, text_detail) = photo_checks(photo_expected, ocr)
+    run.check(3, values_name, values_ok, {**values_detail, "status": recognized.json().get("status"),
+                                          "model_version": recognized.json().get("model_version")})
+    run.check(3, text_name, text_ok, text_detail)
+    review = {"reviewer_id": "reporter_a", "reason": "對照原圖確認警報碼和讀數", "decision": "confirm"} if values_ok else {
         "reviewer_id": "reporter_a", "reason": "對照原圖修正", "decision": "correct",
         "corrections": {"alarm_code": photo_expected["alarm_code"],
                         "readings": [{"name": n, "value": v, "unit": UNITS[n]} for n, v in photo_expected["readings"].items()]}}

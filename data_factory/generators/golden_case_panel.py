@@ -31,10 +31,16 @@ def _panel_step() -> dict[str, Any]:
     return next(step for step in case["steps"] if step["module"] == "M2")
 
 
+def _status_on_panel(expected: dict[str, Any]) -> str:
+    """面板上「STATUS ×××」那一行：預期寫在 full_text_contains（M2 沒有 status 這個結構化欄位，組長 10/16 分開核對）。"""
+    phrase = next(text for text in expected["full_text_contains"] if text.startswith("STATUS "))
+    return phrase.split(" ", 1)[1]
+
+
 def panel_values() -> dict[str, Any]:
-    """golden_case.json 步驟 3 的預期結果 → 要畫在面板上的內容。"""
+    """golden_case.json 步驟 3 的預期結果 → 要畫在面板上的內容（設備是上傳時帶的關聯資料，面板上也畫同一台）。"""
     expected = _panel_step()["expected"]
-    return {"asset_id": expected["asset_id"], "alarm_code": expected["alarm_code"], "status": expected["status"],
+    return {"asset_id": expected["asset_id"], "alarm_code": expected["alarm_code"], "status": _status_on_panel(expected),
             "readings": [{"name": name, "value": value, "unit": UNITS[name]}
                          for name, value in expected["readings"].items()]}
 

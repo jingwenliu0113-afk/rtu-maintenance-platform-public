@@ -78,3 +78,19 @@ def test_require_offline_fails_a_run_that_had_network():
     run = golden_run.Run()
     golden_run.check_network(run, "online", "online", require_offline=False)
     assert run.checks == []
+
+
+def test_photo_checks_split_structured_values_and_full_text():
+    """步驟 3 的辨識分兩項檢查：警報碼和三個讀數（結構化欄位）、全文有 STATUS FAULT（大小寫、空白不同也算有）。"""
+    expected = {"alarm_code": "E23", "readings": {"SAT": 13.9, "OAD": 100, "RAT": 20.2}, "full_text_contains": ["STATUS FAULT"]}
+    right = {"alarm_code": "E23", "readings": [{"name": "SAT", "value": 13.9}, {"name": "OAD", "value": 100},
+                                               {"name": "RAT", "value": 20.2}],
+             "recognized_text": "ALARM E23\nRAT 20.2 C status   fault"}
+    results = {name: ok for name, ok, _ in golden_run.photo_checks(expected, right)}
+    assert list(results.values()) == [True, True] and len(results) == 2
+
+    no_text = {**right, "recognized_text": "ALARM E23\nRAT 20.2 C"}
+    assert [ok for _, ok, _ in golden_run.photo_checks(expected, no_text)] == [True, False]
+
+    wrong_value = {**right, "readings": right["readings"][:2]}
+    assert [ok for _, ok, _ in golden_run.photo_checks(expected, wrong_value)] == [False, True]
