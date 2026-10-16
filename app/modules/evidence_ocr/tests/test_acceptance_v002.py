@@ -1,0 +1,567 @@
+"""
+M2 第二次獨立驗收工具（acceptance.py；組長 2026-10-16 定案方案 ACCEPTANCE_V002.md）｜測試
+
+全部用合成資料和假的 OCR（不讀正式新照片、不開模型）：
+- 固定方法（freeze-method）只記程式、模型、門檻、環境和各方法實際版本，不碰照片；封存（seal）要照片和標註齊全、核對過
+- 正式開始前核對資料、標註、程式、模型、環境指紋；預檢失敗而且還沒有任何照片開始，可以修好再來
+- 同時只能一個程序跑；同一批資料不能換批次名稱重跑
+- 每個「方法 × 照片」呼叫前存 started，完成後馬上存原始結果、版本、耗時；出錯存 failed
+- 中斷後：做完的保留；開始了沒做完的記 interrupted、不重跑；只接著做還沒開始的
+- 拒答、誤拒、失敗、中斷都留在原本的分母；人工框選另外列；備援的時間算在完整耗時裡
+- 五條切換條件用精確分數比，不用四捨五入；分母是 0 算無法判定；契約門檻另外照實列
+
+不需要資料庫。
+    pytest app/modules/evidence_ocr/tests/test_acceptance_v002.py -q
+"""
+
+import fcntl
+import json
+from fractions import Fraction
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from app.modules.evidence_ocr import acceptance, evaluation
+from app.modules.evidence_ocr.evaluation import MethodOutput
+
+FINGERPRINTS = {"code": {"git_commit": "a" * 40, "dirty": [], "m2_tree_sha256": "c" * 64},
+                "model": {"tesseract": "tesseract 5.5.3", "paddle": {"paddleocr": "3.7.0"}},
+                "environment": {"python": "3.13.9", "pip_freeze_sha256": "e" * 64}}
+VERSIONS = {method: f"{method}-v1" for method in acceptance.ORDER}
+READING_TEXT = "SAT 12.3 C OAD 40 % RAT 22.0 C"
+
+
+# ---------------------------------------------------------------------------
+# 合成資料：30 張小圖＋標註（10 乾淨、10 手機、10 負例；可讀 20 張裡 16 張有警報碼）
+# ---------------------------------------------------------------------------
+
+def _truth(number: int, alarm: str | None) -> dict:
+    text = f"UNIT RTU-{number:02d} ALARM {alarm or 'NONE'} {READING_TEXT}"
+    return {"alarm_code": alarm, "normalized_text": text, "screen_region": [[1, 1], [30, 1], [30, 30], [1, 30]],
+            "readings": [{"name": "SAT", "value": 12.3, "unit": "C"}, {"name": "OAD", "value": 40, "unit": "%"},
+                         {"name": "RAT", "value": 22.0, "unit": "C"}],
+            "text_regions": [{"text": text, "bbox": [1, 1, 30, 30]}], "bbox_pending_human_label": False}
+
+
+def make_dataset(folder: Path) -> Path:
+    rows = []
+    for number in range(1, 31):
+        kind = "clean_generated" if number <= 10 else "phone_recapture" if number <= 20 else "negative"
+        image = np.full((240, 320, 3), number * 7 % 255, np.uint8)
+        relative = f"images/{kind}/{number:02d}.png"
+        (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(folder / relative), image)
+        row = {"image_id": f"ACC-{number:02d}", "kind": kind, "split": acceptance.DATASET_ID, "file_path": relative,
+               "file_status": "ready", "source_scene_id": f"SRC-{number:02d}",
+               "manual_review": {"status": "approved", "reviewer": "MSC", "notes": None}}
+        if kind == "negative":
+            row.update(quality_status="unrelated" if number > 28 else "needs_recapture",
+                       negative_kind="unrelated" if number > 28 else "blur", quality_issues=[],
+                       ground_truth={"alarm_code": None, "normalized_text": "", "readings": [], "screen_region": None,
+                                     "text_regions": []})
+        else:
+            row.update(quality_status="readable", quality_issues=[],
+                       ground_truth=_truth(number, None if number in (7, 10, 15, 19) else f"E{number + 40:02d}"))
+        rows.append(row)
+    (folder / "labels.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                                         encoding="utf-8")
+    return folder
+
+
+def labels(folder: Path) -> list[dict]:
+    return [json.loads(line) for line in (folder / "labels.jsonl").read_text(encoding="utf-8").splitlines() if line]
+
+
+def output(row: dict, *, correct: bool = True, quality: str | None = None, status: str = "success",
+           model: str = "m-v1", text: str | None = None) -> MethodOutput:
+    """一個方法對一張照片的假輸出：correct=True 就照答案輸出，False 就什麼都不輸出（拒答）。"""
+    truth = row["ground_truth"]
+    readable = row["quality_status"] == "readable"
+    shown = quality or (row["quality_status"] if readable else row["quality_status"])
+    good = correct and shown == "readable"
+    return MethodOutput(
+        data={"quality_status": shown, "alarm_code": truth["alarm_code"] if good else None,
+              "readings": [dict(item) for item in truth["readings"]] if good else [],
+              "recognized_text": text if text is not None else (truth["normalized_text"] if good else ""),
+              "tesseract_text": None, "text_source": None},
+        status=status, processing_ms=100, model_version=model, warnings=[])
+
+
+def perfect_runners(calls: list | None = None):
+    def make(method):
+        def runner(pixels, row):
+            if calls is not None:
+                calls.append((method, row["image_id"]))
+            return output(row, model=VERSIONS[method])
+        return runner
+    return {method: make(method) for method in acceptance.ORDER}
+
+
+def fake_warm_up(runners):
+    return {"method_versions": dict(VERSIONS), "paddle": {"status": "ok"}, "image_sha256": "f" * 64}
+
+
+@pytest.fixture
+def ready(tmp_path):
+    """固定好方法、封存好資料的合成批次（回傳資料夾和輸出資料夾）。"""
+    data = make_dataset(tmp_path / "data")
+    acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                             runners=perfect_runners())
+    acceptance.seal("組長", dataset_dir=data)
+    return data, tmp_path / "out"
+
+
+def run(ready, runners=None, *, collect=None, warm_up=None, batch="acc2-run1", clock=None):
+    data, out = ready
+    return acceptance.run(batch, dataset_dir=data, out_dir=out, runners=runners or perfect_runners(),
+                          collect=collect or (lambda: FINGERPRINTS), warm_up=warm_up or fake_warm_up,
+                          **({"clock": clock} if clock else {}))
+
+
+def journal(ready) -> list[dict]:
+    path = acceptance.journal_path(*ready)
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+# ---------------------------------------------------------------------------
+# 一、固定方法、封存
+# ---------------------------------------------------------------------------
+
+def test_freeze_method_records_versions_without_touching_photos(tmp_path, monkeypatch):
+    data = make_dataset(tmp_path / "data")
+    monkeypatch.setattr(acceptance, "load_image", lambda *args: pytest.fail("固定方法時不能讀正式照片"))
+    lock = acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                                    runners=perfect_runners())
+    saved = json.loads((data / acceptance.METHOD_LOCK_NAME).read_text(encoding="utf-8"))
+    assert saved == lock
+    assert saved["fingerprints"] == FINGERPRINTS and saved["method_versions"] == VERSIONS
+    assert saved["locked_by"] == "組長"
+    assert saved["thresholds"] == {"switch": acceptance.SWITCH_RULES, "contract": acceptance.CONTRACT_TARGETS}
+    with pytest.raises(acceptance.RunRefused, match="已經固定"):
+        acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                                 runners=perfect_runners())
+
+
+def test_freeze_method_refuses_uncommitted_code(tmp_path):
+    data = make_dataset(tmp_path / "data")
+    dirty = {**FINGERPRINTS, "code": {**FINGERPRINTS["code"], "dirty": ["app/modules/evidence_ocr/improved.py"]}}
+    with pytest.raises(acceptance.RunRefused, match="還沒提交"):
+        acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: dirty, warm_up=fake_warm_up,
+                                 runners=perfect_runners())
+
+
+def test_freeze_method_needs_a_working_paddle_warm_up(tmp_path):
+    data = make_dataset(tmp_path / "data")
+    broken = lambda runners: {**fake_warm_up(runners), "paddle": {"status": "failed", "error": "沒裝"}}
+    with pytest.raises(acceptance.RunRefused, match="暖機"):
+        acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=broken,
+                                 runners=perfect_runners())
+
+
+def test_seal_needs_the_method_fixed_first(tmp_path):
+    data = make_dataset(tmp_path / "data")
+    with pytest.raises(acceptance.RunRefused, match="先固定方法"):
+        acceptance.seal("組長", dataset_dir=data)
+
+
+@pytest.mark.parametrize("change, problem", [
+    (lambda rows: rows.pop(), "張數"),
+    (lambda rows: rows[12]["manual_review"].update(status="pending"), "核對"),
+    (lambda rows: rows[13].update(file_status="pending_capture"), "還沒拍"),
+    (lambda rows: [row["ground_truth"].update(alarm_code=None) for row in rows[:5]], "警報碼"),
+    (lambda rows: rows[14]["ground_truth"].update(screen_region=None), "四角"),
+])
+def test_seal_checks_the_plan_and_labels(tmp_path, change, problem):
+    data = make_dataset(tmp_path / "data")
+    acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                             runners=perfect_runners())
+    rows = labels(data)
+    change(rows)
+    (data / "labels.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    with pytest.raises(acceptance.RunRefused, match=problem):
+        acceptance.seal("組長", dataset_dir=data)
+
+
+def test_seal_records_every_file_hash_once(ready):
+    data, _ = ready
+    sealed = json.loads((data / acceptance.SEAL_NAME).read_text(encoding="utf-8"))
+    assert len(sealed["files"]) == 30 and sealed["labels_sha256"]
+    assert sealed["method_lock_sha256"] == acceptance.sha256_file(data / acceptance.METHOD_LOCK_NAME)
+    with pytest.raises(acceptance.RunRefused, match="已經封存"):
+        acceptance.seal("組長", dataset_dir=data)
+
+
+# ---------------------------------------------------------------------------
+# 二、正式開始前的核對
+# ---------------------------------------------------------------------------
+
+def test_run_refuses_before_the_data_is_sealed(tmp_path):
+    data = make_dataset(tmp_path / "data")
+    acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                             runners=perfect_runners())
+    with pytest.raises(acceptance.RunRefused, match="封存"):
+        run((data, tmp_path / "out"))
+
+
+@pytest.mark.parametrize("target", ["image", "labels"])
+def test_run_refuses_when_photos_or_labels_changed_after_sealing(ready, target):
+    data, _ = ready
+    path = data / ("images/phone_recapture/12.png" if target == "image" else "labels.jsonl")
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(acceptance.RunRefused, match="資料"):
+        run(ready)
+
+
+@pytest.mark.parametrize("part", ["code", "model", "environment"])
+def test_run_refuses_when_code_model_or_environment_changed(ready, part):
+    changed = json.loads(json.dumps(FINGERPRINTS))
+    changed[part]["changed"] = True
+    calls = []
+    with pytest.raises(acceptance.RunRefused, match=part):
+        run(ready, perfect_runners(calls), collect=lambda: changed)
+    assert calls == [], "核對沒過，一張照片都不能跑"
+
+
+def test_a_new_commit_that_only_adds_data_is_not_a_code_change(ready):
+    """固定方法後還要提交 METHOD_LOCK、照片、標註、SEALED（commit 會變）；程式資料夾的樹沒變就不算改程式。"""
+    later = json.loads(json.dumps(FINGERPRINTS))
+    later["code"]["git_commit"] = "b" * 40
+    assert run(ready, collect=lambda: later)["finished"]
+
+
+def test_code_tree_change_is_refused(ready):
+    changed = json.loads(json.dumps(FINGERPRINTS))
+    changed["code"]["trees"] = {"app": "9" * 40}
+    with pytest.raises(acceptance.RunRefused, match="code"):
+        run(ready, collect=lambda: changed)
+
+
+def test_code_fingerprint_uses_git_trees_of_the_code_folders():
+    calls = []
+
+    def fake(cmd, **options):
+        calls.append(cmd)
+        return {"rev-parse": "t" * 40}.get(cmd[1], "")
+
+    code = acceptance.code_fingerprint(fake)
+    assert set(code["trees"]) == set(acceptance.CODE_PATHS)
+    assert ["git", "rev-parse", "HEAD:requirements-paddle-server.txt"] in calls
+    assert len(code["m2_tree_sha256"]) == 64
+
+
+def test_only_m2_code_changes_count_as_dirty():
+    """M2 的說明文件、測試、報告沒提交不算改方法；.py／門檻 .json 才算；其他模組完全不看。"""
+    def fake(cmd, **options):
+        if cmd[1] == "status":
+            return (" M app/modules/evidence_ocr/README.md\n M app/modules/evidence_ocr/tests/test_x.py\n"
+                    " M app/modules/evidence_ocr/improved.py\n M requirements.txt\n")
+        return "t" * 40
+
+    assert acceptance.code_fingerprint(fake)["dirty"] == ["M app/modules/evidence_ocr/improved.py", "M requirements.txt"]
+
+
+def test_warm_up_versions_must_match_the_fixed_method(ready):
+    other = lambda runners: {**fake_warm_up(runners), "method_versions": {**VERSIONS, "improved_paddle": "other"}}
+    with pytest.raises(acceptance.RunRefused, match="improved_paddle"):
+        run(ready, warm_up=other)
+
+
+def test_failed_preflight_can_be_retried_before_any_photo_started(ready):
+    changed = {**FINGERPRINTS, "environment": {"python": "3.12"}}
+    with pytest.raises(acceptance.RunRefused):
+        run(ready, collect=lambda: changed)
+    assert not any(line["kind"] == "started" for line in journal(ready))
+    summary = run(ready)
+    assert summary["finished"] and summary["completed"] == 30 * len(acceptance.ORDER)
+    kinds = [line["kind"] for line in journal(ready)]
+    assert kinds.count("preflight") == 2 and kinds.index("started") > max(i for i, k in enumerate(kinds) if k == "preflight")
+
+
+# ---------------------------------------------------------------------------
+# 三、只跑一次、互斥、換名稱
+# ---------------------------------------------------------------------------
+
+def test_another_process_cannot_run_at_the_same_time(ready):
+    path = acceptance.journal_path(*ready)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+", encoding="utf-8") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(acceptance.RunRefused, match="另一個"):
+            run(ready)
+
+
+def test_same_data_cannot_be_rerun_under_a_new_batch_name(ready):
+    run(ready, batch="acc2-run1")
+    with pytest.raises(acceptance.RunRefused, match="acc2-run1"):
+        run(ready, batch="acc2-run2")
+
+
+def test_a_finished_batch_does_not_run_anything_again(ready):
+    run(ready)
+    calls = []
+    summary = run(ready, perfect_runners(calls))
+    assert calls == [] and summary["finished"] and summary["already_done"] == 30 * len(acceptance.ORDER)
+
+
+# ---------------------------------------------------------------------------
+# 四、逐筆保存、失敗、中斷續跑
+# ---------------------------------------------------------------------------
+
+def test_each_item_saves_started_before_the_call_and_result_right_after(ready):
+    seen_started = []
+
+    def runner(pixels, row):
+        seen_started.append(any(line["kind"] == "started" and line["image_id"] == row["image_id"]
+                                and line["method"] == "baseline_tesseract" for line in journal(ready)))
+        return output(row, model=VERSIONS["baseline_tesseract"])
+
+    runners = {**perfect_runners(), "baseline_tesseract": runner}
+    run(ready, runners)
+    assert seen_started and all(seen_started), "呼叫方法之前 started 就已經寫進磁碟"
+    lines = journal(ready)
+    done = [line for line in lines if line["kind"] == "completed"]
+    assert len(done) == 30 * len(acceptance.ORDER)
+    first = done[0]
+    saved = json.loads((acceptance.batch_dir(*ready) / first["result_file"]).read_text(encoding="utf-8"))
+    assert saved["model_version"] == first["model_version"] == VERSIONS[first["method"]]
+    assert saved["data"]["quality_status"] and saved["wall_ms"] == first["wall_ms"] and "processing_ms" in saved
+    assert first["result_sha256"] == acceptance.sha256_file(acceptance.batch_dir(*ready) / first["result_file"])
+
+
+def test_a_failed_item_is_recorded_and_the_run_goes_on(ready):
+    def broken(pixels, row):
+        if row["image_id"] == "ACC-03":
+            raise RuntimeError("引擎掛了")
+        return output(row, model=VERSIONS["improved_paddle"])
+
+    summary = run(ready, {**perfect_runners(), "improved_paddle": broken})
+    failed = [line for line in journal(ready) if line["kind"] == "failed"]
+    assert summary["finished"] and len(failed) == 1
+    assert failed[0]["image_id"] == "ACC-03" and "引擎掛了" in failed[0]["error"] and failed[0]["wall_ms"] is not None
+
+
+def test_interrupted_item_is_kept_as_interrupted_and_not_rerun(ready):
+    calls = []
+
+    def crash_on_fifth(pixels, row):
+        calls.append(row["image_id"])
+        if len(calls) == 5:
+            raise KeyboardInterrupt   # 模擬程式被中斷（不是一般例外）
+        return output(row, model=VERSIONS["baseline_tesseract"])
+
+    with pytest.raises(KeyboardInterrupt):
+        run(ready, {**perfect_runners(), "baseline_tesseract": crash_on_fifth})
+    assert sum(line["kind"] == "completed" for line in journal(ready)) == 4
+
+    again = []
+    summary = run(ready, perfect_runners(again))
+    assert ("baseline_tesseract", "ACC-05") not in again, "開始了沒做完的不重跑"
+    assert ("baseline_tesseract", "ACC-01") not in again, "做完的保留、不重跑"
+    assert ("baseline_tesseract", "ACC-06") in again, "還沒開始的接著做"
+    interrupted = [line for line in journal(ready) if line["kind"] == "interrupted"]
+    assert [(line["method"], line["image_id"]) for line in interrupted] == [("baseline_tesseract", "ACC-05")]
+    assert summary["finished"] and summary["interrupted"] == 1
+
+
+def test_resume_rechecks_the_fingerprints(ready):
+    def crash(pixels, row):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run(ready, {**perfect_runners(), "baseline_tesseract": crash})
+    changed = {**FINGERPRINTS, "model": {"tesseract": "tesseract 5.6.0"}}
+    calls = []
+    with pytest.raises(acceptance.RunRefused, match="model"):
+        run(ready, perfect_runners(calls), collect=lambda: changed)
+    assert calls == []
+
+
+def test_result_files_are_never_overwritten(ready):
+    run(ready)
+    path = acceptance.batch_dir(*ready) / "results" / "improved_paddle" / "ACC-01.json"
+    with pytest.raises(FileExistsError):
+        acceptance.write_once(path, {"data": "改過"})
+
+
+# ---------------------------------------------------------------------------
+# 五、評分：分母、人工框選、耗時
+# ---------------------------------------------------------------------------
+
+def outcomes_for(rows, overrides=None):
+    """每張都照答案輸出（完成），再套用 overrides：{image_id: outcome}。"""
+    result = {row["image_id"]: {"state": "completed", "output": output(row), "wall_ms": 100.0} for row in rows}
+    result.update(overrides or {})
+    return result
+
+
+def test_refusals_false_rejects_failures_and_interruptions_stay_in_the_denominators(tmp_path):
+    rows = labels(make_dataset(tmp_path))
+    by_id = {row["image_id"]: row for row in rows}
+    metrics = acceptance.score(rows, outcomes_for(rows, {
+        "ACC-01": {"state": "completed", "output": output(by_id["ACC-01"], correct=False), "wall_ms": 90.0},   # 拒答
+        "ACC-02": {"state": "completed", "output": output(by_id["ACC-02"], quality="needs_recapture"), "wall_ms": 80.0},  # 誤拒
+        "ACC-03": {"state": "failed", "output": None, "wall_ms": 70.0, "error": "引擎掛了"},
+        "ACC-04": {"state": "interrupted", "output": None, "wall_ms": None},
+        "ACC-21": {"state": "failed", "output": None, "wall_ms": 60.0, "error": "引擎掛了"},   # 負例出錯
+    }))
+    assert metrics["alarm_accuracy"]["total"] == 16 and metrics["alarm_accuracy"]["successes"] == 12
+    assert metrics["reading_accuracy"]["total"] == 60 and metrics["reading_accuracy"]["successes"] == 48
+    assert metrics["cer_whole"]["chars"] == sum(len(row["ground_truth"]["normalized_text"]) for row in rows[:20])
+    assert metrics["unreadable_recall"] == {**metrics["unreadable_recall"], "successes": 9, "total": 10}
+    assert metrics["unreadable_precision"]["total"] == 10, "失敗的負例沒有拒收，不算進拒收分母；誤拒那張算"
+    assert metrics["unreadable_precision"]["successes"] == 9
+    assert metrics["readable_false_reject_rate"]["successes"] == 1
+    assert metrics["failures"] == {"failed": ["ACC-03", "ACC-21"], "interrupted": ["ACC-04"], "not_started": []}
+    assert metrics["high_confidence_error_rate"]["total"] == 30
+
+
+def test_zero_denominator_is_undetermined_not_a_pass(tmp_path):
+    rows = labels(make_dataset(tmp_path))
+    nothing_rejected = outcomes_for(rows, {row["image_id"]: {"state": "completed", "wall_ms": 50.0,
+                                                             "output": output(row, quality="readable", correct=False)}
+                                           for row in rows if row["kind"] == "negative"})
+    metrics = acceptance.score(rows, nothing_rejected)
+    assert metrics["unreadable_precision"]["total"] == 0 and metrics["unreadable_precision"]["rate"] is None
+    decision = acceptance.decide(acceptance.score(rows, outcomes_for(rows)), metrics)
+    assert decision["conditions"]["unreadable_precision"]["met"] is None
+    assert decision["switch_to_paddle"] is False
+
+
+def test_latency_counts_the_whole_call_and_is_undetermined_when_a_time_is_missing(tmp_path):
+    rows = labels(make_dataset(tmp_path))
+    complete = acceptance.score(rows, outcomes_for(rows, {"ACC-05": {"state": "completed", "output": output(rows[4]),
+                                                                     "wall_ms": 6000.0}}))
+    assert complete["latency_ms"]["complete"] is True and complete["latency_ms"]["p95"] == 100.0
+    assert complete["latency_ms"]["max"] == 6000.0
+    missing = acceptance.score(rows, outcomes_for(rows, {"ACC-05": {"state": "interrupted", "output": None,
+                                                                    "wall_ms": None}}))
+    assert missing["latency_ms"]["complete"] is False and missing["latency_ms"]["missing"] == ["ACC-05"]
+
+
+def test_fallback_time_is_part_of_the_paddle_item(ready):
+    ticks = iter([0.0, 0.0] + [float(i) for i in range(1, 10000)])
+
+    def clock():
+        return next(ticks)
+
+    def paddle_with_fallback(pixels, row):
+        for _ in range(3):   # Paddle 失敗、退回 Tesseract：時間都在這一次呼叫裡
+            clock()
+        return output(row, model=VERSIONS["improved_paddle"] + "+fallback")
+
+    run(ready, {**perfect_runners(), "improved_paddle": paddle_with_fallback}, clock=clock)
+    paddle = [line for line in journal(ready) if line["kind"] == "completed" and line["method"] == "improved_paddle"]
+    assert all(line["wall_ms"] >= 3000 for line in paddle), "量的是整個呼叫（含退回 Tesseract），不是方法自己回報的時間"
+
+
+def test_report_lists_manual_screen_separately_and_counts_paddle_fallbacks(ready):
+    def manual_bad(pixels, row):
+        return output(row, correct=False, model=VERSIONS["improved_paddle_manual"])
+
+    def paddle_fallback(pixels, row):
+        model = VERSIONS["improved_paddle"] + ("+fallback" if row["image_id"] == "ACC-02" else "")
+        return output(row, model=model)
+
+    run(ready, {**perfect_runners(), "improved_paddle_manual": manual_bad, "improved_paddle": paddle_fallback})
+    report = acceptance.report("acc2-run1", dataset_dir=ready[0], out_dir=ready[1])
+    assert set(report["scored"]) == set(acceptance.SCORED) and set(report["reference"]) == set(acceptance.REFERENCE)
+    assert report["decision"]["switch_to_paddle"] is True, "人工框選那一欄再差也不影響切換判斷"
+    assert report["scored"]["improved_paddle"]["paddle_fallbacks"] == ["ACC-02"]
+    assert (acceptance.batch_dir(*ready) / "report.md").is_file()
+
+
+def test_score_matches_the_contract_evaluation_when_nothing_failed(tmp_path):
+    rows = labels(make_dataset(tmp_path))
+    by_id = {row["image_id"]: row for row in rows}
+    mixed = {row["image_id"]: output(row, correct=row["image_id"] not in ("ACC-01", "ACC-12"),
+                                     quality="needs_recapture" if row["image_id"] == "ACC-02" else None,
+                                     text="UNIT RTU-03 ALRM" if row["image_id"] == "ACC-03" else None)
+             for row in rows}
+    ours = acceptance.score(rows, {key: {"state": "completed", "output": value, "wall_ms": float(value.processing_ms)}
+                                   for key, value in mixed.items()})
+    theirs = evaluation.compute_metrics(rows, mixed)
+    for name in ("alarm_accuracy", "reading_accuracy", "unreadable_recall", "unreadable_precision",
+                 "readable_false_reject_rate"):
+        assert (ours[name]["successes"], ours[name]["total"]) == (theirs[name]["successes"], theirs[name]["total"]), name
+    assert (ours["cer_whole"]["errors"], ours["cer_whole"]["chars"]) == (theirs["cer_whole"]["errors"], theirs["cer_whole"]["chars"])
+    assert ours["high_confidence_error_rate"]["successes"] == theirs["high_confidence_error_rate"]["successes"]
+    assert by_id  # 同一批資料
+
+
+# ---------------------------------------------------------------------------
+# 六、切換規則與契約門檻
+# ---------------------------------------------------------------------------
+
+def metrics(alarm=(16, 16), cer=(0, 1000), reading=(60, 60), recall=(10, 10), precision=(10, 10), hce=(0, 30),
+            p95=900.0, complete=True):
+    ratio = lambda pair: {"successes": pair[0], "total": pair[1]}
+    return {"alarm_accuracy": ratio(alarm), "cer_whole": {"errors": cer[0], "chars": cer[1]},
+            "reading_accuracy": ratio(reading), "unreadable_recall": ratio(recall),
+            "unreadable_precision": ratio(precision), "high_confidence_error_rate": ratio(hce),
+            "latency_ms": {"p95": p95, "complete": complete}}
+
+
+def test_switch_when_all_five_conditions_hold():
+    decision = acceptance.decide(metrics(), metrics())
+    assert decision["switch_to_paddle"] is True
+    assert all(item["met"] is True for item in decision["conditions"].values())
+
+
+@pytest.mark.parametrize("paddle, failing", [
+    (metrics(hce=(2, 30)), "high_confidence_error_rate"),        # 6.7% > 5%
+    (metrics(recall=(8, 10)), "unreadable_recall"),              # 80% < 90%
+    (metrics(precision=(7, 9)), "unreadable_precision"),         # 77.8% < 80%
+    (metrics(p95=5000.1), "latency_p95"),
+    (metrics(complete=False), "latency_p95"),
+    (metrics(alarm=(15, 16)), "not_worse_than_tesseract"),
+    (metrics(cer=(1, 1000)), "not_worse_than_tesseract"),
+])
+def test_any_failing_condition_keeps_tesseract(paddle, failing):
+    decision = acceptance.decide(metrics(), paddle)
+    assert decision["switch_to_paddle"] is False
+    assert decision["conditions"][failing]["met"] in (False, None)
+
+
+def test_boundaries_are_inclusive():
+    decision = acceptance.decide(metrics(), metrics(hce=(1, 20), recall=(9, 10), precision=(4, 5), p95=5000.0))
+    assert decision["switch_to_paddle"] is True
+
+
+def test_comparison_uses_exact_fractions_not_rounded_rates():
+    """85/100 和 84/99 四捨五入到兩位都是 0.85，但 84/99 比較差：要判成變差。"""
+    tesseract, paddle = metrics(reading=(85, 100)), metrics(reading=(84, 99))
+    assert round(85 / 100, 2) == round(84 / 99, 2)
+    decision = acceptance.decide(tesseract, paddle)
+    assert decision["conditions"]["not_worse_than_tesseract"]["met"] is False
+    assert Fraction(84, 99) < Fraction(85, 100)
+
+
+def test_contract_thresholds_are_reported_separately_from_the_switch():
+    weak = metrics(alarm=(12, 16), cer=(150, 1000), reading=(50, 60))
+    decision = acceptance.decide(weak, weak)
+    assert decision["switch_to_paddle"] is True, "同批不比 Tesseract 差就可以切換"
+    contract = acceptance.contract_marks(weak)
+    assert contract["alarm_accuracy"]["met"] is False and contract["cer_whole"]["met"] is False
+    assert contract["reading_accuracy"]["met"] is False and contract["unreadable_recall"]["met"] is True
+
+
+# ---------------------------------------------------------------------------
+# 七、真的方法：每個方法用對的讀字引擎，跑完環境變數還原
+# ---------------------------------------------------------------------------
+
+def test_real_runners_switch_the_ocr_engine_per_method(monkeypatch):
+    from app.modules.evidence_ocr import improved
+
+    seen = []
+    fake = lambda *args: seen.append(improved.ocr_engine_choice()) or MethodOutput({}, "success", 1, "x", [])
+    monkeypatch.setattr(evaluation, "run_improved_method", fake)
+    monkeypatch.setattr(evaluation, "run_improved_manual_screen", fake)
+    monkeypatch.setattr(evaluation, "run_baseline_method", fake)
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
+    runners = acceptance.method_runners()
+    for method in acceptance.ORDER:
+        runners[method](np.zeros((4, 4, 3), np.uint8), {"ground_truth": {}})
+    assert seen == ["tesseract", "tesseract", "paddle", "tesseract", "paddle"]
+    assert improved.ocr_engine_choice() == "tesseract"

@@ -360,10 +360,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="M2 影像標註核對表")
     sub = parser.add_subparsers(dest="command", required=True)
     export = sub.add_parser("export", help="轉出核對表到 data_factory/releases/draft-v001/m2/review/")
-    export.add_argument("--split", choices=SPLITS, action="append", help="只轉出某個 split（可以重複）")
+    export.add_argument("--split", action="append", help="只轉出某個 split（可以重複）")
+    export.add_argument("--labels", type=Path, default=LABELS, help="labels.jsonl（預設 draft-v001；新批次用 acceptance-v002 的）")
+    export.add_argument("--out", type=Path, default=None, help="核對表放哪個資料夾（預設那份 labels.jsonl 旁邊的 review/）")
     sub.add_parser("ipad", help=f"60 張乾淨圖的 iPad 版（圖嵌在表格裡）→ review/{IPAD_SHEET}")
     imp = sub.add_parser("import", help="核對完轉回 labels.jsonl")
     imp.add_argument("sheets", nargs="+", type=Path)
+    imp.add_argument("--labels", type=Path, default=LABELS, help="要轉回的 labels.jsonl（預設 draft-v001）")
     args = parser.parse_args()
 
     if args.command == "ipad":
@@ -377,17 +380,19 @@ def main() -> int:
         return 0
 
     if args.command == "export":
-        for split in args.split or SPLITS:
-            output = sheet_path(split)
+        splits = args.split or (SPLITS if args.labels == LABELS else
+                                sorted({row["split"] for row in load_rows(args.labels)}))
+        for split in splits:
+            output = (args.out or args.labels.parent / "review") / f"影像標註_{split}.xlsx"
             try:
-                count = export_sheet(LABELS, split, output)
+                count = export_sheet(args.labels, split, output)
             except FileExistsError as error:
                 print(error)
                 continue
             print(f"{split}：{count} 張 → {output}")
         return 0
 
-    updated, approved, problems, notices = import_sheets(args.sheets, LABELS)
+    updated, approved, problems, notices = import_sheets(args.sheets, args.labels)
     if problems:
         print("有看不懂或前後矛盾的地方，這次全部沒有寫入，改好後再轉一次：", file=sys.stderr)
         for problem in problems:
@@ -395,7 +400,7 @@ def main() -> int:
         return 1
     for notice in notices:
         print(f"提醒：{notice}")
-    print(f"更新 {updated} 張；labels.jsonl 目前已確認 {approved} / 120 張")
+    print(f"更新 {updated} 張；labels.jsonl 目前已確認 {approved} / {len(load_rows(args.labels))} 張")
     return 0
 
 

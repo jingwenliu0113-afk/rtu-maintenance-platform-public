@@ -127,8 +127,12 @@ def is_labeled(row: dict[str, Any]) -> bool:
 
 
 def chooses_replacement_kind(row: dict[str, Any]) -> bool:
-    """這一筆負例要不要在標註頁選「模糊／反光／傾斜」：空白螢幕、非設備畫面不用，其他負例都要。"""
-    return row["kind"] == "negative" and row.get("negative_kind") not in ("blank", "unrelated")
+    """
+    這一筆負例要不要在標註頁選「模糊／反光／傾斜」：空白螢幕、非設備畫面不用，其他負例都要。
+    第二次獨立驗收（acceptance-v002）的負例種類照拍攝清單固定（negative_kind_fixed），也不用選。
+    """
+    return (row["kind"] == "negative" and row.get("negative_kind") not in ("blank", "unrelated")
+            and not row.get("negative_kind_fixed"))
 
 
 def needs_corners(row: dict[str, Any]) -> bool:
@@ -137,8 +141,8 @@ def needs_corners(row: dict[str, Any]) -> bool:
 
 
 def display_target(module_dir: Path, row: dict[str, Any]) -> Path | None:
-    """拍攝時要全螢幕顯示的圖：手機實拍是拍攝目標；空白螢幕負例是原本那張合成 PNG。"""
-    if row["kind"] == "phone_recapture":
+    """拍攝時要全螢幕顯示的圖：手機實拍是拍攝目標；拍某個目標畫面的負例（acceptance-v002）是那個目標；空白螢幕負例是原本那張合成 PNG。"""
+    if row["kind"] == "phone_recapture" or row.get("capture_target_path"):
         return module_dir / row["capture_target_path"]
     if row.get("negative_kind") == "blank":
         path = module_dir / f"{photo_stem(row)}.png"
@@ -320,7 +324,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
         updated["synthetic"] = False
         updated["origin"] = REAL_NEGATIVE_ORIGIN
         updated["augmentation"] = None
-        updated["capture_batch"] = "holdout" if row["split"] == "holdout" else "development"
+        # 拍攝批次：draft-v001 照 split（holdout 是另一批）；新批次（acceptance-v002）本來就寫好，保留
+        updated["capture_batch"] = row.get("capture_batch") or ("holdout" if row["split"] == "holdout" else "development")
         if chooses_replacement_kind(row):
             # 模糊／反光／傾斜：種類和品質問題都照選的改；都是人也讀不出關鍵文字，所以要重拍
             updated["negative_kind"] = negative_kind

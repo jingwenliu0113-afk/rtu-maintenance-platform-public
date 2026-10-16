@@ -2,6 +2,8 @@
 M2 手機實拍照片的標註頁：在照片上點螢幕的 4 個角，換算每段字和讀值的框（docs/02 第 6.3 節）。
 
     python -m app.modules.evidence_ocr.label_app        打開 http://127.0.0.1:8766
+    python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acceptance-v002/m2/labels.jsonl
+                                                        第二次獨立驗收的新批次（ACCEPTANCE_V002.md）
 
 寫法照 app/modules/intake/review_app.py：只在本機 127.0.0.1 開，不接進主程式（app/main.py）。
 - 「全螢幕顯示拍攝目標」：拍照時用這頁把拍攝目標放滿螢幕，左右鍵換下一張。
@@ -201,11 +203,13 @@ def create_app(labels: Path = LABELS) -> FastAPI:
 def main() -> int:
     parser = argparse.ArgumentParser(description="M2 手機實拍照片標註頁（只在本機開）")
     parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--labels", type=Path, default=LABELS,
+                        help="要標的 labels.jsonl（預設 draft-v001；第二次獨立驗收用 data_factory/releases/acceptance-v002/m2/labels.jsonl）")
     args = parser.parse_args()
     import uvicorn
 
     print(f"打開瀏覽器：http://{HOST}:{args.port}　（按 Ctrl+C 結束）")
-    uvicorn.run(create_app(LABELS), host=HOST, port=args.port, log_level="warning")
+    uvicorn.run(create_app(args.labels), host=HOST, port=args.port, log_level="warning")
     return 0
 
 
