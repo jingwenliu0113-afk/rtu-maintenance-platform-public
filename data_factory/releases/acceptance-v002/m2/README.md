@@ -17,12 +17,20 @@
 - `source_scene_id`：同一個畫面拍出來的照片（可讀照和拍壞的負例）用同一個來源，例如 21、22 號負例拍的是 11、12 號目標，
   跟 11、12 號手機照同一個來源；不能當成不同設備的獨立證據。
 - 不要拿既有照片做模糊、旋轉後充當新照片；不要先跑 OCR 挑容易成功的照片。
-- 重畫一次：`python -m data_factory.generators.generate_m2_acceptance`（跟提交的檔案一模一樣，測試會比對）。
+- **這個資料夾不重畫**：拍攝目標、乾淨圖、標註骨架都用提交的檔案（或組長從提交的檔案打包的 ZIP，內容一樣、附 SHA-256 清單）。
+  不要用任何產生器寫進這裡，以免蓋掉照片、人工標註、`METHOD_LOCK.json`、`SEALED.json`。
+- 要確認產生器能重現，只能輸出到新的空資料夾（每次換一個新名稱；已有資料、或在 `data_factory/releases/acceptance-v002` 裡面都會拒絕、什麼都不寫）：
+  ```
+  python -m data_factory.generators.generate_m2_acceptance --out /tmp/m2acc_redraw_1
+  diff -r /tmp/m2acc_redraw_1/images/clean data_factory/releases/acceptance-v002/m2/images/clean
+  diff -r /tmp/m2acc_redraw_1/capture_targets data_factory/releases/acceptance-v002/m2/capture_targets
+  ```
+  圖片要完全一樣；labels.jsonl 標註後本來就會不同（骨架的 SHA-256 記在測試裡）。測試 `tests/data_factory/test_m2_acceptance_targets.py` 也會自動比對。
 
 ## 拍照前（照 `app/modules/evidence_ocr/CAPTURE.md` 的「拍之前」）
 
 關掉相機的位置標記、存成 JPEG（iPhone「最相容」）、12MP 左右、1x 鏡頭、不開閃光燈；電腦關螢幕保護和夜間模式。
-**換一天或換房間拍**（跟 draft-v001 的拍攝批次分開）。全螢幕顯示拍攝目標：
+**換一天或換房間拍**（跟 draft-v001 的拍攝批次分開）。全螢幕顯示拍攝目標（用提交的 `capture_targets/`，或組長給的 ZIP 裡同名的檔，先照 ZIP 裡的說明核對 SHA-256）：
 
 ```
 python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acceptance-v002/m2/labels.jsonl

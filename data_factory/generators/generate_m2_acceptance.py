@@ -2,7 +2,10 @@
 M2 第二次獨立驗收（acceptance-v002）的新畫面、拍攝清單與標註骨架（組長 2026-10-16 定案方案，
 app/modules/evidence_ocr/ACCEPTANCE_V002.md）
 
-    python -m data_factory.generators.generate_m2_acceptance      重畫並寫入 data_factory/releases/acceptance-v002/m2/
+    python -m data_factory.generators.generate_m2_acceptance --out <新的空資料夾>      重畫一次（只能寫到新的空資料夾）
+
+防覆寫：輸出資料夾裡已經有任何檔案（圖片、人工標註、METHOD_LOCK.json、SEALED.json…）就拒絕、什麼都不寫；
+也不能寫進 data_factory/releases/acceptance-v002 裡面。提交的資料夾不用、也不能重畫。
 
 產生的東西：
 - 20 個新的可讀畫面（同一套畫法：generate_m2.py 的版面、配色、5×7 點陣字）
@@ -16,11 +19,13 @@ app/modules/evidence_ocr/ACCEPTANCE_V002.md）
   - 手機照 10 筆、不可讀／無關 10 筆：file_status 是 pending_capture，拍好後用 label_app 標螢幕四角與品質
 - 同一個畫面拍出來的照片（可讀照和拍壞的負例）用同一個 source_scene_id，不當成不同設備的獨立證據
 
-內容由固定的亂數種子（SEED）決定，重畫一次一模一樣；測試會比對提交的檔案（tests/data_factory/test_m2_acceptance_targets.py）。
+內容由固定的亂數種子（SEED）決定，重畫一次一模一樣；測試會比對提交的圖片和標註骨架的 SHA-256（tests/data_factory/test_m2_acceptance_targets.py）。
 """
 
+import argparse
 import json
 import random
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +33,7 @@ from data_factory.generators.generate_m2 import BACKGROUNDS, Canvas, _draw_panel
 
 ROOT = Path(__file__).resolve().parents[2]
 DATASET_ID = "acceptance-v002"
-OUTPUT_DIR = ROOT / "data_factory" / "releases" / DATASET_ID / "m2"
+RELEASE_DIR = ROOT / "data_factory" / "releases" / DATASET_ID   # 提交的正式資料夾（m2/ 在裡面），產生器不寫進來
 SEED = 20261016
 # 新的示範警報碼：不用 draft-v001 開發／驗證（E07、E12、E23）、鎖定測試（E05、E18、E31）用過的，
 # 也不用 ReliaTel 手冊裡真的有的 E05、E07、E12（拿去查手冊會查到不相干的故障）
@@ -199,8 +204,25 @@ def _negative_row(number: int, phone: dict[int, dict[str, Any]]) -> dict[str, An
     return row
 
 
-def generate(output_dir: Path = OUTPUT_DIR) -> list[dict[str, Any]]:
-    """畫 20 個畫面和空白目標，寫 labels.jsonl；回傳 30 筆標註。"""
+class OutputRefused(Exception):
+    """輸出資料夾已經有資料，或在正式資料夾裡面：拒絕寫入，原檔不動。"""
+
+
+def check_output(output_dir: Path) -> None:
+    """任何寫入前先檢查：只能寫到正式資料夾以外、還不存在或完全空的資料夾。"""
+    target = output_dir.resolve()
+    release = RELEASE_DIR.resolve()
+    if target == release or release in target.parents:
+        raise OutputRefused(f"{output_dir} 在正式資料夾 {RELEASE_DIR} 裡面；重畫請用新的空資料夾")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        found = sorted(path.name for path in target.iterdir()) if target.is_dir() else [target.name]
+        listed = "、".join(found[:5]) + ("等" if len(found) > 5 else "")
+        raise OutputRefused(f"{output_dir} 已有資料（{listed}），不覆寫；重畫請用新的空資料夾")
+
+
+def generate(output_dir: Path) -> list[dict[str, Any]]:
+    """畫 20 個畫面和空白目標，寫 labels.jsonl；回傳 30 筆標註。output_dir 要是新的空資料夾。"""
+    check_output(output_dir)
     all_screens = screens()
     for screen in all_screens:
         screen["canvas"].write_png(output_dir / screen["path"])
@@ -210,14 +232,21 @@ def generate(output_dir: Path = OUTPUT_DIR) -> list[dict[str, Any]]:
             + [_phone_row(screen) for screen in all_screens if screen["use"] == "phone"]
             + [_negative_row(number, phone) for number in sorted(NEGATIVE_CAPTURE)])
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "labels.jsonl").write_text(
-        "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows), encoding="utf-8")
+    with (output_dir / "labels.jsonl").open("x", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows))
     return rows
 
 
 def main() -> int:
-    rows = generate()
-    print(f"已寫入 {OUTPUT_DIR}：{len(rows)} 筆標註骨架（乾淨圖 10、手機照 10、不可讀／無關 10）")
+    parser = argparse.ArgumentParser(description="重畫 acceptance-v002 的畫面與標註骨架（只寫到新的空資料夾）")
+    parser.add_argument("--out", type=Path, required=True, help="新的空資料夾（不能在 data_factory/releases/acceptance-v002 裡面）")
+    args = parser.parse_args()
+    try:
+        rows = generate(args.out)
+    except OutputRefused as error:
+        print(f"拒絕：{error}", file=sys.stderr)
+        return 1
+    print(f"已寫入 {args.out}：{len(rows)} 筆標註骨架（乾淨圖 10、手機照 10、不可讀／無關 10）")
     return 0
 
 

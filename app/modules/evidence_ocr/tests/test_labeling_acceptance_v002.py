@@ -4,30 +4,34 @@
 - 標好後 capture_batch 還是 acceptance-v002（不會被改成 development／holdout）
 - 拍某一個目標畫面的負例，全螢幕顯示時用那個目標
 - label_app、label_sheet 可以用 --labels 指定新批次的 labels.jsonl
-用 repo 裡的新批次標註骨架，照片用暫存區的假檔，不碰真的資料夾。
+標註骨架用產生器在暫存區新畫一份（提交的 labels.jsonl 之後會被人工標註改掉，測試不跟著變），照片用假檔，不碰真的資料夾。
 
     pytest app/modules/evidence_ocr/tests/test_labeling_acceptance_v002.py -q
 """
 
-import json
 import sys
+import tempfile
 import types
+from functools import cache
 from pathlib import Path
 
 from app.modules.evidence_ocr import label_app, label_sheet, labeling
 from app.modules.evidence_ocr.tests.m2_fixtures import PHOTO_SIZE
+from data_factory.generators import generate_m2_acceptance
 
 ROOT = Path(__file__).resolve().parents[4]
 DATASET = ROOT / "data_factory/releases/acceptance-v002/m2"
 CORNERS = [[44, 40], [1236, 40], [1236, 680], [44, 680]]
 
 
+@cache
+def skeleton() -> dict[str, dict]:
+    with tempfile.TemporaryDirectory() as folder:
+        return {item["image_id"]: item for item in generate_m2_acceptance.generate(Path(folder) / "m2")}
+
+
 def row(image_id: str) -> dict:
-    for line in (DATASET / "labels.jsonl").read_text(encoding="utf-8").splitlines():
-        item = json.loads(line)
-        if item["image_id"] == image_id:
-            return item
-    raise KeyError(image_id)
+    return labeling.copy_row(skeleton()[image_id])
 
 
 def test_fixed_negative_kinds_are_kept():
