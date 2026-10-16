@@ -1,0 +1,3123 @@
+[
+ {
+  "id": "M2-PHONE-001",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2066,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2066,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-001",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2063,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2063,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-001",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1944,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1944,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-001",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1858,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1858,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-002",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2372,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2372,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-002",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2340,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2340,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-002",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2374,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2374,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-002",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2314,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2314,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-003",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2363,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2363,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-003",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "screen_not_found"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 279,
+   "fallback": false,
+   "err": 77,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "too_small"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 13159,
+   "fallback": true,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-003",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1843,
+   "fallback": false,
+   "err": 77,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1843,
+   "fallback": false,
+   "err": 77,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-003",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 2016,
+   "fallback": false,
+   "err": 77,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 8237,
+   "fallback": true,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-004",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2176,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2176,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-004",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2543,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2543,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-004",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2010,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2010,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-004",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2148,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2148,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-005",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2924,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2924,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-005",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2871,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2871,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-005",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2885,
+   "fallback": false,
+   "err": 1,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2885,
+   "fallback": false,
+   "err": 1,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-005",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2814,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2814,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-006",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1975,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1975,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-006",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1997,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1997,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-006",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "screen_not_found"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 252,
+   "fallback": false,
+   "err": 76,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 5611,
+   "fallback": true,
+   "err": 76,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-006",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1789,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1789,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-007",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 3045,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 3045,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-007",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 3237,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 3237,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-007",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2761,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2761,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-007",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 3015,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 3015,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-008",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2342,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2342,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-008",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1935,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1935,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-008",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1824,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1824,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-008",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2120,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2120,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-009",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2335,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2335,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-009",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2299,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2299,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-009",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2418,
+   "fallback": false,
+   "err": 1,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2418,
+   "fallback": false,
+   "err": 1,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-009",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2293,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2293,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-010",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2204,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2204,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-010",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2142,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2142,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-010",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2171,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2171,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-010",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2224,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2224,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-011",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1967,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1967,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-011",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1898,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1898,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-011",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1879,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1879,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-011",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1893,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1893,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-012",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2419,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2419,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-012",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2686,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2686,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-012",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2501,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2501,
+   "fallback": false,
+   "err": 2,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-012",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2048,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2048,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-013",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 4032,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 4032,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-013",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 3489,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 3489,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-013",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 3544,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 3544,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-013",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2387,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 2387,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-PHONE-014",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2046,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2046,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-014",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1975,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1975,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-014",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2023,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2023,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-014",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1957,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1957,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-PHONE-015",
+  "src": "development",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2067,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2067,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-015",
+  "src": "development",
+  "var": "blur3",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2007,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2007,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-015",
+  "src": "development",
+  "var": "blur5",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2286,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2286,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-PHONE-015",
+  "src": "development",
+  "var": "dark",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1868,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1868,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-NEG-001",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1041,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1041,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-002",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "overexposed"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 230,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "overexposed"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 230,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-003",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "cropped"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1659,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "cropped"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1659,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-004",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blank"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 30,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blank"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 30,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-005",
+  "src": "development",
+  "var": "orig",
+  "truth": "unrelated",
+  "base": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 822,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 1021,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-006",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 184,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 184,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-007",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 1172,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 5881,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-008",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "glare"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 2101,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "glare"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 2101,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-009",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blank"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 33,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blank"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 33,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-010",
+  "src": "development",
+  "var": "orig",
+  "truth": "unrelated",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "screen_not_found"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 173,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "screen_not_found"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 4983,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-011",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 147,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 147,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-012",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "overexposed"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 226,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "overexposed"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 226,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-013",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "cropped"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1628,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "cropped"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 1628,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-014",
+  "src": "development",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blank"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 33,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blank"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 33,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-NEG-015",
+  "src": "development",
+  "var": "orig",
+  "truth": "unrelated",
+  "base": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 2061,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "unrelated",
+   "issues": [],
+   "right": [],
+   "wrong": [],
+   "ms": 6755,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-REG-001",
+  "src": "regression:mild_shake",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2149,
+   "fallback": false,
+   "err": 2,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2149,
+   "fallback": false,
+   "err": 2,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-REG-002",
+  "src": "regression:mild_shake",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1945,
+   "fallback": false,
+   "err": 3,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 1945,
+   "fallback": false,
+   "err": 3,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-REG-003",
+  "src": "regression:mild_shake",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare"
+   ],
+   "right": [
+    "SAT",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1899,
+   "fallback": false,
+   "err": 4,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "blur",
+    "glare"
+   ],
+   "right": [
+    "SAT",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1899,
+   "fallback": false,
+   "err": 4,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-REG-004",
+  "src": "regression:cluttered",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "OAD"
+   ],
+   "wrong": [],
+   "ms": 1998,
+   "fallback": false,
+   "err": 12,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "RAT",
+    "OAD"
+   ],
+   "wrong": [],
+   "ms": 1998,
+   "fallback": false,
+   "err": 12,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-REG-005",
+  "src": "regression:cluttered",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2139,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2139,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-REG-006",
+  "src": "regression:cluttered",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2018,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [
+    "skew"
+   ],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2018,
+   "fallback": false,
+   "err": 0,
+   "chars": 77
+  }
+ },
+ {
+  "id": "M2-REG-007",
+  "src": "regression:dim",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1982,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT"
+   ],
+   "wrong": [],
+   "ms": 1982,
+   "fallback": false,
+   "err": 0,
+   "chars": 79
+  }
+ },
+ {
+  "id": "M2-REG-008",
+  "src": "regression:dim",
+  "var": "orig",
+  "truth": "readable",
+  "base": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2100,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  },
+  "fallback": {
+   "status": "readable",
+   "issues": [],
+   "right": [
+    "SAT",
+    "OAD",
+    "RAT",
+    "alarm_code"
+   ],
+   "wrong": [],
+   "ms": 2100,
+   "fallback": false,
+   "err": 0,
+   "chars": 76
+  }
+ },
+ {
+  "id": "M2-REG-009",
+  "src": "regression:occluded_blur",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "screen_not_found"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 201,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "screen_not_found"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 5388,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-REG-010",
+  "src": "regression:occluded_blur",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 195,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 195,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ },
+ {
+  "id": "M2-REG-011",
+  "src": "regression:occluded_blur",
+  "var": "orig",
+  "truth": "needs_recapture",
+  "base": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 266,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  },
+  "fallback": {
+   "status": "needs_recapture",
+   "issues": [
+    "blur"
+   ],
+   "right": [],
+   "wrong": [],
+   "ms": 266,
+   "fallback": false,
+   "err": null,
+   "chars": null
+  }
+ }
+]

@@ -1,0 +1,119 @@
+"""
+Paddle 讀字器啟動暖機（組長 10/16：辨識用、整張照片找框用的兩個讀字器都要真的暖機，分開記冷啟動和暖機後速度）。
+10/15 Mac 實測用空白圖暖機，被品質檢查先擋下、沒跑到 Paddle，第一張真照片因此 37.6 秒；
+所以暖機直接呼叫兩個讀字器（不經過品質檢查），而且要確認真的讀到字，才算暖機成功。
+不需要裝 Paddle：Paddle 換成假的；真的 Paddle 那一項只在裝了 Paddle 的伺服器環境、設 RTU_PADDLE_LIVE_TEST=1 才跑。
+
+    pytest app/modules/evidence_ocr/tests/test_paddle_warmup.py -q
+"""
+
+import os
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from app.modules.evidence_ocr import improved, paddle_engine
+
+
+class WarmFakePaddle:
+    """假的 PaddleOCR：記下被讀了幾次；texts 決定讀到什麼字（空的＝什麼都沒讀到）。"""
+    created: list["WarmFakePaddle"] = []
+    texts = ["SAT 12.4 C"]
+
+    def __init__(self, **settings):
+        WarmFakePaddle.created.append(self)
+        self.calls = 0
+
+    def predict(self, image, return_word_box=False):
+        self.calls += 1
+        texts = WarmFakePaddle.texts
+        result = {"rec_texts": texts, "rec_scores": [0.95] * len(texts),
+                  "rec_boxes": np.array([[10, 10, 200, 50]] * len(texts)).reshape(-1, 4)}
+        if return_word_box:
+            result["text_word"] = [["SAT", " ", "12.4", " ", "C"]] * len(texts)
+            result["text_word_boxes"] = [np.array([[10, 10, 60, 50], [60, 10, 70, 50], [70, 10, 150, 50],
+                                                   [150, 10, 160, 50], [160, 10, 200, 50]])] * len(texts)
+        return [result]
+
+
+@pytest.fixture
+def fresh_readers(monkeypatch):
+    """每個測試都從「兩個讀字器都還沒建立、還沒暖機」開始。"""
+    monkeypatch.setattr(paddle_engine, "_READERS", {})
+    monkeypatch.setattr(paddle_engine, "_WARMUP", None)
+    WarmFakePaddle.created = []
+    WarmFakePaddle.texts = ["SAT 12.4 C"]
+    monkeypatch.setattr(paddle_engine, "_create_paddle", lambda **settings: WarmFakePaddle(**settings))
+
+
+def test_warm_up_runs_both_readers_cold_then_warm(fresh_readers):
+    """兩個讀字器各讀兩次：第一次（冷啟動，含載入模型）和第二次（暖機後）的秒數分開記。"""
+    status = paddle_engine.warm_up()
+    assert status["status"] == "ok"
+    assert set(status["readers"]) == {"default", "whole"}
+    for name in ("default", "whole"):
+        reader = status["readers"][name]
+        assert reader["cold_seconds"] >= 0 and reader["warm_seconds"] >= 0
+        assert reader["words"] > 0
+    assert status["engine_version"] == paddle_engine.configured_version()
+    # 暖機的就是改良版之後辨識會用的那兩個讀字器：模型已經載入，之後不會再建一次
+    assert len(WarmFakePaddle.created) == 2
+    assert [paddle.calls for paddle in WarmFakePaddle.created] == [2, 2]
+    assert paddle_engine.default_reader().paddle is WarmFakePaddle.created[0]
+    assert paddle_engine.whole_photo_reader().paddle is WarmFakePaddle.created[1]
+    assert paddle_engine.warmup_status() == status
+
+
+def test_warm_up_that_reads_nothing_is_not_counted_as_warm(fresh_readers):
+    """讀不到任何字：模型可能只跑了找字、沒跑到認字，不能算暖機成功。"""
+    WarmFakePaddle.texts = []
+    status = paddle_engine.warm_up()
+    assert status["status"] == "no_text"
+    assert status["readers"]["default"]["words"] == 0
+
+
+def test_warm_up_failure_is_reported_not_raised(monkeypatch, fresh_readers):
+    """Paddle 建不起來（沒裝、模型壞了）：伺服器照樣啟動，狀態寫 failed 和錯誤；之後的照片由改良版退回 Tesseract。"""
+    def broken(**settings):
+        raise RuntimeError("model files missing")
+
+    monkeypatch.setattr(paddle_engine, "_create_paddle", broken)
+    status = paddle_engine.warm_up()
+    assert status["status"] == "failed"
+    assert "model files missing" in status["error"]
+    assert paddle_engine.warmup_status() == status
+
+
+def test_server_start_warms_up_only_in_paddle_mode(monkeypatch, fresh_readers):
+    """RTU_OCR_ENGINE=paddle：伺服器啟動時暖機一次，健康檢查看得到引擎和暖機結果；Tesseract 模式不暖機。"""
+    from app.main import app
+
+    calls = []
+    real_warm_up = paddle_engine.warm_up
+    monkeypatch.setattr(paddle_engine, "warm_up", lambda: calls.append(1) or real_warm_up())
+
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    with TestClient(app) as client:
+        assert client.get("/api/v1/health").json()["data"]["ocr"] == {"engine": "tesseract"}
+    assert calls == []
+
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    with TestClient(app) as client:
+        ocr = client.get("/api/v1/health").json()["data"]["ocr"]
+    assert calls == [1]
+    assert ocr["engine"] == "paddle"
+    assert ocr["warmup"]["status"] == "ok"
+    assert set(ocr["warmup"]["readers"]) == {"default", "whole"}
+
+
+@pytest.mark.skipif(not os.environ.get("RTU_PADDLE_LIVE_TEST"),
+                    reason="要用真的 Paddle：在 Paddle 伺服器環境設 RTU_PADDLE_LIVE_TEST=1")
+def test_live_warm_up_really_reads_text(monkeypatch):
+    """真的 Paddle：暖機圖兩個讀字器都要讀到字（證明找字＋認字兩個模型都跑過），暖機後比冷啟動快。"""
+    monkeypatch.setattr(paddle_engine, "_READERS", {})
+    status = paddle_engine.warm_up()
+    assert status["status"] == "ok", status
+    for reader in status["readers"].values():
+        assert reader["words"] >= 3
+        assert reader["warm_seconds"] < reader["cold_seconds"]

@@ -27,6 +27,7 @@ paddleocr 要到真的讀字時才 import，沒裝 Paddle 的環境照樣能跑�
 
 import os
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Callable
@@ -305,3 +306,55 @@ def configured_version() -> str:
     if rec_dir:
         version += f"+rec:{os.path.basename(os.path.normpath(rec_dir))}"
     return f"{version}+scale{READ_SCALE:g}+wordbox+{FIELD_FIX_VERSION}"
+
+
+# ---------- 伺服器啟動暖機（組長 10/16） ----------
+# 兩個讀字器（正常辨識、找不到螢幕時讀整張照片）各自有一份 PaddleOCR，第一次讀字才載入模型：
+# 10/15 Mac 實測第一張真照片 37.6 秒、第一次用字推螢幕框 4.5 秒。伺服器啟動時先各讀一次，使用者的第一張照片就不用等。
+# 不能用空白圖、也不能走完整辨識流程：品質檢查會先擋下，根本沒跑到 Paddle（10/15 踩過）。
+
+_WARMUP: dict[str, Any] | None = None
+
+
+def _warmup_image() -> np.ndarray:
+    """暖機用的圖：白底黑字三行（跟 RTU 螢幕一樣的內容），讓找字、認字兩個模型都真的跑一次。"""
+    canvas = np.full((260, 900, 3), 255, np.uint8)
+    for row, text in enumerate(("UNIT RTU-02", "SAT 12.4 C", "ALARM E07")):
+        cv2.putText(canvas, text, (30, 70 + row * 75), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0), 3, cv2.LINE_AA)
+    return canvas
+
+
+def warm_up() -> dict[str, Any]:
+    """
+    兩個讀字器各讀暖機圖兩次：第一次是冷啟動（含載入模型），第二次是暖機後；秒數分開記。
+    回傳（也存起來給健康檢查看）：
+        status   ok：兩個都讀到字／no_text：有一個什麼字都沒讀到（不算暖機成功）／failed：Paddle 出錯（error 寫原因）
+        readers  {"default": {...}, "whole": {...}}，各自 cold_seconds、warm_seconds、words（第二次讀到幾個字）
+    出錯不往外丟：伺服器照樣啟動，之後的照片由改良版照原本規則退回 Tesseract。
+    """
+    global _WARMUP
+    image = _warmup_image()
+    readers: dict[str, dict[str, Any]] = {}
+    status: dict[str, Any] = {"status": "ok", "engine_version": configured_version(), "readers": readers}
+    try:
+        for name, get_reader in (("default", default_reader), ("whole", whole_photo_reader)):
+            reader = get_reader()
+            started = time.perf_counter()
+            reader(image)
+            cold = time.perf_counter() - started
+            started = time.perf_counter()
+            output = reader(image)
+            warm = time.perf_counter() - started
+            readers[name] = {"cold_seconds": round(cold, 3), "warm_seconds": round(warm, 3),
+                             "words": len(output.words)}
+            if not output.words:
+                status["status"] = "no_text"
+    except Exception as failure:  # 沒裝 Paddle、模型檔壞了、記憶體不夠……
+        status.update(status="failed", error=f"{type(failure).__name__}: {failure}")
+    _WARMUP = status
+    return status
+
+
+def warmup_status() -> dict[str, Any] | None:
+    """最近一次暖機的結果（還沒暖機是 None）。"""
+    return _WARMUP

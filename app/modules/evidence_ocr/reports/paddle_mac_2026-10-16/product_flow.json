@@ -1,0 +1,334 @@
+[
+ {
+  "scenario": "正常手機照 → 覆核 → M5",
+  "image_id": "M2-PHONE-006",
+  "seconds": 3.534,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "readable",
+  "quality_issues": [],
+  "screen_source": "auto",
+  "alarm_code": "E07",
+  "readings": [
+   [
+    "OAD",
+    5
+   ],
+   [
+    "RAT",
+    22.0
+   ],
+   [
+    "SAT",
+    14.4
+   ]
+  ],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "readable",
+   "alarm_code": "E07",
+   "readings": [
+    [
+     "OAD",
+     5
+    ],
+    [
+     "RAT",
+     22.0
+    ],
+    [
+     "SAT",
+     14.4
+    ]
+   ]
+  },
+  "review": "confirm",
+  "case_state": "APPROVED"
+ },
+ {
+  "scenario": "正常手機照 → 覆核 → M5",
+  "image_id": "M2-PHONE-002",
+  "seconds": 0.931,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "readable",
+  "quality_issues": [],
+  "screen_source": "auto",
+  "alarm_code": "E07",
+  "readings": [
+   [
+    "OAD",
+    5
+   ],
+   [
+    "RAT",
+    23.5
+   ],
+   [
+    "SAT",
+    12.8
+   ]
+  ],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "readable",
+   "alarm_code": "E07",
+   "readings": [
+    [
+     "OAD",
+     5
+    ],
+    [
+     "RAT",
+     23.5
+    ],
+    [
+     "SAT",
+     12.8
+    ]
+   ]
+  },
+  "review": "confirm",
+  "case_state": "APPROVED"
+ },
+ {
+  "scenario": "輕微晃動（補拍）",
+  "image_id": "M2-REG-001",
+  "seconds": 0.908,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "readable",
+  "quality_issues": [
+   "blur"
+  ],
+  "screen_source": "auto",
+  "alarm_code": "E07",
+  "readings": [
+   [
+    "RAT",
+    23.5
+   ],
+   [
+    "SAT",
+    12.8
+   ]
+  ],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "readable",
+   "alarm_code": "E07",
+   "readings": [
+    [
+     "OAD",
+     5
+    ],
+    [
+     "RAT",
+     23.5
+    ],
+    [
+     "SAT",
+     12.8
+    ]
+   ]
+  }
+ },
+ {
+  "scenario": "模糊 → 要求重拍",
+  "image_id": "M2-NEG-001",
+  "seconds": 0.523,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "needs_recapture",
+  "quality_issues": [
+   "blur"
+  ],
+  "screen_source": "auto",
+  "alarm_code": null,
+  "readings": [],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "needs_recapture",
+   "alarm_code": null,
+   "readings": []
+  }
+ },
+ {
+  "scenario": "模糊 → 要求重拍",
+  "image_id": "M2-NEG-006",
+  "seconds": 0.152,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "needs_recapture",
+  "quality_issues": [
+   "blur"
+  ],
+  "screen_source": "auto",
+  "alarm_code": null,
+  "readings": [],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "needs_recapture",
+   "alarm_code": null,
+   "readings": []
+  }
+ },
+ {
+  "scenario": "模糊 → 要求重拍",
+  "image_id": "M2-REG-009",
+  "seconds": 1.956,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "needs_recapture",
+  "quality_issues": [
+   "screen_not_found"
+  ],
+  "screen_source": "auto",
+  "alarm_code": null,
+  "readings": [],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "needs_recapture",
+   "alarm_code": null,
+   "readings": []
+  }
+ },
+ {
+  "scenario": "人工框選前：自動辨識",
+  "image_id": "M2-PHONE-004",
+  "seconds": 0.918,
+  "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "readable",
+  "quality_issues": [
+   "skew"
+  ],
+  "screen_source": "auto",
+  "alarm_code": "E23",
+  "readings": [
+   [
+    "RAT",
+    24.5
+   ],
+   [
+    "SAT",
+    13.6
+   ]
+  ],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "readable",
+   "alarm_code": "E23",
+   "readings": [
+    [
+     "OAD",
+     22
+    ],
+    [
+     "RAT",
+     24.5
+    ],
+    [
+     "SAT",
+     13.6
+    ]
+   ]
+  }
+ },
+ {
+  "scenario": "人工框選 → 覆核 → M5",
+  "image_id": "M2-PHONE-004",
+  "seconds": 0.569,
+  "model_version": "improved+screen-manual+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "quality_status": "readable",
+  "quality_issues": [],
+  "screen_source": "manual",
+  "alarm_code": "E23",
+  "readings": [
+   [
+    "OAD",
+    22
+   ],
+   [
+    "RAT",
+    24.5
+   ],
+   [
+    "SAT",
+    13.6
+   ]
+  ],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "readable",
+   "alarm_code": "E23",
+   "readings": [
+    [
+     "OAD",
+     22
+    ],
+    [
+     "RAT",
+     24.5
+    ],
+    [
+     "SAT",
+     13.6
+    ]
+   ]
+  },
+  "review": "confirm",
+  "case_state": "APPROVED"
+ },
+ {
+  "scenario": "Paddle 故障 → 退回 Tesseract → 覆核 → M5",
+  "image_id": "M2-PHONE-006",
+  "seconds": 1.436,
+  "model_version": "improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+fallback+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5",
+  "quality_status": "readable",
+  "quality_issues": [],
+  "screen_source": "auto",
+  "alarm_code": "E07",
+  "readings": [
+   [
+    "OAD",
+    0
+   ],
+   [
+    "RAT",
+    22.0
+   ],
+   [
+    "SAT",
+    14.4
+   ]
+  ],
+  "needs_human_review": true,
+  "engine_fallback": null,
+  "label": {
+   "quality_status": "readable",
+   "alarm_code": "E07",
+   "readings": [
+    [
+     "OAD",
+     5
+    ],
+    [
+     "RAT",
+     22.0
+    ],
+    [
+     "SAT",
+     14.4
+    ]
+   ]
+  },
+  "review": "correct",
+  "case_state": "APPROVED",
+  "engine_fallback_saved": {
+   "from": "paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+rec:no-such-model+scale0.45+wordbox+fieldfix-v1",
+   "error": "FileNotFoundError: [Errno 2] No such file or directory: '/private/var/folders/kc/b87sft8j3718qsk21fh4l6pr0000gn/T/pytest-of-liujingwen/pytest-1345/test_paddle_failure_falls_back0/no-such-model/inference.yml'"
+  }
+ }
+]
