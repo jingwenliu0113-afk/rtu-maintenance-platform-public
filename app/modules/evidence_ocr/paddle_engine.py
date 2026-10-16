@@ -87,10 +87,14 @@ def _create_paddle(**settings: Any) -> Any:
 
 
 def paddle_version() -> str:
+    """
+    paddleocr 的版本。沒裝、或裝壞了（import 或讀版本時丟任何錯，例如依賴錯誤）都回 paddleocr-unknown，不往外丟：
+    啟動暖機、照片退回 Tesseract 時都會用到這裡，這裡出錯會讓網站起不來、退回也跟著失敗（組長 #104 複查）。
+    """
     try:
         import paddleocr
         return f"paddleocr-{paddleocr.__version__}"
-    except ImportError:
+    except Exception:
         return "paddleocr-unknown"
 
 
@@ -333,10 +337,11 @@ def warm_up() -> dict[str, Any]:
     出錯不往外丟：伺服器照樣啟動，之後的照片由改良版照原本規則退回 Tesseract。
     """
     global _WARMUP
-    image = _warmup_image()
     readers: dict[str, dict[str, Any]] = {}
-    status: dict[str, Any] = {"status": "ok", "engine_version": configured_version(), "readers": readers}
-    try:
+    status: dict[str, Any] = {"status": "ok", "engine_version": None, "readers": readers}
+    try:   # 版本偵測、暖機圖、建立讀字器、讀字，任何一步出錯都記 failed（組長 #104 複查：原本版本偵測在 try 外）
+        status["engine_version"] = configured_version()
+        image = _warmup_image()
         for name, get_reader in (("default", default_reader), ("whole", whole_photo_reader)):
             reader = get_reader()
             started = time.perf_counter()
@@ -349,7 +354,7 @@ def warm_up() -> dict[str, Any]:
                              "words": len(output.words)}
             if not output.words:
                 status["status"] = "no_text"
-    except Exception as failure:  # 沒裝 Paddle、模型檔壞了、記憶體不夠……
+    except Exception as failure:  # 沒裝 Paddle、版本偵測失敗、模型檔壞了、記憶體不夠……
         status.update(status="failed", error=f"{type(failure).__name__}: {failure}")
     _WARMUP = status
     return status

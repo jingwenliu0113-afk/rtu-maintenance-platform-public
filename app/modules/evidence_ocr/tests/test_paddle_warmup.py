@@ -8,6 +8,8 @@ Paddle 讀字器啟動暖機（組長 10/16：辨識用、整張照片找框用�
 """
 
 import os
+import sys
+import types
 
 import numpy as np
 import pytest
@@ -105,6 +107,84 @@ def test_server_start_warms_up_only_in_paddle_mode(monkeypatch, fresh_readers):
     assert ocr["engine"] == "paddle"
     assert ocr["warmup"]["status"] == "ok"
     assert set(ocr["warmup"]["readers"]) == {"default", "whole"}
+
+
+# ---------- 組長 #104 複查：版本偵測、暖機準備出錯也不能讓網站起不來 ----------
+
+class BrokenPaddleModule(types.ModuleType):
+    """裝壞的 paddleocr：import 拿得到，但讀任何屬性（例如 __version__）就丟錯（不是 ImportError）。"""
+
+    def __getattr__(self, name):
+        raise RuntimeError("paddleocr 依賴壞了")
+
+
+def test_version_detection_error_is_a_failed_warm_up_not_a_crash(monkeypatch, fresh_readers):
+    """configured_version() 丟錯：暖機記 failed 和原因，不往外丟。"""
+    def broken():
+        raise RuntimeError("版本偵測壞了")
+
+    monkeypatch.setattr(paddle_engine, "configured_version", broken)
+    status = paddle_engine.warm_up()
+    assert status["status"] == "failed"
+    assert "版本偵測壞了" in status["error"]
+    assert paddle_engine.warmup_status() == status
+
+
+def test_warm_up_preparation_error_is_a_failed_warm_up(monkeypatch, fresh_readers):
+    """暖機圖產生失敗（暖機準備出錯）也一樣記 failed。"""
+    def broken():
+        raise MemoryError("沒有記憶體")
+
+    monkeypatch.setattr(paddle_engine, "_warmup_image", broken)
+    status = paddle_engine.warm_up()
+    assert status["status"] == "failed" and "MemoryError" in status["error"]
+
+
+def test_paddleocr_that_breaks_on_import_gives_an_unknown_version(monkeypatch):
+    """paddleocr 裝壞了（讀版本就丟非 ImportError 的錯）：版本寫 paddleocr-unknown，不丟錯。"""
+    monkeypatch.setitem(sys.modules, "paddleocr", BrokenPaddleModule("paddleocr"))
+    assert paddle_engine.paddle_version() == "paddleocr-unknown"
+    assert paddle_engine.configured_version().startswith("paddleocr-unknown+")
+
+
+def test_server_starts_and_reports_failed_when_paddle_is_broken(monkeypatch, fresh_readers):
+    """RTU_OCR_ENGINE=paddle、paddleocr 裝壞了：網站照樣啟動，健康檢查看得到暖機 failed。"""
+    from app.main import app
+
+    monkeypatch.setitem(sys.modules, "paddleocr", BrokenPaddleModule("paddleocr"))
+
+    def broken_create(**settings):
+        import paddleocr
+        return paddleocr.PaddleOCR(**settings)
+
+    monkeypatch.setattr(paddle_engine, "_create_paddle", broken_create)
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    with TestClient(app) as client:
+        response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json()["data"]["ocr"]["warmup"]["status"] == "failed"
+
+
+def test_photo_still_falls_back_to_tesseract_when_paddle_is_broken(monkeypatch, fresh_readers):
+    """同樣裝壞的 paddleocr：照片辨識整張改走 Tesseract（+fallback），退回原因裡的版本是 paddleocr-unknown。"""
+    from app.modules.evidence_ocr.tests.m2_images import panel_photo
+    from app.modules.evidence_ocr.tests.test_improved import fake_ocr
+
+    monkeypatch.setitem(sys.modules, "paddleocr", BrokenPaddleModule("paddleocr"))
+
+    def broken_create(**settings):
+        import paddleocr
+        return paddleocr.PaddleOCR(**settings)
+
+    monkeypatch.setattr(paddle_engine, "_create_paddle", broken_create)
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    tesseract = fake_ocr()
+    monkeypatch.setattr(improved, "_default_ocr", tesseract)
+    result = improved.run_improved(panel_photo()[0], evidence_id="e-1", sha256="abc")
+    assert tesseract.calls
+    assert "+fallback+" in result.model_version
+    assert result.details["engine_fallback"]["from"].startswith("paddleocr-unknown+")
+    assert "依賴壞了" in result.details["engine_fallback"]["error"]
 
 
 @pytest.mark.skipif(not os.environ.get("RTU_PADDLE_LIVE_TEST"),
