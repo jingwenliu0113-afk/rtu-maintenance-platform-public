@@ -3,6 +3,8 @@
 五個模組的路由都會掛在這個 app 上。
 """
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.common import db  # 會順便讀 .env 的設定，所以要在 install_demo_login 之前載入
@@ -13,6 +15,8 @@ from app.common.auth import router as demo_login_router
 from app.common.cases import router as case_router
 from app.common.errors import register_error_handlers
 from app.common.schemas import SuccessEnvelope
+from app.modules.evidence_ocr import improved as evidence_ocr_improved
+from app.modules.evidence_ocr import paddle_engine
 from app.modules.evidence_ocr.pages import pages as evidence_ocr_pages
 from app.modules.evidence_ocr.router import router as evidence_ocr_router
 from app.modules.fault_analysis.pages import pages as fault_analysis_pages
@@ -26,10 +30,32 @@ from app.modules.work_order.router import router as work_order_router
 from app.web import install_web
 from app.web.pages import pages as integration_pages
 
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    伺服器啟動時要先做的事。
+    M2 用 PaddleOCR（RTU_OCR_ENGINE=paddle）時，先把兩個讀字器暖機（載入模型、各讀一次），使用者的第一張照片才不用等模型載入；
+    結果印在終端機，健康檢查（/api/v1/health 的 ocr）也看得到。Tesseract 模式不用暖機。
+    """
+    if evidence_ocr_improved.ocr_engine_choice() == "paddle":
+        print("M2 Paddle 暖機中（載入兩個讀字器、各讀一次；電腦剛開機或剛裝好時較久）……", flush=True)
+        print(f"M2 Paddle 暖機結果：{paddle_engine.warm_up()}", flush=True)
+    yield
+
+
 app = FastAPI(
     title="企業 AI 維運案件協作平台",
     version="0.1.0",
+    lifespan=lifespan,
 )
+
+
+def ocr_status() -> dict:
+    """M2 目前用哪個讀字引擎；Paddle 再附上啟動暖機的結果（還沒暖機是 null）。"""
+    engine = evidence_ocr_improved.ocr_engine_choice()
+    return {"engine": engine, "warmup": paddle_engine.warmup_status()} if engine == "paddle" else {"engine": engine}
 
 # 所有錯誤（缺欄位、找不到網址、模組自己回的錯）都轉成 ErrorEnvelope
 register_error_handlers(app)
@@ -57,6 +83,7 @@ def health() -> SuccessEnvelope:
             "database": db.status(),  # not_configured／ok／unavailable
             "model": llm.status(),  # ok／unavailable／model_missing／digest_mismatch
             "assets": assets.status(),  # ok／missing／hash_mismatch（Golden Case 素材、M4 手冊 PDF）
+            "ocr": ocr_status(),  # M2 讀字引擎 tesseract／paddle（paddle 附暖機結果）
         },
         confidence=None,
         needs_human_review=False,

@@ -18,11 +18,13 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import platform
 import re
 import subprocess
 import sys
 from datetime import datetime
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -36,6 +38,7 @@ RELEASES_DIR = ROOT / "releases"
 DATA_RELEASE = ROOT / "data_factory" / "releases" / "draft-v001"
 M3_ARTIFACTS = ROOT / "app" / "modules" / "fault_analysis" / "artifacts"
 M2_DIR = "app/modules/evidence_ocr"
+PADDLE_LOCK = "requirements-paddle-server.txt"   # M2 Paddle 伺服器環境的完整版本清單（組長 10/16）
 TODO = "待填"
 TAIPEI = ZoneInfo("Asia/Taipei")
 _RELEASE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -96,12 +99,12 @@ def _tracked(directory: Path, run: Run) -> list[Path]:
     return [ROOT / name for name in names if (ROOT / name).is_file()]
 
 
-def _constant(relpath: str, name: str) -> str | int | None:
-    """讀程式檔裡的字串或整數常數（例如版本號、版面模式），不用 import 那個模組。"""
+def _constant(relpath: str, name: str) -> str | int | float | None:
+    """讀程式檔裡的字串、整數或小數常數（例如版本號、版面模式、縮放比例），不用 import 那個模組。"""
     tree = ast.parse((ROOT / relpath).read_text(encoding="utf-8"))
     for node in tree.body:
         if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)
-                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (str, int))
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, (str, int, float))
                 and not isinstance(node.value.value, bool)):
             return node.value.value
     return None
@@ -167,17 +170,32 @@ def _tesseract_engine(output: str | None) -> str | None:
     return f"tesseract-{match.group(0)}" if match else None
 
 
-def _m2(run: Run) -> dict[str, Any]:
+def ocr_engine_choice(explicit: str | None = None) -> str:
+    """M2 用哪個讀字引擎：沒指定就跟 M2 一樣看環境變數 RTU_OCR_ENGINE（improved.ocr_engine_choice），設 paddle 才是 Paddle。"""
+    value = explicit if explicit is not None else os.environ.get("RTU_OCR_ENGINE", "")
+    return "paddle" if value.strip().lower() == "paddle" else "tesseract"
+
+
+def _package_version(name: str) -> str | None:
+    """已安裝套件的版本（只讀安裝資訊，不 import 套件）；沒裝回 None。"""
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def _m2_tesseract(run: Run, engine_suffix: str = "") -> dict[str, Any]:
     """
-    M2 的版本（組長 2026-10-11 選方案 A）：照 M2 組 model_version 的同一批版本常數自己組，不 import M2
+    M2 Tesseract 管線的版本（組長 2026-10-11 選方案 A）：照 M2 組 model_version 的同一批版本常數自己組，不 import M2
     （improved.build_model_version、baseline.build_model_version；tests/common/test_release_manifest.py 核對兩邊一樣）。
     記的是管線設定：照片沒有用到點陣重辨識時，API 回的 model_version 那一段會是 reread-none。
-    沒裝 Tesseract 就不知道引擎版本，寫「待補」，不猜。
+    沒裝 Tesseract 就不知道引擎版本，寫「待補」，不猜。engine_suffix：Paddle 出錯退回這條管線時，引擎那一段多 "+fallback"。
     """
     thresholds_path = ROOT / M2_DIR / "improved_thresholds.json"
     thresholds = json.loads(thresholds_path.read_text(encoding="utf-8"))
     method = _constant(f"{M2_DIR}/router.py", "OCR_METHOD")
     engine = _tesseract_engine(run(["tesseract", "--version"]))
+    engine = engine + engine_suffix if engine else None
     engine_entry = engine or "待補（沒裝 Tesseract，在正式 Mac 重新產生）"
     text, parser = _constant(f"{M2_DIR}/parsing.py", "TEXT_VERSION"), _constant(f"{M2_DIR}/parsing.py", "PARSER_VERSION")
     if method == "baseline":
@@ -211,12 +229,88 @@ def _m2(run: Run) -> dict[str, Any]:
         version = "待補（M2 的版本常數找不到，可能改名了；對照 improved.build_model_version 更新這裡）"
     else:
         version = "+".join(str(part) for part in recipe)
-    mock = _constant(f"{M2_DIR}/router.py", "MOCK_MODEL_VERSION")
+    return {"ocr_method": method, "model_version": version, "components": components}
+
+
+def _paddle_model(name: str | None, folder: Path | None) -> dict[str, Any] | str:
+    """Paddle 的一個模型資料夾：名稱、位置、所有檔案合起來的雜湊（模型檔第一次讀字時自動下載，不進 git）。"""
+    if not name or folder is None or not folder.is_dir() or not any(path.is_file() for path in folder.rglob("*")):
+        return f"待補（找不到模型資料夾 {folder}；在 Paddle 伺服器環境讀過一次字、模型下載後重新產生）"
+    files = [path for path in folder.rglob("*") if path.is_file()]
+    home = Path.home()
+    shown = f"~/{folder.relative_to(home).as_posix()}" if folder.is_relative_to(home) else str(folder)   # 不寫死使用者名稱
+    return {"name": name, "folder": shown, "files": len(files), "sha256": tree_sha256(files, folder)}
+
+
+def _m2_paddle(run: Run) -> dict[str, Any]:
+    """
+    M2 選 PaddleOCR（RTU_OCR_ENGINE=paddle，組長 10/16）：照 M2 Paddle 模式組 model_version 的同一批常數自己組
+    （improved.build_model_version＋paddle_engine.configured_version；測試核對兩邊一樣），另外記套件版本、
+    找字／認字模型檔的雜湊、門檻檔、伺服器環境清單，以及 Paddle 出錯時退回的 Tesseract 管線（備援）。
+    這個 Python 環境沒裝 Paddle（不是 Paddle 伺服器環境）就寫「待補」，不猜版本。
+    """
+    engine_file, improved_file = f"{M2_DIR}/paddle_engine.py", f"{M2_DIR}/improved.py"
+    thresholds_path = ROOT / M2_DIR / "improved_thresholds_paddle.json"
+    thresholds = json.loads(thresholds_path.read_text(encoding="utf-8"))
+    packages = {name: _package_version(name) for name in ("paddlepaddle", "paddleocr", "paddlex")}
+    detection, recognition = _constant(engine_file, "DETECTION_MODEL"), _constant(engine_file, "RECOGNITION_MODEL")
+    scale, field_fix = _constant(engine_file, "READ_SCALE"), _constant(engine_file, "FIELD_FIX_VERSION")
+    rec_dir = os.environ.get("RTU_PADDLE_REC_MODEL_DIR")
+    # 模型放哪裡：跟 paddle_engine._create_paddle 一樣（PADDLE_PDX_CACHE_HOME，沒設就 RTU_PADDLE_MODEL_DIR，再沒有就 ~/.paddlex）
+    cache = Path(os.environ.get("PADDLE_PDX_CACHE_HOME") or os.environ.get("RTU_PADDLE_MODEL_DIR") or Path.home() / ".paddlex")
+    engine = None
+    if packages["paddleocr"] and None not in (detection, recognition, scale, field_fix):
+        engine = (f"paddleocr-{packages['paddleocr']}+{detection}+{recognition}"
+                  + (f"+rec:{os.path.basename(os.path.normpath(rec_dir))}" if rec_dir else "")
+                  + f"+scale{scale:g}+wordbox+{field_fix}")
+    components = {
+        "screen": _constant(f"{M2_DIR}/screen.py", "SCREEN_VERSION"),
+        "screen_fallback": _constant(improved_file, "TEXT_SCREEN_VERSION"),
+        "quality": _constant(improved_file, "PADDLE_QUALITY_VERSION"),
+        "preprocess": _constant(f"{M2_DIR}/preprocess.py", "PREPROCESS_VERSION"),
+        "ocr_engine": engine or "待補（這個 Python 環境沒裝 paddleocr；在 Paddle 伺服器環境重新產生）",
+        "reread": _constant(improved_file, "NO_REREAD"),
+        "text": _constant(f"{M2_DIR}/parsing.py", "TEXT_VERSION"),
+        "parser": _constant(f"{M2_DIR}/parsing.py", "PARSER_VERSION"),
+        "gate": _constant(improved_file, "GATE_VERSION"),
+        "thresholds": {"version": thresholds.get("version"), "selected_on": thresholds.get("selected_on"),
+                       "file": file_entry(thresholds_path)},
+    }
+    recipe = [_constant(improved_file, "IMPROVED_NAME"), components["screen"], components["quality"],
+              components["preprocess"], engine, components["reread"], components["text"], components["parser"],
+              components["gate"], thresholds.get("version")]
+    method = _constant(f"{M2_DIR}/router.py", "OCR_METHOD")
+    if method != "improved":
+        version = f"待補（router.py 的 OCR_METHOD 是 {method!r}，不是 improved，不會用到 Paddle）"
+    elif engine is None:
+        version = "待補（這個 Python 環境沒裝 paddleocr，不知道引擎版本；在 Paddle 伺服器環境重新產生）"
+    elif None in recipe:
+        version = "待補（M2 的版本常數找不到，可能改名了；對照 improved.build_model_version 更新這裡）"
+    else:
+        version = "+".join(str(part) for part in recipe)
+    fallback = _m2_tesseract(run, engine_suffix="+fallback")
     return {"ocr_method": method, "model_version": version, "components": components,
+            "paddle": {"packages": packages,
+                       "models": {"detection": _paddle_model(detection, cache / "official_models" / str(detection)),
+                                  "recognition": _paddle_model(recognition, Path(rec_dir) if rec_dir
+                                                               else cache / "official_models" / str(recognition))},
+                       "warmup": "伺服器啟動時兩個讀字器各讀兩次（paddle_engine.warm_up），結果在 /api/v1/health 的 data.ocr",
+                       "environment_lock": file_entry(ROOT / PADDLE_LOCK)},
+            "fallback": {"when": "Paddle 出任何錯：整張照片改走 Tesseract 完整管線（點陣重辨識、Tesseract 的門檻）",
+                         "model_version": fallback["model_version"],
+                         "thresholds": fallback["components"].get("thresholds")}}
+
+
+def _m2(run: Run, engine_choice: str | None = None) -> dict[str, Any]:
+    """M2 的版本：實際選的讀字引擎（Tesseract 或 Paddle）那一條管線；Paddle 另外記備援。"""
+    selected = ocr_engine_choice(engine_choice)
+    entry = _m2_paddle(run) if selected == "paddle" else _m2_tesseract(run)
+    mock = _constant(f"{M2_DIR}/router.py", "MOCK_MODEL_VERSION")
+    return {"ocr_method": entry.pop("ocr_method"), "ocr_engine_selected": selected, **entry,
             "mock_model_version": f"{mock}（只給 Golden Case 固定假資料用，不是辨識流程的版本）"}
 
 
-def _models(run: Run) -> dict[str, Any]:
+def _models(run: Run, ocr_engine: str | None = None) -> dict[str, Any]:
     m3 = json.loads((M3_ARTIFACTS / "model_manifest.json").read_text(encoding="utf-8"))
     prompt = _constant("app/modules/work_order/agent.py", "SYSTEM_PROMPT")
     return {
@@ -224,7 +318,7 @@ def _models(run: Run) -> dict[str, Any]:
                "rule_version": _constant("app/modules/intake/draft.py", "RULE_VERSION"),
                "baseline_version": _constant("app/modules/intake/baseline.py", "BASELINE_VERSION"),
                "line_rules_version": _constant("app/modules/intake/router.py", "LINE_VERSION")},
-        "m2": _m2(run),
+        "m2": _m2(run, ocr_engine),
         "m3": {"model_version": m3.get("model_version"), "model": file_entry(M3_ARTIFACTS / "rf_model.pkl"),
                "rules": file_entry(M3_ARTIFACTS / "baseline_rules.json"),
                "model_manifest": file_entry(M3_ARTIFACTS / "model_manifest.json")},
@@ -274,7 +368,9 @@ def _environment(run: Run) -> dict[str, Any]:
     }
 
 
-def build(release_id: str, created_by: str, run: Run = run_command, now: datetime | None = None) -> dict[str, Any]:
+def build(release_id: str, created_by: str, run: Run = run_command, now: datetime | None = None,
+          ocr_engine: str | None = None) -> dict[str, Any]:
+    """ocr_engine：M2 用哪個讀字引擎（tesseract／paddle）；沒給就看環境變數 RTU_OCR_ENGINE（跟伺服器啟動時一樣）。"""
     check_release_id(release_id)
     git = _git(run)
     return {
@@ -285,7 +381,7 @@ def build(release_id: str, created_by: str, run: Run = run_command, now: datetim
         "api": {"openapi": file_entry(ROOT / "docs" / "openapi.json")},
         "database": _database(run),
         "datasets": _datasets(run),
-        "models": _models(run),
+        "models": _models(run, ocr_engine),
         "rag": _rag(),
         "environment": _environment(run),
         "tests": {"ci": f"GitHub Actions「契約測試」：看 commit {str(git['commit'])[:7]} 的自動檢查",
@@ -317,6 +413,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="產生 release manifest（docs/06 第 10 節）")
     parser.add_argument("release_id", help="draft- 開頭是草稿（可重新產生）；其他是正式版本（寫好就不能覆蓋），例如 v1.0-demo")
     parser.add_argument("--created-by", default="組長", help="建立者（預設：組長）")
+    parser.add_argument("--ocr-engine", choices=("tesseract", "paddle"),
+                        help="M2 讀字引擎（預設看環境變數 RTU_OCR_ENGINE；選 paddle 要在 Paddle 伺服器環境執行）")
     args = parser.parse_args(argv)
     try:
         release_id = check_release_id(args.release_id)
@@ -327,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     if path.exists() and not release_id.startswith("draft-"):
         print(f"{path} 已經存在：正式版本的清單寫好就不能覆蓋，要改請用新的 release ID")
         return 1
-    manifest = build(release_id, args.created_by, run=run_command)
+    manifest = build(release_id, args.created_by, run=run_command, ocr_engine=args.ocr_engine)
     write(manifest, path)
     pending = _count(manifest, lambda text: text.startswith("待補"))
     todo = _count(manifest, lambda text: text == TODO)

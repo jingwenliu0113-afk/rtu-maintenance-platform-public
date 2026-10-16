@@ -27,6 +27,8 @@ paddleocr 要到真的讀字時才 import，沒裝 Paddle 的環境照樣能跑�
 
 import os
 import re
+import threading
+import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Callable
@@ -86,10 +88,14 @@ def _create_paddle(**settings: Any) -> Any:
 
 
 def paddle_version() -> str:
+    """
+    paddleocr 的版本。沒裝、或裝壞了（import 或讀版本時丟任何錯，例如依賴錯誤）都回 paddleocr-unknown，不往外丟：
+    啟動暖機、照片退回 Tesseract 時都會用到這裡，這裡出錯會讓網站起不來、退回也跟著失敗（組長 #104 複查）。
+    """
     try:
         import paddleocr
         return f"paddleocr-{paddleocr.__version__}"
-    except ImportError:
+    except Exception:
         return "paddleocr-unknown"
 
 
@@ -97,6 +103,11 @@ class PaddleReader:
     """
     讀字函式（跟 run_tesseract 一樣：給圖、回 OcrOutput）。
     PaddleOCR 只在第一次呼叫時建立一次，之後重複使用（模型先載入好；第一次載入的時間由評估的暖機那一張吸收）。
+
+    同一個讀字器一次只讓一張圖讀（self._lock）：網站同時收到好幾張照片時，FastAPI 會用好幾個執行緒同時呼叫這裡，
+    但同一份 PaddleOCR 不能同時讀兩張圖。10/16 在 Windows 實測 4 個執行緒同時讀 40 次：2 次丟 IndexError、
+    11 次讀出的字跟單獨讀時不一樣（不會報錯，等於悄悄讀錯）。加鎖後排隊讀，40 次全部跟單獨讀一樣。
+    鎖也包住第一次建立 PaddleOCR，兩張照片同時進來時不會各建一份。
     """
 
     def __init__(self, scale: float = 1.0, word_boxes: bool = False) -> None:
@@ -112,8 +123,15 @@ class PaddleReader:
         self.word_boxes = word_boxes
         self.paddle: Any = None
         self.version = ""
+        self._lock = threading.Lock()
 
     def __call__(self, pixels: np.ndarray) -> OcrOutput:
+        """讀一張圖；同一個讀字器同時只讀一張，其他的排隊（原因見類別說明）。"""
+        with self._lock:
+            return self._read(pixels)
+
+    def _read(self, pixels: np.ndarray) -> OcrOutput:
+        """真正讀字：第一次先建立 PaddleOCR，再縮圖、交給 Paddle、整理成 OcrWord。"""
         if self.paddle is None:
             settings = dict(PADDLE_SETTINGS)
             rec_dir = os.environ.get(REC_MODEL_DIR_ENV)
@@ -305,3 +323,56 @@ def configured_version() -> str:
     if rec_dir:
         version += f"+rec:{os.path.basename(os.path.normpath(rec_dir))}"
     return f"{version}+scale{READ_SCALE:g}+wordbox+{FIELD_FIX_VERSION}"
+
+
+# ---------- 伺服器啟動暖機（組長 10/16） ----------
+# 兩個讀字器（正常辨識、找不到螢幕時讀整張照片）各自有一份 PaddleOCR，第一次讀字才載入模型：
+# 10/15 Mac 實測第一張真照片 37.6 秒、第一次用字推螢幕框 4.5 秒。伺服器啟動時先各讀一次，使用者的第一張照片就不用等。
+# 不能用空白圖、也不能走完整辨識流程：品質檢查會先擋下，根本沒跑到 Paddle（10/15 踩過）。
+
+_WARMUP: dict[str, Any] | None = None
+
+
+def _warmup_image() -> np.ndarray:
+    """暖機用的圖：白底黑字三行（跟 RTU 螢幕一樣的內容），讓找字、認字兩個模型都真的跑一次。"""
+    canvas = np.full((260, 900, 3), 255, np.uint8)
+    for row, text in enumerate(("UNIT RTU-02", "SAT 12.4 C", "ALARM E07")):
+        cv2.putText(canvas, text, (30, 70 + row * 75), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0), 3, cv2.LINE_AA)
+    return canvas
+
+
+def warm_up() -> dict[str, Any]:
+    """
+    兩個讀字器各讀暖機圖兩次：第一次是冷啟動（含載入模型），第二次是暖機後；秒數分開記。
+    回傳（也存起來給健康檢查看）：
+        status   ok：兩個都讀到字／no_text：有一個什麼字都沒讀到（不算暖機成功）／failed：Paddle 出錯（error 寫原因）
+        readers  {"default": {...}, "whole": {...}}，各自 cold_seconds、warm_seconds、words（第二次讀到幾個字）
+    出錯不往外丟：伺服器照樣啟動，之後的照片由改良版照原本規則退回 Tesseract。
+    """
+    global _WARMUP
+    readers: dict[str, dict[str, Any]] = {}
+    status: dict[str, Any] = {"status": "ok", "engine_version": None, "readers": readers}
+    try:   # 版本偵測、暖機圖、建立讀字器、讀字，任何一步出錯都記 failed（組長 #104 複查：原本版本偵測在 try 外）
+        status["engine_version"] = configured_version()
+        image = _warmup_image()
+        for name, get_reader in (("default", default_reader), ("whole", whole_photo_reader)):
+            reader = get_reader()
+            started = time.perf_counter()
+            reader(image)
+            cold = time.perf_counter() - started
+            started = time.perf_counter()
+            output = reader(image)
+            warm = time.perf_counter() - started
+            readers[name] = {"cold_seconds": round(cold, 3), "warm_seconds": round(warm, 3),
+                             "words": len(output.words)}
+            if not output.words:
+                status["status"] = "no_text"
+    except Exception as failure:  # 沒裝 Paddle、版本偵測失敗、模型檔壞了、記憶體不夠……
+        status.update(status="failed", error=f"{type(failure).__name__}: {failure}")
+    _WARMUP = status
+    return status
+
+
+def warmup_status() -> dict[str, Any] | None:
+    """最近一次暖機的結果（還沒暖機是 None）。"""
+    return _WARMUP
