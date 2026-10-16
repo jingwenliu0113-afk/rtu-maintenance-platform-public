@@ -6,7 +6,8 @@ M1 送出 M5 放進共用 notifications 表的狀態通知（tasks/M1 第 8 步�
   本機模擬器的案件放進 store.simulator_outbox，模擬器頁面看得到（不會打到真的 LINE）
 - 送到了：sent；送不出去：failed、attempts 加一、last_error 寫原因（只寫原因代號或 HTTP 狀態碼，不寫 token、LINE 使用者識別值）
 - failed 的之後可以重試，試滿 MAX_ATTEMPTS 次就不再試；內部報修頁開始的案件沒有 LINE 帳號，記一次 no_line_user 就不再試
-- 一筆一個交易，一筆出錯不影響其他筆；同時有兩個人按送出，SKIP LOCKED 讓同一筆只送一次
+- 一筆一個交易，一筆出錯不影響其他筆：那一筆另外記 failed（last_error 只寫錯誤種類），其餘照送，API 不會回 500；
+  同時有兩個人按送出，SKIP LOCKED 讓同一筆只送一次
 - LINE 收下了但回應沒收到、或寫回資料庫時中斷：重跑時會再送，所以每筆通知帶固定的 retry key
   （就是 notification_id，資料庫裡固定的 UUID）放在 X-Line-Retry-Key，LINE 會擋掉重複、回 409（當成送到）。
   模擬器照同一個規則：同一個 retry key 只收一次。LINE 的 retry key 只在 24 小時內有效
@@ -32,6 +33,8 @@ from app.modules.intake.store import store
 MODULE = "intake"
 MAX_ATTEMPTS = 5
 NO_LINE_USER = line_api.NO_LINE_USER
+# 送一筆時程式或資料庫出錯（例如寫回中斷）：last_error 寫「內部錯誤：錯誤種類」，不寫錯誤內容
+INTERNAL_ERROR = "內部錯誤"
 # 送出通知的防重複送出：同一個 key 只能用在「送出通知」（用在別的請求回 409，跟 case_state 一樣）
 _FINGERPRINT = hashlib.sha256(json.dumps({"operation": "intake_dispatch_notifications"}).encode("utf-8")).hexdigest()
 
@@ -44,7 +47,15 @@ def dispatch(actor: Actor = SYSTEM_AGENT, limit: int = 50) -> list[dict[str, str
             "SELECT notification_id::text FROM notifications "
             "WHERE delivery_status IN ('queued', 'failed') AND attempts < %s AND last_error IS DISTINCT FROM %s "
             "ORDER BY created_at LIMIT %s", (MAX_ATTEMPTS, NO_LINE_USER, limit))]
-    return [result for notification_id in ids if (result := _send_one(notification_id, actor, request_id))]
+    results = []
+    for notification_id in ids:
+        try:
+            result = _send_one(notification_id, actor, request_id)
+        except Exception as error:   # 一筆出錯不影響其他筆：這一筆記 failed，其餘繼續
+            result = _record_failure(notification_id, actor, request_id, error)
+        if result:
+            results.append(result)
+    return results
 
 
 def _send_one(notification_id: str, actor: Actor, request_id: str) -> dict[str, str] | None:
@@ -66,15 +77,44 @@ def _send_one(notification_id: str, actor: Actor, request_id: str) -> dict[str, 
             delivery = line_api.notify_reporter(line_user_id, case_code, label, link, retry_key)
         sent = delivery.status == "sent"
         status, error = ("sent", None) if sent else ("failed", delivery.detail or delivery.status)
-
-        conn.execute("SELECT 1 FROM cases WHERE case_id = %s FOR UPDATE", (case_id,))   # 寫稽核紀錄前先鎖案件
-        conn.execute("UPDATE notifications SET delivery_status = %s, attempts = attempts + 1, last_error = %s, "
-                     "updated_at = now() WHERE notification_id = %s", (status, error, notification_id))
-        audit.append(conn, MODULE, audit.new_event(
-            case_id, "send_notification", actor, {"delivery_status": before_status, "attempts": attempts},
-            {"delivery_status": status, "attempts": attempts + 1, "last_error": error}, request_id,
-            details={"notification_id": notification_id, "status_label": label, "channel": channel or "internal_web"}))
+        _write_back(conn, notification_id, case_id, label, channel, before_status, attempts, status, error,
+                    actor, request_id)
     return {"notification_id": notification_id, "status": status, "detail": delivery.detail or ""}
+
+
+def _record_failure(notification_id: str, actor: Actor, request_id: str, error: Exception) -> dict[str, str]:
+    """
+    送這一筆時出錯（例如寫回資料庫中斷）：那個交易已經整個復原，另外開一個交易記 failed、attempts 加一。
+    LINE 可能已經收下了，下次重試帶同一個 retry key，LINE 會擋掉重複。
+    連這一步都記不起來（例如資料庫連不上）：只在結果裡回報失敗，通知留在原本的狀態，下次照樣重試。
+    """
+    reason = f"{INTERNAL_ERROR}：{type(error).__name__}"
+    try:
+        with db.connect() as conn, conn.transaction():
+            row = conn.execute(
+                "SELECT n.case_id::text, n.status_label, u.channel, n.delivery_status, n.attempts FROM notifications n "
+                "LEFT JOIN intake_line_users u ON u.case_id = n.case_id "
+                "WHERE n.notification_id = %s AND n.delivery_status <> 'sent' FOR UPDATE OF n SKIP LOCKED",
+                (notification_id,)).fetchone()
+            if row is not None:
+                case_id, label, channel, before_status, attempts = row
+                _write_back(conn, notification_id, case_id, label, channel, before_status, attempts, "failed", reason,
+                            actor, request_id)
+    except Exception:   # 記不起來就只回報這一筆失敗，不讓整批中斷
+        pass
+    return {"notification_id": notification_id, "status": "failed", "detail": reason}
+
+
+def _write_back(conn, notification_id: str, case_id: str, label: str, channel: str | None, before_status: str,
+                attempts: int, status: str, error: str | None, actor: Actor, request_id: str) -> None:
+    """更新送達狀態、attempts 加一，寫一筆稽核紀錄（不含 LINE 使用者識別值），在呼叫端的交易裡。"""
+    conn.execute("SELECT 1 FROM cases WHERE case_id = %s FOR UPDATE", (case_id,))   # 寫稽核紀錄前先鎖案件
+    conn.execute("UPDATE notifications SET delivery_status = %s, attempts = attempts + 1, last_error = %s, "
+                 "updated_at = now() WHERE notification_id = %s", (status, error, notification_id))
+    audit.append(conn, MODULE, audit.new_event(
+        case_id, "send_notification", actor, {"delivery_status": before_status, "attempts": attempts},
+        {"delivery_status": status, "attempts": attempts + 1, "last_error": error}, request_id,
+        details={"notification_id": notification_id, "status_label": label, "channel": channel or "internal_web"}))
 
 
 def _to_simulator(line_user_id: str, case_code: str, label: str, link: str, retry_key: str) -> line_api.Delivery:

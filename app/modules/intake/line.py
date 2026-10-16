@@ -10,11 +10,13 @@ LINE 上只能做這幾件事（docs/01 第 3 節第 7–8 點、第 5.5 節）�
 不會出現設備、地點、故障描述或任何報修內容。LINE 使用者識別值只存在案件紀錄裡（之後送通知要用），
 不放進回應、畫面或一般日誌；要辨認時用 user_tag（雜湊後的前 8 碼）。
 同一個 LINE 事件（webhookEventId）重送，回傳第一次的結果，不會開出兩個案件。
-回覆有沒有送到另外記（reply_sent／mark_reply_sent）：上次沒送到的事件重送時，回覆要再送一次。
+去重存在共用的 idempotency_keys（伺服器重開也記得）：佔住事件和建立案件在同一個交易，同時收到兩次也只建一個。
+回覆有沒有送到也記在同一筆（reply_sent／mark_reply_sent）：上次沒送到的事件重送時，回覆要再送一次。
 要求越權或取得內部資料的訊息：不照做（連「查詢」也不回狀態），回一般說明，另外記一筆去識別的安全事件。
 """
 
 import hashlib
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -22,6 +24,9 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from psycopg.types.json import Jsonb
+
+from app.common import db
 from app.common.auth import SYSTEM_AGENT
 from app.modules.intake.rules import INJECTION
 from app.modules.intake.store import CaseRecord, store
@@ -56,6 +61,9 @@ TEMPLATES = {
 Action = Literal["case_created", "status", "not_found", "help", "no_media", "welcome", "ignored"]
 
 _CODE = re.compile(r"[2-9A-HJKMNP-Z]{6}")
+# LINE 事件去重：共用 idempotency_keys 的一筆（actor 是系統、key 是事件 ID），response 存第一次的結果和回覆送到沒
+_EVENT_ACTOR = SYSTEM_AGENT.actor_id
+_EVENT_FINGERPRINT = hashlib.sha256(json.dumps({"operation": "intake_line_event"}).encode("utf-8")).hexdigest()
 MEDIA_TYPES = {"image", "video", "audio", "file"}
 
 
@@ -136,7 +144,7 @@ def build_notification(case_code: str, label: str, link: str) -> list[dict[str, 
                                                                 link=with_base_url(link))}]
 
 
-def _decide(item: LineInput, channel: str) -> tuple[Action, CaseRecord | None]:
+def _decide(item: LineInput, channel: str, conn) -> tuple[Action, CaseRecord | None]:
     if item.event_type == "follow":
         return "welcome", None
     if item.event_type != "message":
@@ -147,7 +155,7 @@ def _decide(item: LineInput, channel: str) -> tuple[Action, CaseRecord | None]:
         return "help", None      # 貼圖、位置……
     if item.text == START_COMMAND:
         return "case_created", store.create(None, actor=SYSTEM_AGENT, request_id=item.event_id,
-                                            line_user_id=item.line_user_id, channel=channel)
+                                            line_user_id=item.line_user_id, channel=channel, conn=conn)
     if item.text.startswith(STATUS_COMMAND):
         code = _CODE.search(item.text[len(STATUS_COMMAND):].upper())
         record = store.get_by_code(code.group(0)) if code else None
@@ -174,33 +182,48 @@ def _security_event(item: LineInput) -> dict[str, str] | None:
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
+def _event_key(event_id: str) -> str:
+    return f"line-event:{event_id}"
+
+
 def handle(item: LineInput, channel: str) -> dict[str, Any]:
     """
     處理一個 LINE 事件，回傳要回覆的內容。同一個事件 ID 重送：回傳第一次的結果，duplicate=true。
-    回傳的內容不含 LINE 使用者識別值，也不含任何報修內容。
+    先在共用的 idempotency_keys 佔住這個事件，建立案件、存結果都在同一個交易（同時收到兩次，第二次等第一次做完）。
+    回傳和存下的內容不含 LINE 使用者識別值，也不含任何報修內容。
     越權請求不照做、回一般說明，另外記成安全事件；重送的事件不會重複記。
     """
-    with store.memory_lock:
-        previous = store.line_events.get(item.event_id)
-        if previous is not None:
-            return {**previous, "duplicate": True}
+    with db.connect() as conn, conn.transaction():
+        claimed = conn.execute(
+            "INSERT INTO idempotency_keys (actor_id, idempotency_key, fingerprint) VALUES (%s, %s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING 1", (_EVENT_ACTOR, _event_key(item.event_id), _EVENT_FINGERPRINT)).fetchone()
+        if not claimed:
+            saved = conn.execute("SELECT response FROM idempotency_keys WHERE actor_id = %s AND idempotency_key = %s",
+                                 (_EVENT_ACTOR, _event_key(item.event_id))).fetchone()
+            return {**saved[0]["result"], "duplicate": True}
         security = _security_event(item)
-        action, record = ("help", None) if security else _decide(item, channel)
+        action, record = ("help", None) if security else _decide(item, channel, conn)
         result = {"event_id": item.event_id, "duplicate": False, "action": action,
                   "replies": build_replies(action, record), "user": user_tag(item.line_user_id)}
         if security:
-            store.line_security_events.append(security)
+            with store.memory_lock:
+                store.line_security_events.append(security)
             result["security_event"] = {"type": security["type"], "reason": security["reason"]}
-        store.line_events[item.event_id] = result
+        conn.execute("UPDATE idempotency_keys SET status_code = 200, response = %s "
+                     "WHERE actor_id = %s AND idempotency_key = %s",
+                     (Jsonb({"result": result, "reply_sent": False}), _EVENT_ACTOR, _event_key(item.event_id)))
         return result
 
 
 def reply_sent(event_id: str) -> bool:
     """這個事件的回覆是不是已經送到 LINE。"""
-    with store.memory_lock:
-        return event_id in store.line_replies_sent
+    with db.connect() as conn:
+        row = conn.execute("SELECT response->'reply_sent' FROM idempotency_keys "
+                           "WHERE actor_id = %s AND idempotency_key = %s", (_EVENT_ACTOR, _event_key(event_id))).fetchone()
+    return bool(row and row[0])
 
 
 def mark_reply_sent(event_id: str) -> None:
-    with store.memory_lock:
-        store.line_replies_sent.add(event_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE idempotency_keys SET response = jsonb_set(response, '{reply_sent}', 'true') "
+                     "WHERE actor_id = %s AND idempotency_key = %s", (_EVENT_ACTOR, _event_key(event_id)))
