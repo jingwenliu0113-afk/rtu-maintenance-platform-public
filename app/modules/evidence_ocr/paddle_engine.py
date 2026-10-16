@@ -27,6 +27,7 @@ paddleocr 要到真的讀字時才 import，沒裝 Paddle 的環境照樣能跑�
 
 import os
 import re
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -102,6 +103,11 @@ class PaddleReader:
     """
     讀字函式（跟 run_tesseract 一樣：給圖、回 OcrOutput）。
     PaddleOCR 只在第一次呼叫時建立一次，之後重複使用（模型先載入好；第一次載入的時間由評估的暖機那一張吸收）。
+
+    同一個讀字器一次只讓一張圖讀（self._lock）：網站同時收到好幾張照片時，FastAPI 會用好幾個執行緒同時呼叫這裡，
+    但同一份 PaddleOCR 不能同時讀兩張圖。10/16 在 Windows 實測 4 個執行緒同時讀 40 次：2 次丟 IndexError、
+    11 次讀出的字跟單獨讀時不一樣（不會報錯，等於悄悄讀錯）。加鎖後排隊讀，40 次全部跟單獨讀一樣。
+    鎖也包住第一次建立 PaddleOCR，兩張照片同時進來時不會各建一份。
     """
 
     def __init__(self, scale: float = 1.0, word_boxes: bool = False) -> None:
@@ -117,8 +123,15 @@ class PaddleReader:
         self.word_boxes = word_boxes
         self.paddle: Any = None
         self.version = ""
+        self._lock = threading.Lock()
 
     def __call__(self, pixels: np.ndarray) -> OcrOutput:
+        """讀一張圖；同一個讀字器同時只讀一張，其他的排隊（原因見類別說明）。"""
+        with self._lock:
+            return self._read(pixels)
+
+    def _read(self, pixels: np.ndarray) -> OcrOutput:
+        """真正讀字：第一次先建立 PaddleOCR，再縮圖、交給 Paddle、整理成 OcrWord。"""
         if self.paddle is None:
             settings = dict(PADDLE_SETTINGS)
             rec_dir = os.environ.get(REC_MODEL_DIR_ENV)

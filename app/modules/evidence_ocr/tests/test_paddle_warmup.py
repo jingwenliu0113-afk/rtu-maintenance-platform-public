@@ -197,3 +197,37 @@ def test_live_warm_up_really_reads_text(monkeypatch):
     for reader in status["readers"].values():
         assert reader["words"] >= 3
         assert reader["warm_seconds"] < reader["cold_seconds"]
+
+
+def test_reader_reads_one_image_at_a_time(monkeypatch, fresh_readers):
+    """
+    網站同時收到好幾張照片（FastAPI 多個執行緒）：同一個讀字器不能讓 Paddle 同時讀兩張圖。
+    10/16 實測真的 Paddle 共用時會丟 IndexError、或悄悄讀出不一樣的字；這裡用假的 Paddle 記錄有沒有重疊。
+    """
+    import threading
+    import time as clock
+    from concurrent.futures import ThreadPoolExecutor
+
+    state = {"inside": 0, "overlap": False}
+    guard = threading.Lock()
+    original_predict = WarmFakePaddle.predict
+
+    def slow_predict(self, image, return_word_box=False):
+        with guard:
+            state["inside"] += 1
+            state["overlap"] |= state["inside"] > 1
+        clock.sleep(0.01)
+        try:
+            return original_predict(self, image, return_word_box)
+        finally:
+            with guard:
+                state["inside"] -= 1
+
+    monkeypatch.setattr(WarmFakePaddle, "predict", slow_predict)
+    reader = paddle_engine.default_reader()
+    image = np.zeros((40, 100, 3), np.uint8)
+    with ThreadPoolExecutor(4) as pool:
+        outputs = list(pool.map(lambda _: reader(image), range(12)))
+    assert not state["overlap"]
+    assert len(WarmFakePaddle.created) == 1                  # 同時進來也只建立一份 PaddleOCR
+    assert all(output.raw_text == outputs[0].raw_text for output in outputs)
