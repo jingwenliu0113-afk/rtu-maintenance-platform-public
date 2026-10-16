@@ -245,3 +245,71 @@ def test_formal_release_is_not_overwritten_but_drafts_are(tmp_path, monkeypatch)
     assert (tmp_path / "draft-1" / "manifest.yaml").is_file()
     assert release_manifest.main(["v1.0-demo", "--created-by", "組長"]) == 0
     assert release_manifest.main(["v1.0-demo", "--created-by", "組長"]) == 1, "正式版本寫好就不能覆蓋"
+
+
+# ---------- M2 選 Paddle 時（組長 10/16：manifest 要記實際引擎、備援、模型與門檻） ----------
+
+PADDLE_PACKAGES = {"paddlepaddle": "3.3.1", "paddleocr": "3.7.0", "paddlex": "3.7.2"}
+
+
+def paddle_m2(monkeypatch, tmp_path, packages=PADDLE_PACKAGES, with_models=True):
+    """選 Paddle 產生 manifest：套件版本用假的（不用真的裝 Paddle），模型資料夾放在暫存區。"""
+    monkeypatch.setattr(release_manifest, "_package_version", lambda name: packages.get(name))
+    monkeypatch.setenv("PADDLE_PDX_CACHE_HOME", str(tmp_path))
+    monkeypatch.delenv("RTU_PADDLE_MODEL_DIR", raising=False)
+    monkeypatch.delenv("RTU_PADDLE_REC_MODEL_DIR", raising=False)
+    if with_models:
+        for name in ("PP-OCRv6_small_det", "PP-OCRv6_small_rec"):
+            folder = tmp_path / "official_models" / name
+            folder.mkdir(parents=True)
+            (folder / "inference.json").write_text(name, encoding="utf-8")
+    return release_manifest.build("draft-test", "組長", run=tesseract_says("tesseract 5.5.3"), ocr_engine="paddle")["models"]["m2"]
+
+
+def test_m2_paddle_model_version_matches_the_module(monkeypatch, tmp_path):
+    """選 Paddle：model_version 跟 M2 Paddle 模式實際寫的一樣（引擎那一段＝paddle_engine.configured_version，門檻 thr-e9b-1）。"""
+    from app.modules.evidence_ocr import improved, paddle_engine
+
+    monkeypatch.setattr(paddle_engine, "paddle_version", lambda: "paddleocr-3.7.0")
+    m2 = paddle_m2(monkeypatch, tmp_path)
+    assert m2["ocr_engine_selected"] == "paddle"
+    assert m2["model_version"] == improved.build_model_version(
+        paddle_engine.configured_version(), improved.load_thresholds(improved.PADDLE_THRESHOLDS_FILE), None)
+    assert m2["components"]["thresholds"]["version"] == "thr-e9b-1"
+    assert m2["components"]["quality"] == improved.PADDLE_QUALITY_VERSION
+    assert m2["components"]["screen_fallback"] == improved.TEXT_SCREEN_VERSION
+    assert m2["paddle"]["packages"] == PADDLE_PACKAGES
+
+
+def test_m2_paddle_records_the_tesseract_fallback(monkeypatch, tmp_path):
+    """Paddle 出錯時整張改走 Tesseract：備援的版本字串跟 M2 退回時寫的一樣（引擎那一段多 +fallback）。"""
+    from app.modules.evidence_ocr import improved
+
+    m2 = paddle_m2(monkeypatch, tmp_path)
+    assert m2["fallback"]["model_version"] == improved.build_model_version("tesseract-5.5.3+fallback", improved.load_thresholds())
+    assert m2["fallback"]["thresholds"]["version"] == improved.load_thresholds().version
+
+
+def test_m2_paddle_model_files_are_hashed(monkeypatch, tmp_path):
+    """找字、認字兩個模型資料夾都記雜湊；換了模型檔，雜湊就不同。"""
+    m2 = paddle_m2(monkeypatch, tmp_path)
+    det, rec = m2["paddle"]["models"]["detection"], m2["paddle"]["models"]["recognition"]
+    assert det["name"] == "PP-OCRv6_small_det" and rec["name"] == "PP-OCRv6_small_rec"
+    assert len(det["sha256"]) == 64 and det["sha256"] != rec["sha256"]
+    assert m2["paddle"]["environment_lock"]["path"] == "requirements-paddle-server.txt"
+
+
+def test_m2_paddle_without_packages_or_models_is_marked(monkeypatch, tmp_path):
+    """這個環境沒裝 Paddle、或模型還沒下載：寫「待補」，不猜版本。"""
+    m2 = paddle_m2(monkeypatch, tmp_path, packages={}, with_models=False)
+    assert m2["model_version"].startswith("待補")
+    assert m2["paddle"]["models"]["detection"].startswith("待補")
+
+
+def test_m2_engine_follows_rtu_ocr_engine(monkeypatch):
+    """沒指定時跟 M2 一樣看環境變數 RTU_OCR_ENGINE：設 paddle 才是 Paddle，其他都是 Tesseract。"""
+    monkeypatch.delenv("RTU_OCR_ENGINE", raising=False)
+    assert m2_of(tesseract_says("tesseract 5.5.3"))["ocr_engine_selected"] == "tesseract"
+    monkeypatch.setenv("RTU_OCR_ENGINE", "paddle")
+    assert release_manifest.build("draft-test", "組長", run=tesseract_says("tesseract 5.5.3"))["models"]["m2"][
+        "ocr_engine_selected"] == "paddle"
