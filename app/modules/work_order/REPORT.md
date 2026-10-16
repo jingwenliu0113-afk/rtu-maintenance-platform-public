@@ -71,7 +71,7 @@ p95 都用 nearest-rank。
 ### 5.1 真上游 development 試跑（2026-10-13，正式 Mac）
 
 工具：`real_compare.py`（#90）；結果檔：`comparison/20261013T032030Z_real_development.json`（v1）、
-`comparison/20261013T155252Z_real_development.json`（v2）。兩次都只跑 development 19 案（配對檔 `real_pairs.json`），不碰鎖定組。
+`comparison/20261013T155252Z_real_development.json`（v2）。兩次都只跑 development 19 案（配對檔 `comparison/real_upstream_cases.json`），不碰鎖定組。
 上游：M1 規則版（資料集第一句＋模擬追問，5 案的對話有改取，見配對檔）、M3 凍結模型（2 小時時窗）、M4 AI 版（`rtu-kb-v2-8b27bab2`）；
 M3 判斷：感測偏移 14、風門卡住 2、看不出來 3，其中低信心 15；M4：有依據 12、證據不足 7。沒有 M2 照片。
 
