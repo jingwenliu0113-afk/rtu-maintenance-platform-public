@@ -41,6 +41,7 @@ import json
 import platform
 import statistics
 import time
+import urllib.error
 from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -120,6 +121,21 @@ def check_model(transport: llm.Transport) -> None:
         raise SystemExit(f"{llm.ACTIVE_MODEL} 的 digest 跟選型時不一樣，不能比")
 
 
+def _generation_aborted(error: llm.LLMUnavailable) -> str | None:
+    """
+    Ollama 回 HTTP 500（有回應，是生成途中出錯，例如 0.40 版遇到重複字元太多會回
+    "prediction aborted, token repeat limit reached"）→ 回傳 Ollama 給的錯誤文字；連不上、逾時（沒有 HTTP 回應）回 None。
+    """
+    cause = error.__cause__
+    if not isinstance(cause, urllib.error.HTTPError) or cause.code != 500:
+        return None
+    try:
+        body = cause.read().decode("utf-8", "replace")
+        return str(json.loads(body).get("error") or body)[:300]
+    except (OSError, ValueError, AttributeError):
+        return "沒有錯誤內容"
+
+
 def call_model(transport: llm.Transport, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
     """呼叫一次，回傳 {data, raw, problems, ms, repaired, attempts}。不合格最多叫模型修一次。"""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
@@ -127,10 +143,19 @@ def call_model(transport: llm.Transport, system: str, prompt: str, schema: dict[
     result: dict[str, Any] = {"data": None, "raw": "", "problems": [], "repaired": False, "attempts": 0}
     for attempt in (1, 2):
         result["attempts"] = attempt
-        response = transport.post("/api/chat", {
-            "model": llm.ACTIVE_MODEL, "messages": messages, "stream": False, "think": False, "format": schema,
-            "options": {**llm.OPTIONS, "num_predict": NUM_PREDICT}, "keep_alive": -1,
-        }, TIMEOUT_SECONDS)
+        try:
+            response = transport.post("/api/chat", {
+                "model": llm.ACTIVE_MODEL, "messages": messages, "stream": False, "think": False, "format": schema,
+                "options": {**llm.OPTIONS, "num_predict": NUM_PREDICT}, "keep_alive": -1,
+            }, TIMEOUT_SECONDS)
+        except llm.LLMUnavailable as error:
+            aborted = _generation_aborted(error)
+            if aborted is None:
+                raise   # 真的連不上：整批停下
+            # Ollama 有回應、但這一筆生成途中被中止（10/16 Mac 實測：token repeat limit）：記成這一筆失敗，
+            # 同樣的輸入（溫度 0、固定 seed）會再重複一次，所以不叫模型修
+            result["problems"] = [f"模型生成中止（Ollama 回 500：{aborted}）"]
+            break
         message = response.get("message") or {}
         raw = message.get("content") or ""
         result["raw"] = raw

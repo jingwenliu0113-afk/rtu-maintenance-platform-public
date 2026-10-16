@@ -41,6 +41,8 @@ class FakeOllama:
         assert path == "/api/chat"
         self.requests.append(payload)
         output = self.outputs.pop(0)
+        if isinstance(output, Exception):   # 模擬 Ollama 出錯
+            raise output
         return {"message": {"content": output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)}}
 
 
@@ -251,3 +253,42 @@ def test_rescore_stops_on_a_truncated_old_result_instead_of_skipping_it():
     with pytest.raises(gemma_offline.RescoreError) as error:
         gemma_offline.rescore(saved, [PERFECT])
     assert "M1-101" in str(error.value) and "無法重算" in str(error.value)
+
+
+
+# ---------- 組長 10/16 Mac 實測：Ollama 0.40.3 生成中止（token repeat limit） ----------
+
+def ollama_error(code: int, body: str) -> llm.LLMUnavailable:
+    """跟 llm.OllamaTransport 一樣：HTTP 錯誤包成 LLMUnavailable（原本的 HTTPError 在 __cause__）。"""
+    import io
+    import urllib.error
+
+    cause = urllib.error.HTTPError("http://127.0.0.1:11434/api/chat", code, "Internal Server Error", {},
+                                   io.BytesIO(body.encode("utf-8")))
+    error = llm.LLMUnavailable("連不上本機的模型服務（Ollama）", code="LLM_UNAVAILABLE")
+    error.__cause__ = cause
+    return error
+
+
+def test_generation_aborted_by_ollama_is_a_failed_case_not_a_crash():
+    """
+    Ollama 在生成途中中止、回 500（10/16 Mac 實測 M1-074：prediction aborted, token repeat limit reached）：
+    是這一筆的模型輸出失敗，照 docs/01 第 5.3 節記成失敗案例、原因寫進 schema_problems，其他案件照跑；不是整批停掉。
+    （同樣的輸入、溫度 0、固定 seed 會再重複一次，所以不再叫模型修。）
+    """
+    aborted = ollama_error(500, '{"error":"prediction aborted, token repeat limit reached"}')
+    fake = FakeOllama(aborted, good_output())
+    result = gemma_offline.run([PERFECT, PERFECT], transport=fake)
+    first, second = result["per_case"]
+    assert first["failed"] is True and first["attempts"] == 1
+    assert "token repeat limit reached" in first["schema_problems"][0]
+    assert second["failed"] is False
+    assert result["metrics"]["failures"] == 1 and len(fake.requests) == 2
+
+
+def test_ollama_really_unreachable_still_stops_the_run():
+    """真的連不上（沒有 HTTP 回應）就整批停下，不能把每一筆都記成失敗、算出一個沒意義的分數。"""
+    unreachable = llm.LLMUnavailable("連不上本機的模型服務（Ollama）", code="LLM_UNAVAILABLE")
+    unreachable.__cause__ = ConnectionRefusedError(61, "Connection refused")
+    with pytest.raises(llm.LLMUnavailable):
+        gemma_offline.run([PERFECT], transport=FakeOllama(unreachable))
