@@ -880,3 +880,19 @@ def test_the_runner_records_the_real_final_exit_code(tmp_path, monkeypatch, outc
     assert exited.value.code == code
     [record] = [json.loads(line) for line in (tmp_path / acceptance_evidence.BATCHES).read_text(encoding="utf-8").splitlines()]
     assert (record["kind"], record["batch"], record["exit_code"]) == ("exit", "b1", code)
+
+
+def test_committed_development_warning_validation_is_reproducible(tmp_path):
+    """
+    提交的 development 驗證報告（v2 開發組 20261013T155252Z）用現在的對照表、情境檔重算要一模一樣（只有驗證時間不同），
+    兩種方法各 19 份都符合對照表（漏掉 0、多加 0）。固定（--freeze）前有人改了對照表或情境檔，這裡就會看出來。
+    只讀結果檔，不用資料庫、不產生建議。
+    """
+    run = acceptance.OUTPUT_DIR / "20261013T155252Z_real_development.json"
+    committed = json.loads((acceptance.OUTPUT_DIR / f"{run.stem}_warning_table.json").read_text(encoding="utf-8"))
+    again = json.loads(acceptance.validate_warnings(run, tmp_path).read_text(encoding="utf-8"))
+    assert {key: value for key, value in again.items() if key != "validated_at"} == \
+        {key: value for key, value in committed.items() if key != "validated_at"}
+    for method in ("rule_baseline", "llm"):
+        summary = again["summary"][method]
+        assert (summary["graded"], summary["ok"], sum(summary["missing"].values()), sum(summary["extra"].values())) == (19, 19, 0, 0)
