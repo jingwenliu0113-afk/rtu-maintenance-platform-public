@@ -1,0 +1,82 @@
+{
+  "run": "20261013T155252Z_real_development.json",
+  "summarized_at": "2026-10-17T15:37:42+00:00",
+  "complete": true,
+  "reviewed": 38,
+  "total": 38,
+  "definition": "修改比例＝主管真的改了的欄位數 ÷（審了的份數 × 5 個欄位）。標題、優先級、說明、建議處置、安全提醒各算一個欄位；多了空白、換行格式不同不算修改。",
+  "methods": {
+    "rule_baseline": {
+      "planned": 19,
+      "reviewed": 19,
+      "not_reviewed": [],
+      "changed_fields": 0,
+      "edit_ratio": 0.0,
+      "no_change": 19,
+      "by_field": {},
+      "reasons": []
+    },
+    "llm": {
+      "planned": 19,
+      "reviewed": 19,
+      "not_reviewed": [],
+      "changed_fields": 9,
+      "edit_ratio": 0.095,
+      "no_change": 13,
+      "by_field": {
+        "safety_notes": 6,
+        "title": 3
+      },
+      "reasons": [
+        {
+          "case": "M5-REAL-DEV-06",
+          "field": "safety_notes",
+          "reason": "未回報安全疑慮不等於現場已查核沒有風險；改為現場風險待確認，保留既有SOP提醒。"
+        },
+        {
+          "case": "M5-REAL-DEV-07",
+          "field": "safety_notes",
+          "reason": "未回報安全疑慮不等於現場已查核沒有風險；改為現場風險待確認，保留既有SOP提醒。"
+        },
+        {
+          "case": "M5-REAL-DEV-11",
+          "field": "safety_notes",
+          "reason": "未回報安全疑慮不等於現場已查核沒有風險；改為現場風險待確認，保留既有SOP提醒。"
+        },
+        {
+          "case": "M5-REAL-DEV-12",
+          "field": "title",
+          "reason": "故障分析明示低信心，不能將推測寫成確定因果；改以報修症狀描述並註明原因待確認。"
+        },
+        {
+          "case": "M5-REAL-DEV-12",
+          "field": "safety_notes",
+          "reason": "未回報安全疑慮不等於現場已查核沒有風險；改為現場風險待確認，保留既有SOP提醒。"
+        },
+        {
+          "case": "M5-REAL-DEV-14",
+          "field": "title",
+          "reason": "故障分析明示低信心，不能將推測寫成確定因果；改以報修症狀描述並註明原因待確認。"
+        },
+        {
+          "case": "M5-REAL-DEV-14",
+          "field": "safety_notes",
+          "reason": "未回報安全疑慮不等於現場已查核沒有風險；改為現場風險待確認，保留既有SOP提醒。"
+        },
+        {
+          "case": "M5-REAL-DEV-16",
+          "field": "title",
+          "reason": "故障分析明示低信心，不能將推測寫成確定因果；改以報修症狀描述並註明原因待確認。"
+        },
+        {
+          "case": "M5-REAL-DEV-16",
+          "field": "safety_notes",
+          "reason": "未回報安全疑慮不等於現場已查核沒有風險；改為現場風險待確認，保留既有SOP提醒。"
+        }
+      ]
+    }
+  },
+  "reviewers": [
+    "supervisor_a"
+  ]
+}

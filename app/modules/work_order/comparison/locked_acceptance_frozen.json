@@ -1,0 +1,74 @@
+{
+  "frozen_at": "2026-10-17T15:38:57+00:00",
+  "table_version": "m5-warning-table-v1",
+  "m5_prompt_version": "m5-agent-prompt-v2",
+  "files": {
+    "app/modules/work_order/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "app/modules/work_order/acceptance.py": {
+      "sha256": "cf25f34ffdab0e27033747018119e53ca9c67937b8c2a4929272dbec6fe1f182"
+    },
+    "app/modules/work_order/acceptance_evidence.py": {
+      "sha256": "063b3b62617176a796de3b1176264075a14ba3f514b43364655ab70a251b5a7e"
+    },
+    "app/modules/work_order/agent.py": {
+      "sha256": "f524b92cea9f6462707b8228ea037b1348bb1c56a0487308bf54f72e03c85af7"
+    },
+    "app/modules/work_order/baseline.py": {
+      "sha256": "83790ca39bf9683f20365896398f81ae80d72d256195388cde946df974f7c3b5"
+    },
+    "app/modules/work_order/compare.py": {
+      "sha256": "305e8e2aa8eef61905bd55232b00e64f344815c94c7ea95fcd81447577f9585c"
+    },
+    "app/modules/work_order/demo.py": {
+      "sha256": "53a70217efb7ef9104073f6433fb670dfd472220aaa1d3f25138034e7dc07283"
+    },
+    "app/modules/work_order/notifications.py": {
+      "sha256": "9c826ed880cf1618b2322d0b77f3850a33ccdff53293f361ff764e3082c2adae"
+    },
+    "app/modules/work_order/pages.py": {
+      "sha256": "7010cbb89fedc12a0f4cb4f0ee3872e2b195eaeb964f2539cc6b1cb37e60687d"
+    },
+    "app/modules/work_order/real_compare.py": {
+      "sha256": "ea3a3ee65034ddfb38ed0b9e7ea022ac86adee34c8dd1a406600aef255e1b509"
+    },
+    "app/modules/work_order/review.py": {
+      "sha256": "062c9fb67863bc3e2754f4c08b921937ea91432ac27a69208ac0f0d18908f2fd"
+    },
+    "app/modules/work_order/router.py": {
+      "sha256": "d53b419e19fd71c1def047c3490bcfdc42bd9a431ed4c75bcce3a9b6c44eb0eb"
+    },
+    "app/modules/work_order/state_machine.py": {
+      "sha256": "497658e7f590554677d9246e0696b57d4e94c221d5495bb82045f9283991b774"
+    },
+    "app/modules/work_order/store.py": {
+      "sha256": "09bd73f9cd0873330946fc893e0c3cb084122071d77af62b9eb75f85833791db"
+    },
+    "app/modules/work_order/upstream.py": {
+      "sha256": "dfd781ed92f0723cca7a10b88d7b93de74e25a36597c52c59b88357140fa5344"
+    },
+    "app/modules/work_order/warning_table.py": {
+      "sha256": "ab71f6107fbbb52fc8e045514d35b2a3f539d0e10e03551a6195a7f75f335a2b"
+    },
+    "app/modules/work_order/tests/conftest.py": {
+      "sha256": "8cdf747d1dae0e117b16a492fa48859c190aa35a509e76c8f9041a12b045b858"
+    },
+    "app/modules/work_order/tests/test_scenarios.py": {
+      "sha256": "4c00a7416f42989d1e6896ddb94683484a9d687ce7a57d013fbe5d6e9a41b98c"
+    },
+    "app/modules/intake/evaluate.py": {
+      "sha256": "5993f8b89a5c66089b40a51e255507ced48ecb3a9faad5c23b5fb102e477d646"
+    },
+    "data_factory/releases/draft-v001/m5/scenarios.jsonl": {
+      "sha256": "be5cd1297340f89da36ef9f60ca56b3e7eddc3cb71af62b51c46d303805871f0"
+    }
+  },
+  "warning_validation": {
+    "name": "20261013T155252Z_real_development_warning_table.json",
+    "sha256": "80c85e0d70893f8637eb06a558d21a5398d6c684050a6504410859ec6ff0cc83",
+    "run": "20261013T155252Z_real_development.json",
+    "table_sha256": "ab71f6107fbbb52fc8e045514d35b2a3f539d0e10e03551a6195a7f75f335a2b"
+  },
+  "note": "組長固定 M5 鎖定驗收的版本與評分方式；之後這些檔案有改，正式驗收就不跑"
+}
