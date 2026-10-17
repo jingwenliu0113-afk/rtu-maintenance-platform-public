@@ -36,7 +36,7 @@ from app.web.pages import pages as integration_pages
 async def lifespan(app: FastAPI):
     """
     伺服器啟動時要先做的事。
-    M2 用 PaddleOCR（RTU_OCR_ENGINE=paddle）時，先把兩個讀字器暖機（載入模型、各讀一次），使用者的第一張照片才不用等模型載入；
+    M2 用 PaddleOCR（預設，組長 2026-10-17 定案；RTU_OCR_ENGINE=tesseract 才不用）時，先把兩個讀字器暖機（載入模型、各讀一次），使用者的第一張照片才不用等模型載入；
     結果印在終端機，健康檢查（/api/v1/health 的 ocr）也看得到。Tesseract 模式不用暖機。
     """
     if evidence_ocr_improved.ocr_engine_choice() == "paddle":

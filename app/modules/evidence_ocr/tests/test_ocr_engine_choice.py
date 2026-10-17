@@ -1,6 +1,7 @@
 """
-讀字引擎設定 RTU_OCR_ENGINE（improved.ocr_engine_choice）：沒設照舊 Tesseract；設 paddle 改用 Paddle 和它的設定
-（不重認、模糊門檻 0.30、Paddle 門檻檔、找不到螢幕時用字推螢幕框）。Paddle 用假的，不需要裝。
+讀字引擎設定 RTU_OCR_ENGINE（improved.ocr_engine_choice）：組長 2026-10-17 定案預設 Paddle（acceptance-v002-run1 五條切換成立），
+沒設就用 Paddle 和它的設定（不重認、模糊門檻 0.30、Paddle 門檻檔、找不到螢幕時用字推螢幕框）；明確設 tesseract 才用 Tesseract
+（故障備援、沒裝 Paddle 的電腦）。Paddle 用假的，不需要裝。
 
     pytest app/modules/evidence_ocr/tests/test_ocr_engine_choice.py -q
 """
@@ -37,18 +38,28 @@ def run(photo=None, **kwargs):
     return improved.run_improved(photo, evidence_id="e-1", sha256="abc", **kwargs)
 
 
-def test_engine_defaults_to_tesseract(monkeypatch):
+def test_engine_defaults_to_paddle(monkeypatch):
+    """組長 10/17 定案：沒設（或空白）預設 Paddle；只有明確寫 tesseract 才用 Tesseract；其他值照預設。"""
     monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
-    assert improved.ocr_engine_choice() == "tesseract"
-    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "something-else")
-    assert improved.ocr_engine_choice() == "tesseract"
-    monkeypatch.setenv(improved.OCR_ENGINE_ENV, " Paddle ")
     assert improved.ocr_engine_choice() == "paddle"
+    for value, engine in (("", "paddle"), (" Paddle ", "paddle"), ("tesseract", "tesseract"), (" Tesseract ", "tesseract"),
+                          ("something-else", "paddle")):
+        monkeypatch.setenv(improved.OCR_ENGINE_ENV, value)
+        assert improved.ocr_engine_choice() == engine, value
+
+
+def test_default_mode_runs_the_paddle_pipeline(paddle_mode, monkeypatch):
+    """沒設引擎：跑的就是驗收過的 Paddle 管線（版本跟明確設 paddle 一模一樣）。"""
+    explicit = run().model_version
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    default = run()
+    assert default.model_version == explicit and "+fallback" not in default.model_version
+    assert default.model_version.endswith("+thr-e9b-1") and "engine_fallback" not in default.details
 
 
 def test_tesseract_mode_is_unchanged(monkeypatch):
-    """沒設引擎：用 Tesseract（這裡換成假的）、照樣做點陣重認、品質版本是 quality-v5、門檻是 improved_thresholds.json。"""
-    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    """明確設 tesseract：用 Tesseract（這裡換成假的）、照樣做點陣重認、品質版本是 quality-v5、門檻是 improved_thresholds.json。"""
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
     tesseract = fake_ocr()
     monkeypatch.setattr(improved, "_default_ocr", tesseract)
     calls = []
@@ -125,7 +136,7 @@ def test_paddle_mode_falls_back_to_text_screen_when_screen_not_found(paddle_mode
 
 
 def test_text_screen_not_used_in_tesseract_mode(monkeypatch):
-    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
     monkeypatch.setattr(improved, "_default_ocr", fake_ocr())
     monkeypatch.setattr(screen, "find_screen", lambda pixels: screen.ScreenResult(quad=None, text_marks=0,
                                                                                   char_height=0.0, candidates=0))
@@ -229,7 +240,7 @@ def test_paddle_failure_on_a_development_photo_matches_tesseract_mode(monkeypatc
         pytest.skip("沒有安裝 Tesseract")
     path = Path(__file__).resolve().parents[4] / "data_factory/releases/draft-v001/m2/images/clean/m2_clean_001.png"
     pixels = decode_image(path.read_bytes())
-    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
     expected = run(pixels)
     broken_paddle(monkeypatch)
     result = run(pixels)

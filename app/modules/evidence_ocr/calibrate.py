@@ -3,9 +3,16 @@ M2 改良版的信心門檻：只用驗證組（validation）選出來，存成 
 
 怎麼跑（Windows 命令提示字元）：
 
-    python -m app.modules.evidence_ocr.calibrate
+    python -m app.modules.evidence_ocr.calibrate                     （Tesseract）
+    python -m app.modules.evidence_ocr.calibrate --engine paddle     （Paddle，要在 Paddle 伺服器環境）
 
-    會印出每個候選門檻的結果表，並更新 app\\modules\\evidence_ocr\\improved_thresholds.json（要一起提交）。
+    會印出每個候選門檻的結果表，並更新那個引擎的門檻檔（要一起提交）：
+    Tesseract 寫 app\\modules\\evidence_ocr\\improved_thresholds.json、Paddle 寫 improved_thresholds_paddle.json。
+
+讀字引擎只看 --engine（不帶就是 Tesseract，跟以前一樣），不看 RTU_OCR_ENGINE：
+    產品 2026-10-17 起預設 Paddle，但門檻檔跟引擎一一對應；以前跟著環境變數走，沒設時會用 Paddle 讀、
+    卻寫進 Tesseract 的門檻檔、記 Tesseract 的管線（組長複查 #114）。現在讀字引擎、門檻檔、pipeline、版本都照 --engine。
+    選了 Paddle 卻有照片因 Paddle 出錯改走 Tesseract，直接停下、不寫檔（那是 Tesseract 的候選）。
 
 為什麼只能用驗證組：
     契約第 6.1 節把資料分成三份：開發組（70 張）用來設計方法與規則、驗證組（20 張）用來調信心門檻、
@@ -49,9 +56,11 @@ M2 改良版的信心門檻：只用驗證組（validation）選出來，存成 
     正式成績以組長在鎖定測試組跑的結果為準。
 """
 
+import argparse
 import hashlib
 import json
 import math
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -68,6 +77,10 @@ MAX_ACCEPTED_ERROR_RATE = 0.05       # 輸出的欄位裡，錯的比例上限�
 # 下一次選（點陣＋screen-v2＋quality-v4＋E／D 點的新欄位固定後）是 thr-v4
 # 2026-10-13 誤擋修正（quality-v5＋pre-v5＋gate-v3）固定後重選是 thr-v5
 THRESHOLDS_VERSION = "thr-v5"
+# Paddle 的門檻（improved_thresholds_paddle.json）：2026-10-14 用同一條規則在 validation 選出（REPORT 第 11 節）。
+# 之後 Paddle 管線改了要重選時，先把這個版本號往後改
+PADDLE_THRESHOLDS_VERSION = "thr-e9b-1"
+VERSIONS = {"tesseract": THRESHOLDS_VERSION, "paddle": PADDLE_THRESHOLDS_VERSION}
 
 
 def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], improved.ImprovedResult],
@@ -80,6 +93,9 @@ def collect_candidates(rows: list[dict[str, Any]], run: Callable[[np.ndarray], i
     readings: list[dict[str, Any]] = []
     for row in rows:
         result = run(load(row))
+        if "engine_fallback" in result.details:
+            raise ValueError(f"{row['image_id']} 因 Paddle 出錯改走 Tesseract（{result.details['engine_fallback']['error']}）："
+                             "這是 Tesseract 的候選，不能拿來選 Paddle 門檻；請在裝好 Paddle 的環境重跑")
         truth = row["ground_truth"]
         candidate = result.candidates
         if candidate.get("alarm_code") is not None:
@@ -120,24 +136,41 @@ def _rows_fingerprint(rows: list[dict[str, Any]]) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def calibrate(*, labels_file: Path = evaluation.LABELS_FILE,
+def pipeline_of(engine: str) -> str:
+    """
+    門檻是在哪一版管線選的（model_version 去掉引擎版本和門檻版本），寫進門檻檔的 pipeline。
+    Paddle 模式的管線不一樣：品質規則 quality-v5p、沒有版面模式 psm6、不做點陣重認（reread-none）。
+    """
+    if engine == "paddle":
+        version = improved.build_model_version("paddleocr-(engine)", improved.NO_THRESHOLDS, reread_version=None)
+    else:
+        version = improved.build_model_version("(engine)", improved.NO_THRESHOLDS)
+    return version.rsplit("+", 1)[0]
+
+
+def calibrate(*, engine: str = evaluation.DEFAULT_ENGINE, labels_file: Path = evaluation.LABELS_FILE,
               load: Callable[[dict[str, Any]], np.ndarray] = evaluation.image_pixels,
               run: Callable[[np.ndarray], improved.ImprovedResult] | None = None) -> dict[str, Any]:
-    """選出門檻，回傳要寫進 improved_thresholds.json 的內容。load、run 可以換成假的（測試用）。"""
+    """
+    選出 engine（tesseract／paddle，不看 RTU_OCR_ENGINE）的門檻，回傳要寫進那個引擎門檻檔的內容。
+    load、run 可以換成假的（測試用）。
+    """
+    if engine not in evaluation.ENGINES:
+        raise ValueError(f"讀字引擎只能是 {'、'.join(evaluation.ENGINES)}")
     rows = evaluation.load_split(SPLIT, labels_file=labels_file)
     run = run or (lambda pixels: improved.run_improved(pixels, evidence_id="(calibrate)", sha256="(calibrate)",
                                                         thresholds=improved.NO_THRESHOLDS))
-    candidates = collect_candidates(rows, run, load)
+    with evaluation.using_engine(engine):
+        candidates = collect_candidates(rows, run, load)
     tables = {name: threshold_table(items) for name, items in candidates.items()}
-    pipeline_version = improved.build_model_version("(engine)", improved.NO_THRESHOLDS).rsplit("+", 1)[0]
     return {
-        "version": THRESHOLDS_VERSION,
+        "version": VERSIONS[engine],
         "alarm_code": choose_threshold(tables["alarm_code"]),
         "reading": choose_threshold(tables["reading"]),
         "selected_on": SPLIT,
         "selected_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "rule": f"信心 ≥ 門檻才輸出；選『輸出欄位錯誤率 ≤ {MAX_ACCEPTED_ERROR_RATE:.0%}』的門檻中最小的（grid 0.05）",
-        "pipeline": pipeline_version,
+        "pipeline": pipeline_of(engine),
         "images": len(rows),
         "data_fingerprint": _rows_fingerprint(rows),
         "tables": tables,
@@ -145,18 +178,27 @@ def calibrate(*, labels_file: Path = evaluation.LABELS_FILE,
     }
 
 
-def main() -> int:
-    content = calibrate()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="M2 改良版：只用驗證組選信心門檻")
+    parser.add_argument("--engine", choices=evaluation.ENGINES, default=evaluation.DEFAULT_ENGINE,
+                        help="要選哪個讀字引擎的門檻（預設 tesseract，跟以前一樣；不看 RTU_OCR_ENGINE）")
+    args = parser.parse_args(argv)
+    try:
+        content = calibrate(engine=args.engine)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
+    path = evaluation.thresholds_file(args.engine)
     # newline="\n"：Windows 上 write_text 預設會轉成 CRLF，指定 LF 才跟 Mac 產生的一樣
-    improved.THRESHOLDS_FILE.write_text(json.dumps(content, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
-                                        newline="\n")
+    path.write_text(json.dumps(content, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+                    newline="\n")
     for name in ("alarm_code", "reading"):
         print(f"\n【{name}】選出的門檻：{content[name]}")
         print("門檻  輸出  對  錯  錯的比例")
         for item in content["tables"][name]:
             print(f"{item['threshold']:.2f}  {item['accepted']:4d} {item['correct']:3d} {item['wrong']:3d}  "
                   f"{item['error_rate']:.1%}")
-    print(f"\n已更新：{improved.THRESHOLDS_FILE}")
+    print(f"\n已更新：{path}")
     return 0
 
 

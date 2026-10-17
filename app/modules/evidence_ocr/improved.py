@@ -91,8 +91,10 @@ MAYBE_BLURRED_MIN_CONFIDENCE = 0.46
 THRESHOLDS_FILE = Path(__file__).with_name("improved_thresholds.json")
 
 # ---- 讀字引擎（RTU_OCR_ENGINE；2026-10-14 誤擋修正後的延伸，REPORT 第 11 節）----
-# 沒設或設 tesseract：本機 Tesseract（跟以前完全一樣）。設 paddle：PaddleOCR（paddle_engine.py；要另外裝在獨立環境），
-# 而且一起換成為 Paddle 定的設定：不做點陣模板重認（重認是照 Tesseract 字框設計的，接 Paddle 會切錯字）、
+# 組長 2026-10-17 定案（acceptance-v002-run1 五條切換條件成立）：**預設 PaddleOCR**，Tesseract 保留作故障備援。
+# 沒設（或空白、其他值）：PaddleOCR（paddle_engine.py；要裝在 Paddle 伺服器環境 requirements-paddle-server.txt），
+# 沒裝或出錯時整張照片改走 Tesseract（+fallback）。明確設 tesseract：本機 Tesseract（沒裝 Paddle 的電腦用這個）。
+# Paddle 一起換成為 Paddle 定的設定：不做點陣模板重認（重認是照 Tesseract 字框設計的，接 Paddle 會切錯字）、
 # 讀字前直接擋的模糊門檻 0.30（quality.PADDLE_SCREEN_BLUR_HARD_MIN_SHARPNESS）、門檻檔 PADDLE_THRESHOLDS_FILE、
 # 自動找不到螢幕時用整張照片讀到的字推螢幕框（find_screen_by_text）。
 OCR_ENGINE_ENV = "RTU_OCR_ENGINE"
@@ -107,8 +109,8 @@ TEXT_SCREEN_EXPAND = (0.15, 0.30)       # (寬, 高)
 
 
 def ocr_engine_choice() -> str:
-    """目前設定的讀字引擎："paddle" 或 "tesseract"（沒設、或設了別的值都當 tesseract）。"""
-    return "paddle" if os.environ.get(OCR_ENGINE_ENV, "").strip().lower() == "paddle" else "tesseract"
+    """目前設定的讀字引擎："paddle" 或 "tesseract"。只有明確設 tesseract 才是 Tesseract；沒設、空白或其他值都是預設 Paddle。"""
+    return "tesseract" if os.environ.get(OCR_ENGINE_ENV, "").strip().lower() == "tesseract" else "paddle"
 # 設備畫面一定會有的關鍵字（parsing.py 抽欄位時用的名稱）。一個都讀不到，就不是能讀的設備畫面
 ANCHOR_WORDS = frozenset({"ALARM", *READING_NAMES})
 # 「ALARM NONE」：畫面明確寫著沒有警報
@@ -630,7 +632,7 @@ def _tesseract_version_or_unknown() -> str:
 def _tesseract_setup(ocr: OcrFunction | None, thresholds: Thresholds | None, reread: bool,
                      fallback: bool = False) -> EngineSetup:
     """
-    Tesseract 管線的設定（沒設 RTU_OCR_ENGINE 時，跟以前完全一樣）。
+    Tesseract 管線的設定（RTU_OCR_ENGINE=tesseract，或 Paddle 出錯時的備援；跟以前完全一樣）。
     ocr：測試換成假的讀字函式時傳進來（版本寫 ocr-injected）；不給就用本機 Tesseract（版面模式 6）。
     fallback：Paddle 出錯、退回這條管線時為 True → 引擎版本後面加 "+fallback"（model_version、text_source.engine 都看得出來）。
     """
@@ -652,7 +654,7 @@ def _tesseract_setup(ocr: OcrFunction | None, thresholds: Thresholds | None, rer
 
 def _paddle_setup(thresholds: Thresholds | None) -> EngineSetup:
     """
-    Paddle 管線的設定（RTU_OCR_ENGINE=paddle）：不做點陣重認、做形近字修正、模糊門檻 0.30、Paddle 門檻檔、找不到螢幕時用字推螢幕框。
+    Paddle 管線的設定（預設；RTU_OCR_ENGINE 沒設或設 paddle）：不做點陣重認、做形近字修正、模糊門檻 0.30、Paddle 門檻檔、找不到螢幕時用字推螢幕框。
     Paddle 讀字出任何錯都轉成 PaddleFailure，讓 run_improved 整張改走 Tesseract。
     """
     from app.modules.evidence_ocr import paddle_engine
@@ -690,7 +692,7 @@ def run_improved(pixels: np.ndarray, *, evidence_id: str, sha256: str, ocr: OcrF
                      結果的 screen_source 是 "manual"、model_version 寫 screen-manual；不給就是 "auto"。
         reread       要不要用點陣模板重新認警報碼、讀值（預設要）。Paddle 模式一律不重認。
 
-    讀字引擎：ocr 沒給時看環境變數 RTU_OCR_ENGINE（見 OCR_ENGINE_ENV）；設 paddle 就改用 Paddle 和它的設定。
+    讀字引擎：ocr 沒給時看環境變數 RTU_OCR_ENGINE（見 OCR_ENGINE_ENV）；預設 Paddle 和它的設定，明確設 tesseract 才用 Tesseract。
     Paddle 出錯（組長 10/14 第 1 點）：整張照片從頭改走 Tesseract 的完整管線（點陣重認、Tesseract 的模糊門檻和信心門檻、
     同一個人工框），引擎版本加 "+fallback"，details["engine_fallback"] 記原本要用的 Paddle 版本和錯誤。
 

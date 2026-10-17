@@ -18,6 +18,7 @@ M2 第二次獨立驗收工具（acceptance.py；組長 2026-10-16 定案方案 
 
 import fcntl
 import json
+import os
 from fractions import Fraction
 from pathlib import Path
 
@@ -730,7 +731,12 @@ def test_contract_thresholds_are_reported_separately_from_the_switch():
 # 七、真的方法：每個方法用對的讀字引擎，跑完環境變數還原
 # ---------------------------------------------------------------------------
 
-def test_real_runners_switch_the_ocr_engine_per_method(monkeypatch):
+@pytest.mark.parametrize("before", ["tesseract", "paddle", None])
+def test_real_runners_switch_the_ocr_engine_per_method(monkeypatch, before):
+    """
+    不管外面設了什麼（含產品 10/17 起的預設：沒設＝Paddle），每個方法照樣用自己的引擎，跑完還原成原本的設定。
+    acceptance 共用 evaluation 的方法，所以那些方法不能鎖死成 Tesseract（組長複查 #114）。
+    """
     from app.modules.evidence_ocr import improved
 
     seen = []
@@ -738,9 +744,12 @@ def test_real_runners_switch_the_ocr_engine_per_method(monkeypatch):
     monkeypatch.setattr(evaluation, "run_improved_method", fake)
     monkeypatch.setattr(evaluation, "run_improved_manual_screen", fake)
     monkeypatch.setattr(evaluation, "run_baseline_method", fake)
-    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
+    if before is None:
+        monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    else:
+        monkeypatch.setenv(improved.OCR_ENGINE_ENV, before)
     runners = acceptance.method_runners()
     for method in acceptance.ORDER:
         runners[method](np.zeros((4, 4, 3), np.uint8), {"ground_truth": {}})
     assert seen == ["tesseract", "tesseract", "paddle", "tesseract", "paddle"]
-    assert improved.ocr_engine_choice() == "tesseract"
+    assert os.environ.get(improved.OCR_ENGINE_ENV) == before

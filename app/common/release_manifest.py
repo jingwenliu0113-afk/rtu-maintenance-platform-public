@@ -171,9 +171,12 @@ def _tesseract_engine(output: str | None) -> str | None:
 
 
 def ocr_engine_choice(explicit: str | None = None) -> str:
-    """M2 用哪個讀字引擎：沒指定就跟 M2 一樣看環境變數 RTU_OCR_ENGINE（improved.ocr_engine_choice），設 paddle 才是 Paddle。"""
+    """
+    M2 用哪個讀字引擎：沒指定就跟 M2 一樣看環境變數 RTU_OCR_ENGINE（improved.ocr_engine_choice）。
+    組長 2026-10-17 定案預設 Paddle：只有明確寫 tesseract 才是 Tesseract。
+    """
     value = explicit if explicit is not None else os.environ.get("RTU_OCR_ENGINE", "")
-    return "paddle" if value.strip().lower() == "paddle" else "tesseract"
+    return "tesseract" if value.strip().lower() == "tesseract" else "paddle"
 
 
 def _package_version(name: str) -> str | None:
@@ -244,7 +247,7 @@ def _paddle_model(name: str | None, folder: Path | None) -> dict[str, Any] | str
 
 def _m2_paddle(run: Run) -> dict[str, Any]:
     """
-    M2 選 PaddleOCR（RTU_OCR_ENGINE=paddle，組長 10/16）：照 M2 Paddle 模式組 model_version 的同一批常數自己組
+    M2 選 PaddleOCR（預設，組長 2026-10-17 定案；RTU_OCR_ENGINE=tesseract 時不用）：照 M2 Paddle 模式組 model_version 的同一批常數自己組
     （improved.build_model_version＋paddle_engine.configured_version；測試核對兩邊一樣），另外記套件版本、
     找字／認字模型檔的雜湊、門檻檔、伺服器環境清單，以及 Paddle 出錯時退回的 Tesseract 管線（備援）。
     這個 Python 環境沒裝 Paddle（不是 Paddle 伺服器環境）就寫「待補」，不猜版本。

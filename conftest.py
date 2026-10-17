@@ -12,6 +12,15 @@ import pytest
 from app.common import db
 
 
+@pytest.fixture(autouse=True)
+def ocr_engine_for_tests(monkeypatch):
+    """
+    M2 的預設讀字引擎是 Paddle（組長 2026-10-17 定案），但一般測試環境（requirements.txt、GitHub 自動檢查）沒有裝 Paddle：
+    測試一律先明確設 RTU_OCR_ENGINE=tesseract，結果才穩定。要測預設值或 Paddle 的測試自己 delenv／setenv。
+    """
+    monkeypatch.setenv("RTU_OCR_ENGINE", "tesseract")
+
+
 @pytest.fixture(scope="session")
 def test_database_url():
     """準備一個全新的測試資料庫，並執行全部 migration。整個測試過程只準備一次。"""
