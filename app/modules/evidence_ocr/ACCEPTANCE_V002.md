@@ -118,6 +118,9 @@
   `freeze-method`；`METHOD_LOCK.json` SHA-256 `3a00b2eebc22518d03bb5c06a4f15c7247b29b8278c9484ed90e68aede6d9d02`。
   固定時資料夾裡已經有 20 張照片（30 個檔，labels.jsonl SHA-256 `aaccadc8…2568`），照實記在 `data_present_at_freeze`；
   30 張核對都對應當時的照片與標註版本（舊工具確認的 29 張已由閔暄用新版核對表重核，#109）。
+- **封存與正式驗收**：2026-10-17 17:00:19 封存（`SEALED.json`，資料指紋 `7a7705fc…22dd`，固定後換過的照片 0、沒有版本紀錄的確認 0）；
+  17:00:27～17:02:33 在 main `6743727` 跑正式批次 `acceptance-v002-run1`（只跑一次，150 筆全部完成、失敗 0、中斷 0）。
+  結果、封存紀錄與逐張結果在 `reports/acceptance_v002_run1/`；預設引擎由組長看結果後定案。
 - **程式追溯**：辨識核心與門檻跟 main 58bff6d 相同（組長查既有 M2 程式／門檻 26 個 Git blob 相同）；
   照片分支與 main 不同的 M2 檔案只有本 PR 的標註／驗收工具與文件（`acceptance.py`、`labeling.py`、`label_app.py`、`label_sheet.py`、
   標註頁模板、README、本文件）。照片分支合併 #107 2b75fed 後，M2 程式跟 2b75fed 相同。所以不能說「整個 M2 資料夾的雜湊都沒變」，
