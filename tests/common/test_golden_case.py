@@ -16,6 +16,9 @@ fixtures/golden_case_001/golden_case.json 要符合：
 - 步驟 3 的面板圖跟步驟 4 的感測片段說的是同一件事：讀數一樣（外氣風門卡在全開）
 - 面板的警報碼是 M2 開發用的示範代碼，而且手冊裡沒有（拿去查手冊不會查到不相干的真實故障）
 - 面板圖是程式畫的，重畫一次內容一模一樣；故障分析由主管執行
+- 步驟 3 的讀數連單位一起核對（閔暄 10/16 在 #105 的建議）：golden_case.json 的 reading_units 跟畫面板圖用的單位一致
+  （畫圖程式 golden_case_panel.py 不改：它在 M2 驗收固定方法的程式指紋裡，#110）
+- 2026-10-17 定稿：M2 負責人在 #105 確認步驟 3 的三類核對後，status=final、version=final-1、pending 清空
 
 不需要資料庫。
     pytest tests/common/test_golden_case.py -q
@@ -261,3 +264,27 @@ def test_photo_step_names_where_each_expectation_comes_from():
     assert "上傳" in expected["sources"]["asset_id"]
     assert "辨識" in expected["sources"]["alarm_code_and_readings"]
     assert "全文" in expected["sources"]["full_text"]
+
+
+def test_photo_readings_are_checked_with_their_units():
+    """
+    閔暄 10/16 在 #105 建議讀數連單位一起比：每個讀數都有單位，跟畫面板圖用的單位一致。
+    畫圖程式（data_factory/generators）在 M2 驗收固定方法的程式指紋裡（#110），所以不改它，只核對兩邊一樣。
+    """
+    from data_factory.generators import golden_case_panel
+
+    expected = step_of(load(), "M2")["expected"]
+    assert expected["reading_units"] == {"SAT": "C", "OAD": "%", "RAT": "C"}
+    assert set(expected["reading_units"]) == set(expected["readings"])
+    assert {item["name"]: item["unit"] for item in golden_case_panel.panel_values()["readings"]} == expected["reading_units"]
+    assert golden_case_panel.UNITS == expected["reading_units"], "畫面板圖的單位要跟預期結果一樣"
+    assert "單位" in expected["sources"]["alarm_code_and_readings"]
+
+
+def test_golden_case_is_final():
+    """組長 2026-10-17 依 M2 負責人在 #105 的確認定稿：status=final、version=final-1、pending 清空，README 寫明。"""
+    case = load()
+    assert (case["status"], case["version"], case.get("pending", [])) == ("final", "final-1", [])
+    readme = (FIXTURE / "README.md").read_text(encoding="utf-8")
+    assert readme.splitlines()[0] == "# Golden Case 001（定稿 final-1）"
+    assert "#105" in readme and "2026-10-17" in readme and "草稿" not in readme.split("\n## ")[0]

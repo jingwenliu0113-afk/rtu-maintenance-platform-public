@@ -80,11 +80,16 @@ def test_require_offline_fails_a_run_that_had_network():
     assert run.checks == []
 
 
+EXPECTED_PHOTO = {"alarm_code": "E23", "readings": {"SAT": 13.9, "OAD": 100, "RAT": 20.2},
+                  "reading_units": {"SAT": "C", "OAD": "%", "RAT": "C"}, "full_text_contains": ["STATUS FAULT"]}
+
+
 def test_photo_checks_split_structured_values_and_full_text():
-    """步驟 3 的辨識分兩項檢查：警報碼和三個讀數（結構化欄位）、全文有 STATUS FAULT（大小寫、空白不同也算有）。"""
-    expected = {"alarm_code": "E23", "readings": {"SAT": 13.9, "OAD": 100, "RAT": 20.2}, "full_text_contains": ["STATUS FAULT"]}
-    right = {"alarm_code": "E23", "readings": [{"name": "SAT", "value": 13.9}, {"name": "OAD", "value": 100},
-                                               {"name": "RAT", "value": 20.2}],
+    """步驟 3 的辨識分兩項檢查：警報碼和三個讀數（結構化欄位，連單位）、全文有 STATUS FAULT（大小寫、空白不同也算有）。"""
+    expected = EXPECTED_PHOTO
+    right = {"alarm_code": "E23", "readings": [{"name": "SAT", "value": 13.9, "unit": "C"},
+                                               {"name": "OAD", "value": 100, "unit": "%"},
+                                               {"name": "RAT", "value": 20.2, "unit": "C"}],
              "recognized_text": "ALARM E23\nRAT 20.2 C status   fault"}
     results = {name: ok for name, ok, _ in golden_run.photo_checks(expected, right)}
     assert list(results.values()) == [True, True] and len(results) == 2
@@ -94,3 +99,19 @@ def test_photo_checks_split_structured_values_and_full_text():
 
     wrong_value = {**right, "readings": right["readings"][:2]}
     assert [ok for _, ok, _ in golden_run.photo_checks(expected, wrong_value)] == [False, True]
+
+
+def test_photo_readings_are_compared_with_units():
+    """閔暄 10/16（#105）建議：讀數連單位一起比；數值對、單位錯也不算讀對。"""
+    readings = [{"name": "SAT", "value": 13.9, "unit": "C"}, {"name": "OAD", "value": 100, "unit": "C"},
+                {"name": "RAT", "value": 20.2, "unit": "C"}]
+    ocr = {"alarm_code": "E23", "readings": readings, "recognized_text": "STATUS FAULT"}
+    (name, ok, detail), _ = golden_run.photo_checks(EXPECTED_PHOTO, ocr)
+    assert not ok and ("OAD", 100, "C") in detail["讀到"]["readings"], "OAD 的單位應該是 %"
+    assert "單位" in name
+
+
+def test_ocr_detail_calls_the_api_status_processing_status():
+    """API 回應的 status 是處理狀態（success／needs_review／error），不是面板上的 STATUS FAULT：檢查細節標成「處理狀態」。"""
+    detail = golden_run.ocr_detail({"讀到": {}}, {"status": "needs_review", "model_version": "m-v1"})
+    assert detail["處理狀態"] == "needs_review" and detail["model_version"] == "m-v1" and "status" not in detail
