@@ -10,6 +10,8 @@ M2 第二次獨立驗收（acceptance-v002）的執行工具（組長 2026-10-16
 
 規矩（定案方案第 2～5 節）：
 - 固定方法時不讀任何正式照片；暖機用固定的合成圖（warm_up_image），Paddle 兩個讀字器另外用 paddle_engine.warm_up() 暖機。
+  照片已經先拍好的話（10/17 這批），只算 SHA-256 照實記下（data_present_at_freeze），不解碼、不辨識；固定時間是實際時間，不倒填。
+- 封存：照片、標註都核對確認，而且確認對應目前的版本（照片＋標註改過要重新核對）；沒有版本紀錄的確認、固定後換過的照片照實列出。
 - 正式開始前核對：資料（照片、標註）跟封存時一樣、程式／模型／環境跟固定方法時一樣、暖機時各方法的實際版本跟固定時一樣；
   不符就停。還沒有任何照片開始前，預檢沒過可以修好再來；開始之後不符就停，不能混不同版本。
 - 同一批資料只能有一個批次名稱；同時只能一個程序在跑（檔案鎖）。
@@ -50,7 +52,7 @@ from app.modules.evidence_ocr import evaluation, improved, screen
 from app.modules.evidence_ocr.evaluation import (MethodOutput, alarm_of, edit_distance, normalize,
                                                  percentile_nearest_rank, reading_outcomes)
 from app.modules.evidence_ocr.image_files import check_image
-from app.modules.evidence_ocr.labeling import NOT_FULLY_VISIBLE, allows_missing_corners
+from app.modules.evidence_ocr.labeling import NOT_FULLY_VISIBLE, allows_missing_corners, review_is_stale
 
 ROOT = Path(__file__).resolve().parents[3]
 DATASET_ID = "acceptance-v002"
@@ -290,6 +292,22 @@ def default_warm_up(runners: dict[str, Callable]) -> dict[str, Any]:
 # ① 固定方法 ② 封存
 # ===========================================================================
 
+def _data_present(dataset_dir: Path) -> dict[str, Any] | None:
+    """
+    固定方法時資料夾裡已經有的照片（組長 10/17 同意保留提前拍好的這批、如實揭露）：只算 SHA-256，不解碼、不辨識。
+    封存時拿來比對固定之後有沒有換過照片。還沒有照片就回 None。
+    """
+    if not (dataset_dir / "labels.jsonl").is_file():
+        return None
+    rows = load_rows(dataset_dir)
+    found = data_fingerprint(rows, dataset_dir)
+    photos = [row for row in rows if row["kind"] != "clean_generated" and row["file_path"] in found["files"]]
+    if not photos:
+        return None
+    return {"note": "照片早於方法固定（拍攝時間早於這份紀錄的 locked_at）；固定時只算 SHA-256，沒有解碼或辨識",
+            "photo_count": len(photos), "files": found["files"], "labels_sha256": found["labels_sha256"]}
+
+
 def freeze_method(locked_by: str, *, dataset_dir: Path = DATASET_DIR, collect: Callable = collect_fingerprints,
                   warm_up: Callable = default_warm_up, runners: dict | None = None) -> dict[str, Any]:
     """拍照前固定方法（不讀任何正式照片）。寫 METHOD_LOCK.json，寫過就不能再寫。"""
@@ -304,7 +322,8 @@ def freeze_method(locked_by: str, *, dataset_dir: Path = DATASET_DIR, collect: C
         raise RunRefused(f"Paddle 暖機沒有成功，不能固定方法：{warmed.get('paddle')}")
     lock = {"dataset_id": DATASET_ID, "locked_by": locked_by, "locked_at": _now(), "fingerprints": fingerprints,
             "method_versions": warmed["method_versions"], "warm_up": warmed,
-            "thresholds": {"switch": SWITCH_RULES, "contract": CONTRACT_TARGETS}}
+            "thresholds": {"switch": SWITCH_RULES, "contract": CONTRACT_TARGETS},
+            "data_present_at_freeze": _data_present(dataset_dir)}
     write_once(path, lock)
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -330,6 +349,8 @@ def seal_problems(rows: list[dict[str, Any]], dataset_dir: Path) -> list[str]:
             continue
         if (row.get("manual_review") or {}).get("status") != "approved":
             problems.append(f"{name}：標註還沒核對確認")
+        elif review_is_stale(row, dataset_dir):
+            problems.append(f"{name}：核對確認後照片或標註又改過，要用新轉出的核對表重新核對")
         truth = row["ground_truth"]
         if row["quality_status"] == "readable" and (not truth.get("screen_region") or truth.get("bbox_pending_human_label")):
             problems.append(f"{name}：可讀照片還沒標螢幕四角")
@@ -365,9 +386,17 @@ def seal(sealed_by: str, *, dataset_dir: Path = DATASET_DIR) -> dict[str, Any]:
     problems = seal_problems(rows, dataset_dir)
     if problems:
         raise RunRefused("還不能封存：\n" + "\n".join(f"- {problem}" for problem in problems))
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    current = data_fingerprint(rows, dataset_dir)["files"]
+    before = (lock.get("data_present_at_freeze") or {}).get("files") or {}
     record = {"dataset_id": DATASET_ID, "sealed_by": sealed_by, "sealed_at": _now(),
               "method_lock_sha256": sha256_file(lock_path),
+              # 固定方法時已經在的照片，固定之後換過或不見的：照實列出
+              "photos_changed_since_freeze": sorted(name for name, digest in before.items() if current.get(name) != digest),
               "counts": {kind: sum(row["kind"] == kind for row in rows) for kind in PLAN},
+              # 版本功能之前確認、沒有記版本的（沒改過就保留確認）：照實列出
+              "approved_without_version": sorted(row["image_id"] for row in rows
+                                                 if not (row.get("manual_review") or {}).get("fingerprint")),
               **data_fingerprint(rows, dataset_dir)}
     write_once(path, record)
     return record
@@ -814,11 +843,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "freeze-method":
             lock = freeze_method(args.by)
-            print(json.dumps({"git_commit": lock["fingerprints"]["code"]["git_commit"],
-                              "method_versions": lock["method_versions"]}, ensure_ascii=False, indent=1))
+            print(json.dumps({"git_commit": lock["fingerprints"]["code"]["git_commit"], "locked_at": lock["locked_at"],
+                              "method_versions": lock["method_versions"],
+                              "photos_present_at_freeze": (lock["data_present_at_freeze"] or {}).get("photo_count", 0)},
+                             ensure_ascii=False, indent=1))
         elif args.command == "seal":
             sealed = seal(args.by)
             print(f"已封存 {len(sealed['files'])} 個檔案，資料指紋 {sealed['digest']}")
+            if sealed["approved_without_version"]:
+                print(f"其中 {len(sealed['approved_without_version'])} 張的確認沒有版本紀錄（版本功能之前確認的），已記在 SEALED.json")
         elif args.command == "run":
             print(json.dumps(run(args.batch), ensure_ascii=False))
         else:

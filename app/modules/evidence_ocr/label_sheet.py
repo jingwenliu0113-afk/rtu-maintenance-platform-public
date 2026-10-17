@@ -32,6 +32,9 @@ M2 的 120 張核心影像：轉成 Excel 能開的核對表、逐張核對完�
   只能改數值和單位；名稱要是原本就有的（照片裡的位置是跟著名稱走的）。
 - needs_recapture、unrelated 的圖：警報碼和讀值要空白（docs/02 第 5.3 節）。
 - 核對者：你的名字；已確認：你親自對照圖片逐欄核對過，才選 V。
+- 藏起來的「標註版本」：轉出時這張照片＋標註的版本（labeling.review_fingerprint）。填 V 轉回時要跟現在的版本一樣；
+  轉出後照片或標註又改過（例如在標註頁改了四角），舊表的 V 不能核准，要重新轉出再核對。沒有這一欄的舊表不能用來確認。
+  確認時把版本記進 manual_review.fingerprint；之後照片或標註改了，這張就要重新核對（轉出時「已確認」是空白）。
 """
 
 import argparse
@@ -48,7 +51,7 @@ from typing import Any
 from app.modules.evidence_ocr import overlay, xlsx
 from app.modules.evidence_ocr.labeling import (LABELS, M2_DIR, NOT_FULLY_VISIBLE, QUALITY_ISSUES, QUALITY_STATUSES,
                                                copy_row, duplicates, find_photo, is_labeled, load_rows, reading_text,
-                                               save_rows)
+                                               review_fingerprint, review_is_stale, save_rows)
 
 SHEET_DIR = M2_DIR / "review"
 # 核對表要提交（換電腦也能接著核對）；只擋 Excel 開著檔案時產生的暫存檔
@@ -67,13 +70,15 @@ CHOICES = {"品質狀態": QUALITY_STATUSES, "已確認": ("V",)}
 # 藏起來的一欄：轉出時這一列可以改的欄位長什麼樣子。轉回時一樣代表你沒動過，就略過不寫，
 # 免得一份舊的核對表把別份核對表確認過的又退回 pending（舊版 CSV 沒有這一欄，照舊全部套用）
 VERSION_COLUMN = "核對表版本"
+# 藏起來的另一欄：轉出時這張照片＋標註的版本。V 只能核准這個版本（轉出後改過就要重新轉出）
+LABEL_VERSION_COLUMN = "標註版本"
 EDITABLE_COLUMNS = ("品質狀態", "品質問題", "完整文字", "警報碼", "讀值", "核對者", "已確認", "備註")
 # iPad 版：60 張乾淨合成圖放同一個檔案，圖直接嵌在表格裡（iPad 上沒有原圖資料夾也看得到），
 # 圖上畫出標註的框（overlay.py），核對框的位置對不對
 IPAD_SHEET = "影像標註_乾淨圖_iPad.xlsx"
 IMAGE_COLUMN = f"圖片（{overlay.LEGEND}）"
 IPAD_COLUMNS = ("圖片編號", IMAGE_COLUMN, "完整文字", "警報碼", "讀值", "品質狀態", "品質問題", "核對者", "已確認", "備註",
-                "split", "種類", "圖檔路徑", "開圖", "標註進度", VERSION_COLUMN)
+                "split", "種類", "圖檔路徑", "開圖", "標註進度", VERSION_COLUMN, LABEL_VERSION_COLUMN)
 IPAD_WIDTHS = {**WIDTHS, IMAGE_COLUMN: 47, "完整文字": 30, "讀值": 20, "備註": 20}
 _ALARM = re.compile(r"^E\d{2}$")       # 自製警報碼的格式（generate_m2.py：E07、E12……）
 _NUMBER = re.compile(r"^-?\d+(\.\d+)?$")
@@ -108,6 +113,8 @@ def _progress(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -
     reason = _not_ready(row, module_dir, repeated)
     if reason:
         return reason
+    if review_is_stale(row, module_dir):
+        return "核對後照片或標註改過，要重新核對（填 V 再轉回）"
     if row["ground_truth"].get("screen_region_status") == NOT_FULLY_VISIBLE:
         return "可以核對（沒有完整四角：螢幕沒有完整拍進照片，人工框選不能用）"
     return "可以核對"
@@ -146,7 +153,7 @@ def to_sheet_row(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]
         "警報碼": truth.get("alarm_code") or "",
         "讀值": _readings_cell(truth.get("readings") or []),
         "核對者": review.get("reviewer") or "",
-        "已確認": "V" if review.get("status") == "approved" else "",
+        "已確認": "V" if review.get("status") == "approved" and not review_is_stale(row, module_dir) else "",
         "備註": review.get("notes") or "",
     }
 
@@ -158,12 +165,12 @@ def export_sheet(labels: Path, split: str, output: Path) -> int:
     rows = load_rows(labels)
     repeated = duplicates(rows, labels.parent)
     split_rows = [row for row in rows if row["split"] == split]
-    sheet_rows = [_with_version(to_sheet_row(row, labels.parent, repeated)) for row in split_rows]
+    sheet_rows = [_with_versions(row, labels.parent, repeated) for row in split_rows]
     links = {(index, "開圖"): target for index, row in enumerate(split_rows)
              if (target := _link_target(labels.parent, row, output.parent))}
     _prepare_dir(output)
-    xlsx.write_workbook(output, COLUMNS + (VERSION_COLUMN,), sheet_rows, sheet_name=split, widths=WIDTHS,
-                        choices=CHOICES, links=links, hidden=(VERSION_COLUMN,))
+    xlsx.write_workbook(output, COLUMNS + (VERSION_COLUMN, LABEL_VERSION_COLUMN), sheet_rows, sheet_name=split,
+                        widths=WIDTHS, choices=CHOICES, links=links, hidden=(VERSION_COLUMN, LABEL_VERSION_COLUMN))
     return len(sheet_rows)
 
 
@@ -177,12 +184,12 @@ def export_ipad_sheet(labels: Path, output: Path) -> int:
     rows = load_rows(labels)
     repeated = duplicates(rows, labels.parent)
     clean = [row for row in rows if row["kind"] == "clean_generated"]
-    sheet_rows = [{**_with_version(to_sheet_row(row, labels.parent, repeated)), IMAGE_COLUMN: ""} for row in clean]
+    sheet_rows = [{**_with_versions(row, labels.parent, repeated), IMAGE_COLUMN: ""} for row in clean]
     images = {index: overlay.draw_labels((labels.parent / row["file_path"]).read_bytes(), row["ground_truth"])
               for index, row in enumerate(clean)}
     _prepare_dir(output)
     xlsx.write_workbook(output, IPAD_COLUMNS, sheet_rows, sheet_name="乾淨圖", widths=IPAD_WIDTHS, choices=CHOICES,
-                        hidden=("開圖", VERSION_COLUMN), images=images, image_column=IMAGE_COLUMN)
+                        hidden=("開圖", VERSION_COLUMN, LABEL_VERSION_COLUMN), images=images, image_column=IMAGE_COLUMN)
     return len(sheet_rows)
 
 
@@ -200,6 +207,11 @@ def _fingerprint(sheet: dict[str, str]) -> str:
 
 def _with_version(sheet: dict[str, str]) -> dict[str, str]:
     return {**sheet, VERSION_COLUMN: _fingerprint(sheet)}
+
+
+def _with_versions(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> dict[str, str]:
+    """轉出的一列：可以改的欄位的版本（判斷有沒有動過）＋這張照片與標註的版本（V 只能核准這一版）。"""
+    return {**_with_version(to_sheet_row(row, module_dir, repeated)), LABEL_VERSION_COLUMN: review_fingerprint(row, module_dir)}
 
 
 # ---------- 轉回 ----------
@@ -291,6 +303,11 @@ def apply_sheet_row(row: dict[str, Any], sheet: dict[str, str], module_dir: Path
         reason = _not_ready(row, module_dir, repeated)
         if reason:
             problems.append(f"這張{reason}，還不能確認")
+        exported = (sheet.get(LABEL_VERSION_COLUMN) or "").strip()
+        if not exported:
+            problems.append(f"核對表沒有「{LABEL_VERSION_COLUMN}」（這個功能之前轉出的舊表），不知道核對的是哪一版，請重新轉出再核對")
+        elif exported != review_fingerprint(row, module_dir):
+            problems.append("轉出核對表後照片或標註又改過，舊表的 V 不能核准，請重新轉出再核對")
         if status not in QUALITY_STATUSES:
             problems.append("品質狀態還沒填，不能確認")
     if problems:
@@ -306,14 +323,24 @@ def apply_sheet_row(row: dict[str, Any], sheet: dict[str, str], module_dir: Path
     review = updated["manual_review"]
     review["reviewer"] = reviewer or None
     review["notes"] = (sheet.get("備註") or "").strip() or None
-    # 只有填了「已確認」的才 approved；沒填的（包括原本 approved 的）一律退回 pending，要重新確認
+    # 只有填了「已確認」的才 approved；沒填的（包括原本 approved 的）一律退回 pending，要重新確認。
+    # 確認時記下這一版（照片＋標註）；原本確認的是別一版（或沒有版本），舊確認移到 history、時間用現在的
     if confirmed:
-        if review.get("status") != "approved":
+        version = review_fingerprint(updated, module_dir)
+        if review.get("status") != "approved" or review.get("fingerprint") != version:
+            if review.get("status") == "approved":
+                review["history"] = [*(review.get("history") or []),
+                                     {"status": "approved", "reviewer": row["manual_review"].get("reviewer"),
+                                      "reviewed_at": review.get("reviewed_at"), "fingerprint": review.get("fingerprint"),
+                                      "reset_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                      "reason": "用核對表重新確認目前這一版"}]
             review["reviewed_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
         review["status"] = "approved"
+        review["fingerprint"] = version
     else:
         review["status"] = "pending"
         review["reviewed_at"] = None
+        review.pop("fingerprint", None)
     return updated, []
 
 

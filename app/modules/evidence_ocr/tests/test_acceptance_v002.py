@@ -154,6 +154,31 @@ def test_freeze_method_records_versions_without_touching_photos(tmp_path, monkey
                                  runners=perfect_runners())
 
 
+def test_freeze_method_records_photos_already_present(tmp_path, monkeypatch):
+    """照片早於方法固定（組長 10/17 同意保留並揭露）：固定時照實記下已經在的檔案雜湊，時間用實際固定的時間。"""
+    data = make_dataset(tmp_path / "data")
+    monkeypatch.setattr(acceptance, "load_image", lambda *args: pytest.fail("只算雜湊，不讀圖、不辨識"))
+    lock = acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                                    runners=perfect_runners())
+    present = lock["data_present_at_freeze"]
+    assert present["photo_count"] == 20 and len(present["files"]) == 30 and "早於" in present["note"]
+    assert present["labels_sha256"] == acceptance.sha256_file(data / "labels.jsonl")
+    assert lock["locked_at"] >= "2026-10-17", "固定時間是實際執行的時間，不倒填"
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert acceptance.freeze_method("組長", dataset_dir=empty, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                                    runners=perfect_runners())["data_present_at_freeze"] is None
+
+
+def test_seal_lists_photos_changed_since_the_method_was_fixed(tmp_path):
+    data = make_dataset(tmp_path / "data")
+    acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                             runners=perfect_runners())
+    cv2.imwrite(str(data / "images/phone_recapture/12.png"), np.full((240, 320, 3), 3, np.uint8))
+    sealed = acceptance.seal("組長", dataset_dir=data)
+    assert sealed["photos_changed_since_freeze"] == ["images/phone_recapture/12.png"], "固定方法後換過的照片照實列出"
+
+
 def test_freeze_method_refuses_uncommitted_code(tmp_path):
     data = make_dataset(tmp_path / "data")
     dirty = {**FINGERPRINTS, "code": {**FINGERPRINTS["code"], "dirty": ["app/modules/evidence_ocr/improved.py"]}}
@@ -483,6 +508,28 @@ def test_report_lists_manual_screen_separately_and_counts_paddle_fallbacks(ready
     assert report["decision"]["switch_to_paddle"] is True, "人工框選那一欄再差也不影響切換判斷"
     assert report["scored"]["improved_paddle"]["paddle_fallbacks"] == ["ACC-02"]
     assert (acceptance.batch_dir(*ready) / "report.md").is_file()
+
+
+def test_seal_refuses_photos_or_labels_changed_after_confirmation(tmp_path):
+    from app.modules.evidence_ocr import labeling
+    data = make_dataset(tmp_path / "data")
+    rows = labels(data)
+    for row in rows:
+        row["manual_review"]["fingerprint"] = labeling.review_fingerprint(row, data)    # 確認時記下的版本
+    write_labels(data, rows)
+    cv2.imwrite(str(data / "images/phone_recapture/12.png"), np.full((240, 320, 3), 3, np.uint8))   # 確認後照片換了
+    rows[2]["ground_truth"]["normalized_text"] += " X"                                           # 確認後答案改了
+    write_labels(data, rows)
+    acceptance.freeze_method("組長", dataset_dir=data, collect=lambda: FINGERPRINTS, warm_up=fake_warm_up,
+                             runners=perfect_runners())
+    with pytest.raises(acceptance.RunRefused) as error:
+        acceptance.seal("組長", dataset_dir=data)
+    assert "ACC-12" in str(error.value) and "ACC-03" in str(error.value) and "重新核對" in str(error.value)
+
+
+def test_seal_lists_confirmations_without_a_version(ready):
+    sealed = json.loads((ready[0] / acceptance.SEAL_NAME).read_text(encoding="utf-8"))
+    assert len(sealed["approved_without_version"]) == 30, "合成資料的確認沒有版本紀錄：照實列出"
 
 
 def test_seal_accepts_a_cropped_photo_without_full_corners(ready):

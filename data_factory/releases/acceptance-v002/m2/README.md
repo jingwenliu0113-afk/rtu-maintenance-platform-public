@@ -3,6 +3,7 @@
 > 組長 2026-10-16 定案方案：`app/modules/evidence_ocr/ACCEPTANCE_V002.md`。
 > 這個資料夾**不併入** draft-v001 的 development／validation／holdout；原 2026-10-13 holdout 的正式結果另外保留。
 > 照片到齊、標註核對完、封存（`SEALED.json`）之前，**任何人都不要拿這裡的照片跑辨識或調設定**。
+> 照片已在 2026-10-17 先拍好，早於方法固定；組長同意保留並如實揭露（ACCEPTANCE_V002.md 第 8 節）。
 
 ## 內容與來源
 
@@ -82,7 +83,9 @@ python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acce
    python -m app.modules.evidence_ocr.label_sheet export --labels data_factory/releases/acceptance-v002/m2/labels.jsonl
    python -m app.modules.evidence_ocr.label_sheet import --labels data_factory/releases/acceptance-v002/m2/labels.jsonl data_factory/releases/acceptance-v002/m2/review/影像標註_acceptance-v002.xlsx
    ```
-   人也讀不出來的內容不要硬填答案；有疑問由組長決定。
+   人也讀不出來的內容不要硬填答案；有疑問由組長決定。操作說明（例如「改標沒有完整四角」）寫在「備註」，不要寫進「完整文字」。
+4. 確認要對應版本：確認後又在標註頁改了四角、品質，或換了照片，這張會退回待核對；要**重新轉出**核對表、填 V 再轉回。
+   轉出後才改過的舊核對表（或沒有隱藏「標註版本」欄的舊表）填 V 會被擋；內容沒變的再次存檔、只改備註，保留確認。
 
 ## 封存（組長確認後，AI 助手執行）
 

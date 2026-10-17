@@ -11,6 +11,7 @@ M2 手機實拍照片的標註頁：在照片上點螢幕的 4 個角，換算�
   畫面上會畫出換算後的文字框，不對就拖動 4 個角，存檔時伺服器用同一套算法重算（labeling.py）。
 - 新批次的截斷負例（只拍到螢幕一角）可以勾「沒有完整四角」：不點角，screen_region 存 null 並註記，不用捏造角點。
 - 存檔只改位置和品質，不會把任何一筆改成已確認；確認要在 Excel 核對表（label_sheet.py）自己填。
+  已確認的照片改了四角、品質等再存檔，會退回待核對（舊確認留在 history）；內容沒變的存檔保留確認。
 """
 
 import argparse
@@ -26,8 +27,9 @@ from fastapi.templating import Jinja2Templates
 from app.modules.evidence_ocr.labeling import (CORNER_NAMES, LABELS, MAX_PHOTO_BYTES, NOT_FULLY_VISIBLE, QUALITY_ISSUES,
                                                REPLACEMENT_KINDS, SUGGESTED_REPLACEMENT, allows_missing_corners,
                                                apply_photo_label, chooses_replacement_kind, display_target, duplicates,
-                                               exif_has_gps, find_photo, is_labeled, is_labeling_target, load_rows,
-                                               needs_corners, misnamed_photo, save_rows, screen_frame, unsupported_photo)
+                                               exif_has_gps, find_photo, is_labeled, is_labeling_target,
+                                               keep_or_reset_review, load_rows, needs_corners, misnamed_photo, save_rows,
+                                               screen_frame, unsupported_photo)
 
 HOST = "127.0.0.1"
 PORT = 8766
@@ -100,6 +102,8 @@ def create_app(labels: Path = LABELS) -> FastAPI:
                             "詳細資料 →「移除內容和個人資訊」，或把手機相機的位置標記關掉重拍。")
         if photo is not None and photo.stat().st_size > MAX_PHOTO_BYTES:
             warnings.append("照片超過 10 MB（docs/02 第 4.1 節的上限），請把手機相機的解析度調低重拍。")
+        if (row.get("manual_review") or {}).get("status") == "approved":
+            warnings.append("這張已經核對確認。改了四角、品質再存檔，會退回待核對，要在核對表重新確認；沒有改就存檔則保留確認。")
         # 之前手動調整過的文字框：重新打開這張時要顯示出來，不然再存一次就被自動算的框蓋掉
         saved_overrides = {region["text"]: region["bbox"] for region in truth.get("text_regions") or []
                            if region.get("bbox_adjusted")}
@@ -164,6 +168,7 @@ def create_app(labels: Path = LABELS) -> FastAPI:
             return photo_page(request, item, problems,
                               {"corners": corners, "quality_issues": issues, "box_overrides": box_overrides,
                                "negative_kind": form.get("negative_kind"), "no_full_corners": no_full_corners}, 422)
+        updated = keep_or_reset_review(item["row"], updated, module_dir)
         rows = [updated if row["image_id"] == image_id else row for row in load_rows(labels)]
         save_rows(labels, rows)
         # 下一張要去哪：

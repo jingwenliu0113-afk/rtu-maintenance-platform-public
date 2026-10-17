@@ -8,6 +8,8 @@
   其他照片點角的規定（要點滿 4 個、要在照片裡、順序對）照舊
 - 完整流程不跳步：合成照片在標註頁標好 → 匯出 Excel 核對表 → 填核對者與 V → 用指令匯回成 approved → 整批封存。
   「能不能確認」跟「標註進度」的顯示文字分開判斷；沒拍、沒標、重複的照片照樣擋下
+- 確認要對應版本：確認後照片內容、四角、品質或評分標註改了 → 退回待核對、封存擋下；舊核對表的 V 不能核准改過的資料；
+  用新轉出的核對表重新確認後可以封存；內容完全沒變的再次存檔（或只改備註）保留確認
 標註骨架用產生器在暫存區新畫一份（提交的 labels.jsonl 之後會被人工標註改掉，測試不跟著變），照片用假檔，不碰真的資料夾。
 
     pytest app/modules/evidence_ocr/tests/test_labeling_acceptance_v002.py -q
@@ -204,16 +206,44 @@ def confirm_in_excel(path: Path, image_ids: set[str] | None = None) -> list[dict
     return rows
 
 
-def test_full_flow_label_export_confirm_import_and_seal(batch, monkeypatch):
-    labels = batch / "labels.jsonl"
-    client = TestClient(label_app.create_app(labels))
-    for item in labeling.load_rows(labels):
+def label_whole_batch(batch: Path) -> TestClient:
+    """20 張合成照片放好，全部在標註頁存檔（還沒核對）。"""
+    client = TestClient(label_app.create_app(batch / "labels.jsonl"))
+    for item in labeling.load_rows(batch / "labels.jsonl"):
         if item["kind"] != "clean_generated":
             if item["image_id"] != CROPPED:
                 put_photo(batch, item)
             label_on_page(client, item)
-    assert run_sheet(monkeypatch, "export", "--labels", labels, "--out", batch / "review") == 0
-    sheet = batch / "review" / "影像標註_acceptance-v002.xlsx"
+    return client
+
+
+def export_sheet(batch: Path, monkeypatch, folder: str = "review") -> Path:
+    assert run_sheet(monkeypatch, "export", "--labels", batch / "labels.jsonl", "--out", batch / folder) == 0
+    return batch / folder / "影像標註_acceptance-v002.xlsx"
+
+
+def freeze(batch: Path) -> None:
+    acceptance.freeze_method("組長", dataset_dir=batch, collect=lambda: {"code": {"dirty": []}, "model": {}, "environment": {}},
+                             warm_up=lambda runners: {"method_versions": {}, "paddle": {"status": "ok"}}, runners={})
+
+
+def review_of(batch: Path, image_id: str) -> dict:
+    return saved_row(batch, image_id)["manual_review"]
+
+
+def confirm_whole_batch(batch: Path, monkeypatch) -> tuple[TestClient, Path]:
+    """標註頁存檔 → 匯出 → 30 列填 V → 匯回：30 張都確認（不直接設定 approved）。"""
+    client = label_whole_batch(batch)
+    sheet = export_sheet(batch, monkeypatch)
+    confirm_in_excel(sheet)
+    assert run_sheet(monkeypatch, "import", "--labels", batch / "labels.jsonl", sheet) == 0
+    return client, sheet
+
+
+def test_full_flow_label_export_confirm_import_and_seal(batch, monkeypatch):
+    labels = batch / "labels.jsonl"
+    label_whole_batch(batch)
+    sheet = export_sheet(batch, monkeypatch)
     shown = confirm_in_excel(sheet)
     assert len(shown) == 30
     assert "沒有完整四角" in next(item for item in shown if item["圖片編號"] == CROPPED)["標註進度"]
@@ -222,10 +252,12 @@ def test_full_flow_label_export_confirm_import_and_seal(batch, monkeypatch):
     assert all(item["manual_review"]["status"] == "approved" for item in rows)
     cropped = next(item for item in rows if item["image_id"] == CROPPED)
     assert cropped["ground_truth"]["screen_region"] is None and cropped["ground_truth"]["screen_region_status"] == "not_fully_visible"
-    acceptance.freeze_method("組長", dataset_dir=batch, collect=lambda: {"code": {"dirty": []}, "model": {}, "environment": {}},
-                             warm_up=lambda runners: {"method_versions": {}, "paddle": {"status": "ok"}}, runners={})
+    assert all(item["manual_review"]["fingerprint"] == labeling.review_fingerprint(item, batch) for item in rows), \
+        "確認時記下對應的照片＋標註版本"
+    freeze(batch)
     sealed = acceptance.seal("組長", dataset_dir=batch)
     assert CROPPED_PHOTO in sealed["files"] and len(sealed["files"]) == 30
+    assert sealed["approved_without_version"] == []
 
 
 def test_unready_photos_still_cannot_be_confirmed(batch, monkeypatch):
@@ -250,3 +282,124 @@ def test_unready_photos_still_cannot_be_confirmed(batch, monkeypatch):
         assert any(problem.startswith(image_id) and message in problem for problem in problems), (image_id, problems)
     assert not any(problem.startswith(CROPPED) for problem in problems), "合法的沒有完整四角可以確認"
     assert labels.read_bytes() == before, "有擋下的就整批不寫入"
+
+
+# ---------------------------------------------------------------------------
+# 確認要對應照片與標註的版本（組長 2026-10-17 13:51 查證：改標後舊確認仍有效）
+# ---------------------------------------------------------------------------
+
+MOVED = [[60, 50], [1220, 50], [1220, 670], [60, 670]]      # 改標：四角換位置
+PHONE = "M2-ACC2-PHONE-11"
+
+
+def relabel(client: TestClient, image_id: str, **form: str) -> None:
+    data = {"width": str(PHOTO_SIZE[0]), "height": str(PHOTO_SIZE[1]), "corners": json.dumps(MOVED), **form}
+    response = client.post(f"/photo/{image_id}", data=data, follow_redirects=False)
+    assert response.status_code == 303, response.text[:500]
+
+
+def test_relabel_after_confirmation_goes_back_to_pending_and_blocks_seal(batch, monkeypatch):
+    client, _ = confirm_whole_batch(batch, monkeypatch)
+    old = review_of(batch, PHONE)
+    relabel(client, PHONE, quality_status="readable")                           # 改四角
+    relabel(client, "M2-ACC2-NEG-21", corners=json.dumps(CORNERS), quality_issues="glare")   # 改品質
+    for image_id in (PHONE, "M2-ACC2-NEG-21"):
+        review = review_of(batch, image_id)
+        assert review["status"] == "pending" and review["reviewer"] is None and review["reviewed_at"] is None
+        assert not review.get("fingerprint"), "不能沿用舊確認"
+        assert review["history"][-1]["status"] == "approved" and review["history"][-1]["reason"], "舊確認留在歷史"
+    assert review_of(batch, PHONE)["history"][-1]["reviewed_at"] == old["reviewed_at"], "舊時間只留在歷史，不冒用"
+    freeze(batch)
+    with pytest.raises(acceptance.RunRefused, match=PHONE):
+        acceptance.seal("組長", dataset_dir=batch)
+
+
+def test_old_sheet_cannot_confirm_changed_labels(batch, monkeypatch):
+    client = label_whole_batch(batch)
+    sheet = export_sheet(batch, monkeypatch)
+    confirm_in_excel(sheet)
+    relabel(client, PHONE, quality_status="readable")                           # 轉出核對表之後才改標
+    before = (batch / "labels.jsonl").read_bytes()
+    _, _, problems, _ = label_sheet.import_sheets([sheet], batch / "labels.jsonl")
+    assert any(problem.startswith(PHONE) and "轉出核對表後" in problem for problem in problems), problems
+    assert (batch / "labels.jsonl").read_bytes() == before, "有擋下的就整批不寫入"
+
+
+def test_reimporting_the_old_filled_sheet_does_not_approve_the_relabeled_photo(batch, monkeypatch):
+    client, sheet = confirm_whole_batch(batch, monkeypatch)
+    relabel(client, PHONE, quality_status="readable")
+    _, _, problems, _ = label_sheet.import_sheets([sheet], batch / "labels.jsonl")
+    assert any(problem.startswith(PHONE) for problem in problems)
+    assert review_of(batch, PHONE)["status"] == "pending"
+
+
+def test_reconfirm_with_a_new_sheet_then_seal(batch, monkeypatch):
+    client, _ = confirm_whole_batch(batch, monkeypatch)
+    relabel(client, PHONE, quality_status="readable")
+    fresh = export_sheet(batch, monkeypatch, "review2")
+    shown = {item["圖片編號"]: item for item in label_sheet.read_sheet(fresh)[0]}
+    assert shown[PHONE]["已確認"] == "" and shown["M2-ACC2-PHONE-12"]["已確認"] == "V"
+    confirm_in_excel(fresh, {PHONE})
+    assert run_sheet(monkeypatch, "import", "--labels", batch / "labels.jsonl", fresh) == 0
+    review = review_of(batch, PHONE)
+    assert review["status"] == "approved" and review["fingerprint"] == labeling.review_fingerprint(saved_row(batch, PHONE), batch)
+    assert len(review["history"]) == 1, "之前那次確認還在歷史裡"
+    freeze(batch)
+    assert len(acceptance.seal("組長", dataset_dir=batch)["files"]) == 30
+
+
+def test_saving_without_changes_or_editing_notes_keeps_the_confirmation(batch, monkeypatch):
+    client, _ = confirm_whole_batch(batch, monkeypatch)
+    rows = {item["image_id"]: item for item in labeling.load_rows(batch / "labels.jsonl")}
+    kept = {image_id: review_of(batch, image_id) for image_id in (PHONE, CROPPED, "M2-ACC2-NEG-28", "M2-ACC2-NEG-21")}
+    for image_id in kept:
+        label_on_page(client, rows[image_id])                                   # 同樣的四角／勾選再存一次
+    sheet = export_sheet(batch, monkeypatch, "review2")
+    rows_in_sheet = label_sheet.read_sheet(sheet)[0]
+    for item in rows_in_sheet:
+        if item["圖片編號"] == PHONE:
+            item["備註"] = "只補備註"                                            # 非答案欄位
+    xlsx.write_workbook(sheet, tuple(rows_in_sheet[0]), rows_in_sheet)
+    assert run_sheet(monkeypatch, "import", "--labels", batch / "labels.jsonl", sheet) == 0
+    for image_id, review in kept.items():
+        now = review_of(batch, image_id)
+        assert (now["status"], now["reviewed_at"], now["fingerprint"]) == (
+            "approved", review["reviewed_at"], review["fingerprint"]), image_id
+        assert not now.get("history")
+    assert review_of(batch, PHONE)["notes"] == "只補備註"
+
+
+def test_photo_replaced_after_confirmation_needs_reconfirmation(batch, monkeypatch):
+    client, _ = confirm_whole_batch(batch, monkeypatch)
+    phone12 = saved_row(batch, "M2-ACC2-PHONE-12")
+    put_photo(batch, phone12, jpeg(filler=b"another photo"))                    # 確認後照片內容換了
+    freeze(batch)
+    with pytest.raises(acceptance.RunRefused, match="M2-ACC2-PHONE-12"):
+        acceptance.seal("組長", dataset_dir=batch)
+    fresh = export_sheet(batch, monkeypatch, "review2")
+    shown = {item["圖片編號"]: item for item in label_sheet.read_sheet(fresh)[0]}
+    assert shown["M2-ACC2-PHONE-12"]["已確認"] == "" and "重新核對" in shown["M2-ACC2-PHONE-12"]["標註進度"]
+    confirm_in_excel(fresh, {"M2-ACC2-PHONE-12"})
+    assert run_sheet(monkeypatch, "import", "--labels", batch / "labels.jsonl", fresh) == 0
+    assert len(acceptance.seal("組長", dataset_dir=batch)["files"]) == 30
+
+
+def test_confirmations_made_before_versioning_are_kept_but_disclosed(batch):
+    """新工具前確認的（沒有版本紀錄，例如閔暄那批）：沒改過就保留並在封存紀錄列出；改標照樣退回。"""
+    client = label_whole_batch(batch)
+    rows = labeling.load_rows(batch / "labels.jsonl")
+    for item in rows:
+        item["manual_review"] = {"status": "approved", "reviewer": "MSC", "notes": None, "reviewed_at": "2026-10-17T03:30:00+08:00"}
+    labeling.save_rows(batch / "labels.jsonl", rows)
+    relabel(client, PHONE, quality_status="readable")
+    assert review_of(batch, PHONE)["status"] == "pending", "沒有版本紀錄的確認，改標一樣退回"
+    freeze(batch)
+    with pytest.raises(acceptance.RunRefused, match=PHONE):
+        acceptance.seal("組長", dataset_dir=batch)
+    rows = labeling.load_rows(batch / "labels.jsonl")
+    for item in rows:
+        if item["image_id"] == PHONE:
+            item["manual_review"] = {"status": "approved", "reviewer": "MSC", "notes": None, "reviewed_at": None}
+    labeling.save_rows(batch / "labels.jsonl", rows)
+    sealed = acceptance.seal("組長", dataset_dir=batch)
+    assert len(sealed["approved_without_version"]) == 30, "沒有版本紀錄的確認照實列在封存紀錄"
