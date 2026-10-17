@@ -23,8 +23,9 @@ v1 的提示詞和程式行為不變，v1 的數字照舊有效。
 跟選型時一樣（結果才能跟 docs/11 比）：
 - 提示詞、輸出格式照抄組長選型用的 evaluation/llm_bakeoff/prompts/m1.txt、schemas/m1.json（會核對 SHA-256）
 - 模型、digest、呼叫設定照 app/common/llm.py（temperature 0、固定 seed、context 8192、不開 thinking）；M1 的
-  num_predict 是選型時的 512。共用的 llm.generate_json 只開放 M4、M5，所以這裡用同一套設定自己呼叫本機 Ollama，
-  只連 127.0.0.1，不給模型任何工具
+  num_predict 是選型時的 512。離線比較要「不合格叫模型修一次」和把 Ollama 生成中止記成單筆失敗，共用的
+  llm.generate_json 沒有這兩件事，所以這裡用同一套設定自己呼叫本機 Ollama，只連 127.0.0.1，不給模型任何工具
+  （共用介面的 M1 展示專用名稱只給 AI 對照展示頁 experiments/ai_demo.py，不是這支）
 - 輸入照選型的格式：trusted_context（現在時間、報修者、地點與設備名冊）＋ message（使用者文字，不受信任）
 
 模型輸出要經過跟規則版一樣的檢查（docs/01 第 7.2 節第 3 點）才算分：

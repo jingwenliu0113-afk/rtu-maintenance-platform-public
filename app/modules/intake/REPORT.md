@@ -260,6 +260,11 @@ validation 這 10 筆裡沒有「沒講影響」的案件，所以「硬填等�
 
 ---
 
+### AI 對照展示頁（組長 2026-10-10 定案，不是評估）
+
+另有一個獨立的展示頁：同一段文字由規則版和 Gemma 4 各抽一次並排顯示（`experiments/ai_demo.py`，用法見 README「AI 對照展示」）。
+它只給人看兩種方法的差別，**不算進這一節任何表格或成績**、不寫入正式資料；正式報修流程仍是規則版。
+
 ## 鎖定測試（holdout 25 筆）
 
 **執行紀錄**：2026-10-10 03:34～03:35，組長的 Mac（MacBook Pro Mac16,8、macOS 27.0.1、Python 3.13.9 arm64），git `7cc3674`、規則版 `rule-v1`、資料 `draft-v001`，指令 `python -m app.modules.intake.evaluate --split holdout --save`，只讀 holdout 25 筆（全部是核對過的案件）。一輪評估、重跑一次（結果檔 `evaluation/20261010T033441_rule_holdout.json`、`evaluation/20261010T033442_rule_holdout.json`），兩份除了處理時間以外完全相同。跑之前規則沒有改；跑完之後也不會為了這 25 筆回頭改規則（docs/01 第 9 節：門檻以 holdout 計算、不得回頭調）。

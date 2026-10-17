@@ -1,7 +1,10 @@
 """
 共用模型介面（docs/06 第 11.1 節：組長負責；模型是 docs/11 第 8 節選型的結果）
 
-只有 M4、M5 用模型（M1 選型後走規則版）。要叫模型時一律呼叫這裡，不要自己直接呼叫 Ollama：
+用模型的有 M4、M5、整合頁的案件 AI 摘要（web），以及 **M1 AI 對照展示頁**（m1_demo，組長 2026-10-10 定案）。
+M1 選型後**正式報修流程走規則版**，不能用模型（module="m1" 會被擋）；m1_demo 只給獨立的展示頁
+（app/modules/intake/experiments/ai_demo.py），結果不寫進正式報修草稿、case_inputs 或 M5。
+要叫模型時一律呼叫這裡，不要自己直接呼叫 Ollama：
 
     from app.common import llm
 
@@ -45,7 +48,9 @@ MODEL_VERSION = f"{ACTIVE_MODEL}@{ACTIVE_DIGEST}"
 # 選型時凍結的呼叫設定（evaluation/llm_bakeoff/models.json），不要自己改
 OPTIONS = {"temperature": 0, "seed": 20260927, "num_ctx": 8192}
 # 可以用模型的模組，和各自最多輸出多少 token
-NUM_PREDICT = {"m4": 768, "m5": 768, "web": 512}   # web：整合頁的案件 AI 摘要（組長 2026-10-10 決定），最多 6 句
+NUM_PREDICT = {"m4": 768, "m5": 768,
+               "web": 512,       # 整合頁的案件 AI 摘要（組長 2026-10-10 決定），最多 6 句
+               "m1_demo": 512}   # M1 AI 對照展示頁（組長 2026-10-10 定案）：M1 選型時的上限，正式報修流程不用
 
 DEFAULT_URL = "http://127.0.0.1:11434"
 DEFAULT_TIMEOUT = 60  # 秒；選型時 M5 最慢約 21.5 秒，留一些餘裕
@@ -244,11 +249,13 @@ def generate_json(*, module: str, system: str, prompt: str, schema: dict[str, An
                   timeout: float = DEFAULT_TIMEOUT, transport: Transport | None = None) -> LLMResult:
     """
     叫選定的模型照 schema 回 JSON。
-    module：只能是 "m4"、"m5" 或 "web"（整合頁摘要；M1 走規則版）。system：系統提示詞。prompt：這次的輸入。schema：輸出的 JSON Schema。
+    module：只能是 "m4"、"m5"、"web"（整合頁摘要）或 "m1_demo"（M1 AI 對照展示頁；M1 正式流程走規則版）。
+    system：系統提示詞。prompt：這次的輸入。schema：輸出的 JSON Schema。
     模型不能用 → LLMUnavailable；輸出不合格 → LLMOutputInvalid（原始輸出在 raw_output）。
     """
     if module not in NUM_PREDICT:
-        raise ValueError(f"{module} 不能用模型：選型後只有 M4、M5 和整合頁摘要用 {ACTIVE_MODEL}（M1 走規則版）")
+        raise ValueError(f"{module} 不能用模型：選型後只有 M4、M5、整合頁摘要和 M1 AI 對照展示頁（m1_demo）用 "
+                         f"{ACTIVE_MODEL}（M1 正式報修流程走規則版）")
     transport = transport or OllamaTransport()
     started = time.perf_counter()
     _check_model(transport, timeout)

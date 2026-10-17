@@ -6,7 +6,8 @@
 - 只連這台電腦（127.0.0.1），案件內容不會送出去
 - 模型沒開、連不上、沒安裝、版本不對 → LLMUnavailable（模組改用固定規則／模板）
 - 輸出不是 JSON、不符合 schema、想呼叫工具 → LLMOutputInvalid；只做一次「外觀修復」，不補欄位
-- M1 選型後走規則版，不能用模型
+- M1 選型後正式流程走規則版，module="m1" 不能用模型；M1 AI 對照展示頁（組長 2026-10-10，獨立頁、不是正式流程）
+  用 module="m1_demo"：同一個模型與設定，輸出上限是 M1 選型時的 512
 
 平常用「假的 Ollama」測，不用真的開模型。要在正式 Mac 上試真的模型：
     先開 Ollama：sh evaluation/llm_bakeoff/serve_ollama_local.sh
@@ -101,9 +102,20 @@ def test_returns_checked_json_and_the_model_version():
 
 
 def test_m1_does_not_use_the_model():
-    """M1 選型後走規則版，不能用模型；只有 M4、M5 可以（docs/11 第 8.1 節）。"""
+    """M1 選型後正式流程走規則版，不能用模型（docs/11 第 8.1 節）；展示頁另有 m1_demo，見下一個測試。"""
     with pytest.raises(ValueError):
         generate(FakeOllama(), module="m1")
+
+
+def test_m1_demo_page_uses_the_same_model_with_the_m1_selection_limit():
+    """M1 AI 對照展示頁（組長 2026-10-10 定案；獨立頁，不是正式流程）：同一個模型和設定，輸出上限是 M1 選型時的 512。"""
+    fake = FakeOllama()
+    generate(fake, module="m1_demo")
+    [payload] = fake.chat_payloads()
+    assert payload["model"] == "gemma4:12b-it-q4_K_M"
+    assert payload["options"] == {"temperature": 0, "seed": 20260927, "num_ctx": 8192, "num_predict": 512}
+    assert (payload["stream"], payload["think"], payload["keep_alive"]) == (False, False, -1)
+    assert "tools" not in payload
 
 
 # ---------- 模型不能用：改用 fallback ----------

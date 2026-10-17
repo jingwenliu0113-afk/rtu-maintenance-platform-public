@@ -71,6 +71,31 @@ M5 改案件狀態時，會在共用的 `notifications` 表放一筆待送的通
   （`notification_id`）放在 `X-Line-Retry-Key`，LINE 擋掉重複並回 409，系統當成送到（`detail` 是 `already_accepted`）。
   LINE 的 retry key 只在 24 小時內有效，超過 24 小時才重按就擋不住
 
+## AI 對照展示（獨立頁，不是正式流程；組長 2026-10-10 定案）
+
+同一段報修文字，**規則版**（正式流程用的 rule-v1）和 **Gemma 4** 各抽一次欄位，並排給人看。頁面（士軒）只呼叫這一個函式：
+
+```python
+from app.modules.intake.experiments import ai_demo
+
+result = ai_demo.compare("桃園一廠的 RTU-03 從昨天晚上開始送風不冷。")   # 可加 sent_at=、prompt="v1"
+```
+
+| 回傳 | 內容 |
+|---|---|
+| `notice` | 頁面上要顯示的說明（展示用、不寫入正式資料、正式流程還是規則版） |
+| `rule` | 規則版：`version`、`fields`（7 個欄位＋`observed_at_unknown`）、`missing_fields`、`next_question`、`processing_ms` |
+| `ai` | Gemma：`status`（`ok`／`unavailable` 模型沒開或連不上／`invalid` 輸出不合格）、`fields`（`ok` 才有）、`rejected`（被改成 null 的值和原因）、`next_question`、`raw_output`、`error`、`model_version`、`prompt`、`processing_ms`、`output_tokens`、`done_reason` |
+| `differences` | 兩邊不一樣的欄位（AI 是 `ok` 才比） |
+
+- **正式報修流程維持規則版**：內部報修頁、LINE、API 都不呼叫 `ai_demo`；這裡的結果**不寫入**正式報修草稿、`case_inputs` 或 M5，
+  也不連資料庫（測試會擋）。不算進任何成績；評估數字只看 REPORT 的離線比較。
+- Gemma 走共用的 `llm.generate_json(module="m1_demo")`：選型的唯一模型與 digest、同一套呼叫設定，輸出上限沿用 M1 選型時的 512 tokens，
+  逾時 120 秒（跟離線比較一樣）。提示詞預設 v2（可選 v1）、輸出格式和檢查（名冊、時間格式、原文依據）也跟離線比較一樣。
+- 文字是空的、超過 2000 字、提示詞版本不對 → `ValueError`（還沒叫模型），頁面顯示訊息即可。
+- 模型沒開（`unavailable`）或輸出不合格（`invalid`）：規則版照樣有結果，AI 那一欄顯示原因，不補值、不重試。
+  要試真的模型，先開 Ollama：`sh evaluation/llm_bakeoff/serve_ollama_local.sh`。Gemma 一次大約要十幾到二十幾秒，頁面要有等待狀態。
+
 ## 限制
 
 - LINE 上的安全事件、**模擬器收到的通知**放在記憶體：伺服器重開就清空（通知本身的送達狀態在資料庫，不會不見）。
