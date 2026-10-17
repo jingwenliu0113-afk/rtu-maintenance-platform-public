@@ -113,7 +113,8 @@ draft-1 把「RTU-02」「FAULT」跟警報碼、讀數寫在一起，看起來�
   STATUS FAULT 比對全文）；Windows 用 Tesseract 讀固定素材，E23 和三個讀數都對（單位 C／%／C）、全文有 STATUS FAULT，UNIT 那行讀成「WHIT RTU-s2」。
 - 採納她的兩個建議（2026-10-17 定稿時）：
   - **讀數連單位一起比**：`golden_case.json` 步驟 3 加 `reading_units`（SAT C、OAD %、RAT C），`golden_run` 和 `tests/e2e` 都比「名稱、數值、單位」；
-    畫面板圖的程式也改從這裡取單位（單位只記一個地方，重畫一模一樣）。
+    畫面板圖的程式（`data_factory/generators/golden_case_panel.py`）**不改**：它在 M2 第二次獨立驗收固定方法的程式指紋裡（#110），
+    改了會讓 M2 正式驗收在開始前被擋下；改成用測試核對它的單位跟 `reading_units` 一樣。
   - **「處理狀態」**：`golden_run` 步驟 3 的檢查細節把 API 回應的 `status`（success／needs_review／error）標成「處理狀態」，
     免得跟面板上的 STATUS FAULT 搞混。
 - 組長 2026-10-17 定稿（`status` 改 `final`、`version` 改 `final-1`、清空 `pending`）；SHA-256 記在 docs/09 第 4 節和決策紀錄。

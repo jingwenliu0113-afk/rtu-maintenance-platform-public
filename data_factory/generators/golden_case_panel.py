@@ -23,6 +23,7 @@ from data_factory.generators.generate_m2 import BACKGROUNDS, Canvas, _draw_panel
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "fixtures" / "golden_case_001"
 LAYOUT_ID, THEME = "A", 1  # 跟原本的 M2-CLEAN-002 一樣
+UNITS = {"SAT": "C", "RAT": "C", "OAD": "%"}
 
 
 def _panel_step() -> dict[str, Any]:
@@ -40,7 +41,7 @@ def panel_values() -> dict[str, Any]:
     """golden_case.json 步驟 3 的預期結果 → 要畫在面板上的內容（設備是上傳時帶的關聯資料，面板上也畫同一台）。"""
     expected = _panel_step()["expected"]
     return {"asset_id": expected["asset_id"], "alarm_code": expected["alarm_code"], "status": _status_on_panel(expected),
-            "readings": [{"name": name, "value": value, "unit": expected["reading_units"][name]}
+            "readings": [{"name": name, "value": value, "unit": UNITS[name]}
                          for name, value in expected["readings"].items()]}
 
 
