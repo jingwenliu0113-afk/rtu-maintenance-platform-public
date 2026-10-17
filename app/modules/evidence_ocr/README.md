@@ -162,7 +162,7 @@ paddle-env\Scripts\python.exe -m pip install -r requirements.txt
 （這個順序裝完 `pip check` 會報 numpy、PyYAML 不符；結果跟 Mac 一樣，但要乾淨環境請比照 Mac 用 `requirements-paddle-server.txt`，Windows 上還沒驗證過。）
 
 第一次讀字會自動下載模型（PP-OCRv6_small_det、PP-OCRv6_small_rec）；要放在指定資料夾就設 `RTU_PADDLE_MODEL_DIR`。
-Paddle 出任何錯，整張照片會從頭改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻和信心門檻，版本字串跟 Tesseract 模式一樣、引擎那一段多 `+fallback`；錯誤記在紀錄的 `details.engine_fallback`）。`raw_text` 是 Paddle 原文，形近字修正只放進 `recognized_text`，改過的字記在 `text_rereads`（`method` 是 `fieldfix-v1`）。validation 比較見 REPORT 第 11 節。**Mac 開發實測**（2026-10-15～16，不是正式成績）：86 組開發照片讀對 233、讀錯 0、CER 3.5%，暖機後 p95 1.86 秒、第一張 0.85 秒；正常、模糊、人工框選、覆核到 M5、故障退回 Tesseract 的流程都走通（`reports/paddle_mac_2026-10-16/report.md`）。新的獨立照片驗收（acceptance-v002-run1）後，組長 2026-10-17 定案預設改 Paddle。
+Paddle 出任何錯，整張照片會從頭改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻和信心門檻，版本字串跟 Tesseract 模式一樣、引擎那一段多 `+fallback`；錯誤記在紀錄的 `details.engine_fallback`）。`raw_text` 是 Paddle 原文，形近字修正只放進 `recognized_text`，改過的字記在 `text_rereads`（`method` 是 `fieldfix-v1`）。validation 比較見 REPORT 第 11 節。**Mac 開發實測**（2026-10-15～16，不是正式成績）：86 組開發照片讀對 233、讀錯 0、CER 3.5%，暖機後 p95 1.86 秒、第一張 0.85 秒；正常、模糊、人工框選、覆核到 M5、故障退回 Tesseract 的流程都走通（`reports/paddle_mac_2026-10-16/report.md`）。新的獨立照片驗收（acceptance-v002-run1）後，組長 2026-10-17 定案預設改 Paddle。改預設後在正式 Mac 走預設實測：上傳→辨識→覆核→M5、人工框選→重新辨識→覆核→M5、Paddle 故障降級都走通（`reports/paddle_default_mac_2026-10-17/report.md`）。
 
 **第二次獨立驗收（acceptance-v002，組長 2026-10-16 定案；10/17 封存、正式批次 acceptance-v002-run1 跑完）**：新的 30 張照片（10 乾淨＋10 可讀手機照＋10 不可讀／無關），
 Tesseract 改良版和 Paddle 改良版各跑一次，照事先寫好的五條規則決定要不要把 Paddle 改成預設：五條全部成立，組長 10/17 定案預設改 Paddle（結果見 `reports/acceptance_v002_run1/`；照片早於方法固定的偏差照實揭露）。方案與執行方式見 `ACCEPTANCE_V002.md`，
