@@ -8,11 +8,15 @@
 import dataclasses
 import json
 
+import cv2
 import numpy as np
 import pytest
 
-from app.modules.evidence_ocr import calibrate, evaluation, improved
+from app.modules.evidence_ocr import calibrate, evaluation, improved, paddle_engine
 from app.modules.evidence_ocr.evaluation import MethodOutput
+from app.modules.evidence_ocr.tests.m2_images import panel_photo
+from app.modules.evidence_ocr.tests.test_improved import fake_ocr
+from app.modules.evidence_ocr.tests.test_ocr_engine_choice import PADDLE_ENGINE, PADDLE_READER
 
 
 def label(image_id, split, status="readable", alarm=None, readings=(), text="ALARM E07"):
@@ -472,3 +476,97 @@ def test_paddle_report_cannot_overwrite_the_committed_tesseract_report(engine_un
     monkeypatch.setattr(evaluation, "evaluate", lambda *args, **kwargs: pytest.fail("不該開始跑"))
     with pytest.raises(SystemExit):
         evaluation.main(["--split", "development", "--engine", "paddle", "--publish"])
+
+
+# ---------- 組長複查 P3（#114 之後）：Tesseract 原文 CER 依方法的引擎版本判斷，不只看有沒有讀出文字 ----------
+# Paddle 在讀字前就擋下的照片：文字全空、text_source 也是 null，但 model_version 寫的是 Paddle，不是「Tesseract 讀到空字串」。
+# 用真的改良版管線（假的 Paddle／Tesseract 讀字器、合成面板照，不需要裝 Paddle），看實際輸出的版本和欄位。
+
+P3_TEXT = {"R1": "ALARM E07 SAT 12.0 C", "R2": "ALARM E12"}
+
+
+@pytest.fixture
+def p3_labels(tmp_path):
+    """可讀 2 張（R1 有一個讀值）、應重拍 1 張。"""
+    rows = [label("R1", "development", alarm="E07", text=P3_TEXT["R1"], readings=[{"name": "SAT", "value": 12.0, "unit": "C"}]),
+            label("R2", "development", alarm="E12", text=P3_TEXT["R2"]),
+            label("N1", "development", status="needs_recapture")]
+    path = tmp_path / "p3_labels.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def photos():
+    clear = panel_photo()[0]
+    return {"clear": clear, "blurred": cv2.GaussianBlur(clear, (0, 0), 12)}
+
+
+@pytest.fixture
+def fake_readers(monkeypatch):
+    """Paddle、Tesseract 讀字器都換成假的（回固定的面板字）；點陣重認關掉（假字沒有畫在圖上）。"""
+    readers = {"paddle": fake_ocr(engine=PADDLE_READER), "tesseract": fake_ocr()}
+    monkeypatch.setattr(paddle_engine, "default_reader", lambda: readers["paddle"])
+    monkeypatch.setattr(paddle_engine, "configured_version", lambda: PADDLE_ENGINE)
+    monkeypatch.setattr(improved, "_default_ocr", readers["tesseract"])
+    monkeypatch.setattr(improved, "reread_fields", lambda image, words: (list(words), []))
+    return readers
+
+
+def run_real(labels_file, engine, pictures, **extra_methods):
+    """用真的改良版（evaluation.run_improved_method）跑；pictures 是每張照片用哪張合成圖。"""
+    return evaluation.evaluate("development", engine=engine, labels_file=labels_file,
+                               load=lambda row: pictures[row["image_id"]],
+                               methods={**extra_methods, "improved": evaluation.run_improved_method})
+
+
+def test_paddle_blocking_every_photo_before_reading_makes_tesseract_cer_not_applicable(p3_labels, photos, fake_readers):
+    report = run_real(p3_labels, "paddle", dict.fromkeys(("R1", "R2", "N1"), photos["blurred"]))
+    result = report["methods"]["improved"]
+    assert not fake_readers["paddle"].calls, "全部在讀字前就被擋下"
+    assert all(item["data"]["text_source"] is None and item["data"]["tesseract_text"] is None
+               for item in result["per_image"].values()), "文字全空、沒有來源：只看文字分不出是哪個引擎"
+    assert "+paddleocr-3.7.0+" in result["model_version"]
+    cer = result["metrics"]["cer_tesseract"]
+    assert cer["errors"] is None and cer["rate"] is None, "不能把 Paddle 擋下的照片當成 Tesseract 讀到空字串"
+    assert "paddleocr-3.7.0" in cer["not_applicable"]
+    # 主要指標照算：誤拒的可讀照片留在分母、整段算錯
+    metrics, chars = result["metrics"], len(P3_TEXT["R1"]) + len(P3_TEXT["R2"])
+    assert (metrics["cer_whole"]["errors"], metrics["cer_whole"]["chars"]) == (chars, chars)
+    assert (metrics["alarm_accuracy"]["successes"], metrics["alarm_accuracy"]["total"]) == (0, 2)
+    assert metrics["reading_outcomes"] == {"correct": 0, "wrong": 0, "missed": 1}
+    assert metrics["readable_false_reject_rate"]["successes"] == 2
+    assert "CER（Tesseract 原文）不適用" in evaluation.markdown_report(report)
+
+
+@pytest.mark.parametrize("read", ["R1", "N1"])
+def test_paddle_partly_read_partly_blocked_is_still_not_applicable(p3_labels, photos, fake_readers, read):
+    """有的讀到字、有的讀字前被擋：整項仍不適用。讀到字的只有負例（可讀照片全被擋）也一樣。"""
+    pictures = {image_id: photos["clear" if image_id == read else "blurred"] for image_id in ("R1", "R2", "N1")}
+    result = run_real(p3_labels, "paddle", pictures)["methods"]["improved"]
+    sources = {image_id: item["data"]["text_source"] for image_id, item in result["per_image"].items()}
+    assert sources[read] is not None and all(sources[i] is None for i in sources if i != read)
+    cer = result["metrics"]["cer_tesseract"]
+    assert cer["errors"] is None and cer["rate"] is None and "paddleocr-3.7.0" in cer["not_applicable"]
+    assert result["metrics"]["cer_whole"]["chars"] == len(P3_TEXT["R1"]) + len(P3_TEXT["R2"]), "分母不變"
+
+
+def test_tesseract_rejections_keep_the_denominator_and_still_count_as_wrong(p3_labels, photos, fake_readers):
+    """
+    明確 Tesseract 在讀字前誤拒可讀照片：Tesseract 原文算空字串、留在分母、整段算錯（跟以前一樣，組長 10/10 第 E 點）。
+    baseline 的版本也是 Tesseract：讀到空字串照樣算錯，不能被當成不適用。
+    """
+    baseline = dataclasses.replace(output(None, text=""), model_version="baseline-raw+tesseract-5.5.3+text-v1+regex-v2")
+    report = run_real(p3_labels, "tesseract", dict.fromkeys(("R1", "R2", "N1"), photos["blurred"]),
+                      baseline=lambda pixels: baseline)
+    chars = len(P3_TEXT["R1"]) + len(P3_TEXT["R2"])
+    improved_result = report["methods"]["improved"]
+    assert not fake_readers["tesseract"].calls and "paddleocr" not in improved_result["model_version"]
+    for name in ("baseline", "improved"):
+        metrics = report["methods"][name]["metrics"]
+        for key in ("cer_whole", "cer_tesseract"):
+            assert (metrics[key]["errors"], metrics[key]["chars"]) == (chars, chars), (name, key)
+        assert "not_applicable" not in metrics["cer_tesseract"], name
+        assert (metrics["alarm_accuracy"]["successes"], metrics["alarm_accuracy"]["total"]) == (0, 2), name
+        assert metrics["reading_outcomes"]["missed"] == 1, name
+    assert report["methods"]["improved"]["metrics"]["readable_false_reject_rate"]["successes"] == 2

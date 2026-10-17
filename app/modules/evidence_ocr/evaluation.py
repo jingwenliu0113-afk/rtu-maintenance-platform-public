@@ -31,7 +31,8 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
     cer_tesseract         Tesseract 原文 CER（對照）：算法、答案、正規化、分母都跟 cer_whole 一樣，只是輸出文字換成
                           tesseract_text。可讀照片被誤拒時兩種都留在分母：讀字前被擋＝空字串、讀字後被擋＝保留的全文。
                           主引擎是 Paddle（--engine paddle）時沒有 Tesseract 原文：整項「不適用」（null，寫明原因），
-                          不當成空字串算；要看 Tesseract 原文就另外用 --engine tesseract 跑。
+                          不當成空字串算；要看 Tesseract 原文就另外用 --engine tesseract 跑。是不是 Paddle 看方法的版本
+                          （model_version），不看有沒有讀出文字：Paddle 在讀字前就擋下的照片也算 Paddle。
     cer_line              字元錯誤率（對照，10/9 以前是主要）：答案的每一行，到輸出文字裡找「最像的一段」，
                           算要改幾個字（子字串編輯距離），加總後 ÷ 答案總字數。不受左右兩欄閱讀順序影響，
                           但輸出多讀出來的雜字不扣分，所以會偏低；只留著對照。
@@ -378,7 +379,7 @@ def tesseract_text_of(data: dict[str, Any]) -> str:
       - 有 tesseract_text 就用它
       - 是 null 而且 text_source 也是 null：沒有保留任何文字（讀字前被擋、unrelated）→ 空字串（整段答案算錯）
       - 是 null 但有讀字（主引擎不是 Tesseract，例如 Paddle）：沒有 Tesseract 原文，直接報錯，不能當成空字串偷偷算。
-        compute_metrics 會先用 missing_tesseract_text 檢查，有這種照片就把整項標「不適用」，不會呼叫到這裡。
+        compute_metrics 會先用 missing_tesseract_text（看方法版本）檢查，主引擎是 Paddle 就把整項標「不適用」，不會呼叫到這裡。
     """
     if data["tesseract_text"] is not None:
         return data["tesseract_text"]
@@ -387,11 +388,16 @@ def tesseract_text_of(data: dict[str, Any]) -> str:
     raise ValueError(f"主引擎是 {data['text_source']['engine']}，沒有 tesseract_text：要另外跑 Tesseract 對照才能算原文 CER")
 
 
-def missing_tesseract_text(data: dict[str, Any]) -> str | None:
-    """有讀字、但主引擎不是 Tesseract（沒有 Tesseract 原文）時，回主引擎的版本；其他情況回 None。"""
-    if data["tesseract_text"] is None and data["text_source"] is not None:
-        return data["text_source"]["engine"]
-    return None
+def missing_tesseract_text(result: MethodOutput) -> str | None:
+    """
+    這個方法這張照片的主引擎不是 Tesseract（沒有 Tesseract 原文）時，回主引擎（例如 paddleocr-3.7.0）；是 Tesseract 回 None。
+    先看方法的版本（model_version 的引擎那一段），不只看有沒有讀出文字：Paddle 在讀字前就擋下的照片文字全空、
+    text_source 也是 null，但它不是「Tesseract 讀到空字串」（組長複查 P3）。版本看不出來時，再看有讀字卻沒有 Tesseract 原文。
+    """
+    engine = next((part for part in (result.model_version or "").split("+") if part.startswith("paddleocr")), None)
+    if engine is None and result.data["tesseract_text"] is None and result.data["text_source"] is not None:
+        engine = result.data["text_source"]["engine"].split("+")[0]
+    return engine
 
 
 def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]) -> dict[str, Any]:
@@ -411,8 +417,9 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
                         for r in with_alarm)
     unflagged_errors = [r["image_id"] for r in rows if alarm_wrong(r) and out(r).status == "success"]
 
-    # Tesseract 原文 CER：有任何一張可讀照片沒有 Tesseract 原文（主引擎是 Paddle），整項不適用，不拿空字串湊數
-    other_engines = sorted({engine for r in readable if (engine := missing_tesseract_text(out(r).data))})
+    # Tesseract 原文 CER：這個方法有任何一張照片的主引擎不是 Tesseract（Paddle；讀到字或讀字前就被擋都算），
+    # 整項不適用，不拿空字串湊數。明確 Tesseract、baseline 被誤拒的照片照樣算空字串、留在分母
+    other_engines = sorted({engine for r in rows if (engine := missing_tesseract_text(out(r)))})
     line_errors = line_chars = whole_errors = whole_chars = tesseract_errors = 0
     reading_counter: Counter = Counter()
     for r in readable:
