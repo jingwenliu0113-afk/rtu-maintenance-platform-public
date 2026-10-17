@@ -22,6 +22,7 @@ M2 的 120 張核心影像：轉成 Excel 能開的核對表、逐張核對完�
 - 開圖：在 Excel 點「開圖」就會用電腦的看圖程式打開這張圖（Excel 可能先問一次「是否要開啟」，選「是」）。
   手機照片還沒拍的是空白。
 - 標註進度：只是提醒，改了也不會寫回。「螢幕範圍還沒標」「還沒拍」「重複圖」的不能確認。
+  「可以核對（沒有完整四角…）」是 acceptance-v002 的截斷負例：標註頁勾了沒有完整四角，照樣可以確認。
 - 品質狀態：readable、needs_recapture、unrelated（有下拉選單）。
 - 品質問題：blur、glare、overexposed、skew、cropped、too_small、blank，多個用「、」隔開；沒有就留空白。
 - 完整文字：照片上看得到的字，由上而下、由左而右，用一個空白隔開。
@@ -44,8 +45,9 @@ from pathlib import Path
 from typing import Any
 
 from app.modules.evidence_ocr import overlay, xlsx
-from app.modules.evidence_ocr.labeling import (LABELS, M2_DIR, QUALITY_ISSUES, QUALITY_STATUSES, copy_row, duplicates,
-                                               find_photo, is_labeled, load_rows, reading_text, save_rows)
+from app.modules.evidence_ocr.labeling import (LABELS, M2_DIR, NOT_FULLY_VISIBLE, QUALITY_ISSUES, QUALITY_STATUSES,
+                                               copy_row, duplicates, find_photo, is_labeled, load_rows, reading_text,
+                                               save_rows)
 
 SHEET_DIR = M2_DIR / "review"
 # 核對表要提交（換電腦也能接著核對）；只擋 Excel 開著檔案時產生的暫存檔
@@ -97,6 +99,8 @@ def _progress(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -
         return "還沒拍"
     if row["image_id"] in repeated:
         return f"重複圖（跟 {repeated[row['image_id']]} 一樣），要換實拍"
+    if row["ground_truth"].get("screen_region_status") == NOT_FULLY_VISIBLE:
+        return "可以核對（沒有完整四角：螢幕沒有完整拍進照片，人工框選不能用）"
     return "可以核對"
 
 

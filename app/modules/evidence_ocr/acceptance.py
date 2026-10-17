@@ -19,12 +19,15 @@ M2 第二次獨立驗收（acceptance-v002）的執行工具（組長 2026-10-16
   耗時是工具量的整個呼叫（含重讀、Paddle 失敗後退回 Tesseract），有任何一張沒有耗時就標「無法完整判定」。
 - 切換（decide）：五條全部成立才改 Paddle；比較用精確分數（Fraction），不用四捨五入後的比例。契約門檻（contract_marks）另外照實列。
 - 人工框選（*_manual）是參考欄：用標註的螢幕四角，不混進全自動成績、不用來判斷切換。
+  沒有完整四角的照片（截斷負例標 not_fully_visible、非設備畫面）或四角不能當人工框的，照常自動找螢幕，報告註明「未使用人工框」。
+- 報告（report）寫檔前再核對：照片、標註、方法固定紀錄跟封存一樣，執行紀錄是這次封存的批次；不符就停，原本的報告不動、不重跑辨識。
 
 批次的紀錄在 runtime/m2_acceptance/<資料指紋>/（journal.jsonl、results/、report.json、report.md），只留本機；
 跑完、報告確認後再另外提交彙總。
 """
 
 import argparse
+import dataclasses
 import fcntl
 import hashlib
 import json
@@ -43,10 +46,11 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from app.common import release_manifest
-from app.modules.evidence_ocr import evaluation, improved
+from app.modules.evidence_ocr import evaluation, improved, screen
 from app.modules.evidence_ocr.evaluation import (MethodOutput, alarm_of, edit_distance, normalize,
                                                  percentile_nearest_rank, reading_outcomes)
 from app.modules.evidence_ocr.image_files import check_image
+from app.modules.evidence_ocr.labeling import NOT_FULLY_VISIBLE, allows_missing_corners
 
 ROOT = Path(__file__).resolve().parents[3]
 DATASET_ID = "acceptance-v002"
@@ -202,6 +206,27 @@ def _engine(name: str) -> Iterator[None]:
             os.environ[improved.OCR_ENGINE_ENV] = before
 
 
+MANUAL_FRAME_NOTE = "未使用人工框："
+
+
+def manual_frame_problem(row: dict[str, Any], width: int, height: int) -> str | None:
+    """
+    人工框選能不能用這一張標註的螢幕四角：能用回 None，不能用回原因。
+    跟 evaluation.run_improved_manual_screen 同一套判斷（沒有四角、或 API 會擋下的四角，就照常自動找螢幕）。
+    """
+    truth = row.get("ground_truth") or {}
+    region = truth.get("screen_region")
+    if not region:
+        if truth.get("screen_region_status") == NOT_FULLY_VISIBLE:
+            return "螢幕沒有完整拍進照片，沒有完整四角，無法框選"
+        return "標註沒有螢幕四角（非設備畫面沒有螢幕），無法框選"
+    try:
+        screen.check_manual_region(region, width, height)
+    except screen.ManualRegionError as error:
+        return f"標註的四角不能當人工框（{error.message}）"
+    return None
+
+
 def method_runners() -> dict[str, Callable[[np.ndarray, dict[str, Any]], MethodOutput]]:
     """五個方法；人工框選用標註的螢幕四角（evaluation.run_improved_manual_screen，用到答案，只能當參考）。"""
     def with_engine(engine: str, call: Callable) -> Callable:
@@ -210,12 +235,24 @@ def method_runners() -> dict[str, Callable[[np.ndarray, dict[str, Any]], MethodO
                 return call(pixels, row)
         return runner
 
+    def manual(engine: str) -> Callable:
+        """人工框選：用不到人工框的照片，在結果的 warnings 註明「未使用人工框」，不當成人工框選成功。"""
+        call = with_engine(engine, evaluation.run_improved_manual_screen)
+
+        def runner(pixels: np.ndarray, row: dict[str, Any]) -> MethodOutput:
+            result = call(pixels, row)
+            problem = manual_frame_problem(row, pixels.shape[1], pixels.shape[0])
+            if problem:
+                result = dataclasses.replace(result, warnings=[*result.warnings, f"{MANUAL_FRAME_NOTE}{problem}，照常自動找螢幕"])
+            return result
+        return runner
+
     return {
         "baseline_tesseract": with_engine("tesseract", lambda pixels, row: evaluation.run_baseline_method(pixels)),
         "improved_tesseract": with_engine("tesseract", lambda pixels, row: evaluation.run_improved_method(pixels)),
         "improved_paddle": with_engine("paddle", lambda pixels, row: evaluation.run_improved_method(pixels)),
-        "improved_tesseract_manual": with_engine("tesseract", evaluation.run_improved_manual_screen),
-        "improved_paddle_manual": with_engine("paddle", evaluation.run_improved_manual_screen),
+        "improved_tesseract_manual": manual("tesseract"),
+        "improved_paddle_manual": manual("paddle"),
     }
 
 
@@ -293,9 +330,14 @@ def seal_problems(rows: list[dict[str, Any]], dataset_dir: Path) -> list[str]:
             continue
         if (row.get("manual_review") or {}).get("status") != "approved":
             problems.append(f"{name}：標註還沒核對確認")
-        if row["quality_status"] == "readable" and (not row["ground_truth"].get("screen_region")
-                                                    or row["ground_truth"].get("bbox_pending_human_label")):
+        truth = row["ground_truth"]
+        if row["quality_status"] == "readable" and (not truth.get("screen_region") or truth.get("bbox_pending_human_label")):
             problems.append(f"{name}：可讀照片還沒標螢幕四角")
+        if truth.get("screen_region_status") == NOT_FULLY_VISIBLE and not allows_missing_corners(row):
+            problems.append(f"{name}：只有截斷的負例可以標「沒有完整四角」")
+        elif (row["kind"] == "negative" and row.get("negative_kind") != "unrelated" and not truth.get("screen_region")
+              and truth.get("screen_region_status") != NOT_FULLY_VISIBLE):
+            problems.append(f"{name}：拍到螢幕的負例還沒標螢幕四角（截斷、沒有完整四角的要在標註頁勾「沒有完整四角」）")
         digest = sha256_file(path)
         if digest in hashes:
             problems.append(f"{name}：跟 {hashes[digest]} 是同一張圖")
@@ -363,6 +405,21 @@ def _states(lines: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
     return states
 
 
+def _sealed_data_problems(sealed: dict[str, Any], rows: list[dict[str, Any]], dataset_dir: Path) -> list[str]:
+    """照片、標註、方法固定紀錄跟封存時記的一不一樣（正式驗收開始前、產生報告前都核對）。"""
+    problems = []
+    lock_path = dataset_dir / METHOD_LOCK_NAME
+    if not lock_path.is_file() or sealed["method_lock_sha256"] != sha256_file(lock_path):
+        problems.append("資料：方法固定紀錄跟封存時記的不一樣")
+    current = data_fingerprint(rows, dataset_dir)
+    if current["digest"] != sealed["digest"]:
+        changed = [name for name, digest in current["files"].items() if sealed["files"].get(name) != digest]
+        missing = [name for name in sealed["files"] if name not in current["files"]]
+        problems.append(f"資料：照片或標註跟封存時不一樣（改過：{changed or '無'}；不見：{missing or '無'}；"
+                        f"標註 {'一樣' if current['labels_sha256'] == sealed['labels_sha256'] else '不一樣'}）")
+    return problems
+
+
 def _preflight(dataset_dir: Path, collect: Callable) -> tuple[list[str], dict[str, Any], dict[str, Any], list]:
     """核對資料、封存、方法固定紀錄、程式、模型、環境。回傳 (問題, 方法固定紀錄, 現在的指紋, 照片標註)。"""
     sealed = _sealed(dataset_dir)
@@ -371,15 +428,7 @@ def _preflight(dataset_dir: Path, collect: Callable) -> tuple[list[str], dict[st
         raise RunRefused("方法還沒固定（freeze-method），不能開始正式驗收")
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     rows = load_rows(dataset_dir)
-    problems = []
-    if sealed["method_lock_sha256"] != sha256_file(lock_path):
-        problems.append("資料：方法固定紀錄跟封存時記的不一樣")
-    current = data_fingerprint(rows, dataset_dir)
-    if current["digest"] != sealed["digest"]:
-        changed = [name for name, digest in current["files"].items() if sealed["files"].get(name) != digest]
-        missing = [name for name in sealed["files"] if name not in current["files"]]
-        problems.append(f"資料：照片或標註跟封存時不一樣（改過：{changed or '無'}；不見：{missing or '無'}；"
-                        f"標註 {'一樣' if current['labels_sha256'] == sealed['labels_sha256'] else '不一樣'}）")
+    problems = _sealed_data_problems(sealed, rows, dataset_dir)
     fingerprints = collect()
     for part in ("code", "model", "environment"):
         saved, now = dict(lock["fingerprints"].get(part) or {}), dict(fingerprints.get(part) or {})
@@ -632,6 +681,47 @@ def outcomes_from_journal(folder: Path, rows: list[dict[str, Any]]) -> dict[str,
     return result
 
 
+def manual_frame_unavailable(rows: list[dict[str, Any]], outcomes: dict[str, dict[str, dict[str, Any]]]) -> dict[str, str]:
+    """人工框選欄裡沒用到人工框的照片：{image_id: 原因}。沒有四角的看標註；有四角但不能用的看結果裡的註明。"""
+    found: dict[str, str] = {}
+    for row in rows:
+        if not row["ground_truth"].get("screen_region"):
+            found[row["image_id"]] = manual_frame_problem(row, 0, 0) or ""
+            continue
+        for method in REFERENCE:
+            output = (outcomes[method].get(row["image_id"]) or {}).get("output")
+            note = next((warning for warning in (output.warnings if output else []) if warning.startswith(MANUAL_FRAME_NOTE)), None)
+            if note:
+                found[row["image_id"]] = note.removeprefix(MANUAL_FRAME_NOTE)
+                break
+    return found
+
+
+def _report_problems(sealed: dict[str, Any], header: dict[str, Any], rows: list[dict[str, Any]],
+                     dataset_dir: Path) -> list[str]:
+    """產生報告前：資料要跟封存一樣，執行紀錄的批次要是這次封存的資料和方法固定紀錄。"""
+    problems = _sealed_data_problems(sealed, rows, dataset_dir)
+    expected = {"dataset_id": DATASET_ID, "data_digest": sealed["digest"], "method_lock_sha256": sealed["method_lock_sha256"]}
+    for field, value in expected.items():
+        if header.get(field) != value:
+            problems.append(f"批次：執行紀錄的 {field} 跟這次封存的不一樣（紀錄 {header.get(field)!r}，封存 {value!r}）")
+    return problems
+
+
+def _replace_files(texts: dict[Path, str]) -> None:
+    """全部先寫到暫存檔、落盤，再一次換上：寫到一半出錯，原本的檔案還在。"""
+    temporary = {}
+    for path, text in texts.items():
+        temp = path.with_name(path.name + ".tmp")
+        with temp.open("w", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary[path] = temp
+    for path, temp in temporary.items():
+        os.replace(temp, path)
+
+
 def _cell(item: dict[str, Any]) -> str:
     if "errors" in item:
         return f"{item['rate']:.2%}（{item['errors']}/{item['chars']} 字）" if item.get("rate") is not None else "無法判定"
@@ -658,6 +748,11 @@ def markdown(report_data: dict[str, Any]) -> str:
             "／".join(str(len(report_data[group][m]["failures"][s])) for s in ("failed", "interrupted", "not_started"))
             for m in methods) + " |")
         lines.append("")
+        if group == "reference":
+            unavailable = report_data["manual_frame_unavailable"]
+            lines.append(f"- 未使用人工框（無法框選，照常自動找螢幕；不算人工框選成功）：{len(unavailable)} 張"
+                         + ("".join(f"\n  - {name}：{reason}" for name, reason in sorted(unavailable.items())) or ""))
+            lines.append("")
     lines += ["## 切換條件（五條全部成立才改 Paddle）", ""]
     lines += [f"- {item['rule']}：{ {True: '成立', False: '不成立', None: '無法判定'}[item['met']] }"
               for item in report_data["decision"]["conditions"].values()]
@@ -671,23 +766,36 @@ def markdown(report_data: dict[str, Any]) -> str:
 
 
 def report(batch: str, *, dataset_dir: Path = DATASET_DIR, out_dir: Path = OUTPUT_DIR) -> dict[str, Any]:
-    """算指標、判斷切換、寫 report.json 和 report.md（由執行紀錄重算，可以重新產生）。"""
+    """
+    算指標、判斷切換、寫 report.json 和 report.md（由執行紀錄重算，沒改任何東西就可以重新產生、內容一樣）。
+    寫檔前先核對：照片、標註、方法固定紀錄跟封存一樣，執行紀錄是這次封存的批次；不符就停，原本的報告不動、不重跑辨識。
+    """
+    sealed = _sealed(dataset_dir)
     folder = batch_dir(dataset_dir, out_dir)
-    lines = [json.loads(line) for line in (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    journal_file = folder / "journal.jsonl"
+    if not journal_file.is_file():
+        raise RunRefused(f"找不到批次「{batch}」的執行紀錄（{folder} 沒有 journal.jsonl；照片或標註重新封存過也會這樣）")
+    lines = [json.loads(line) for line in journal_file.read_text(encoding="utf-8").splitlines() if line.strip()]
     header = next((line for line in lines if line["kind"] == "batch"), None)
     if header is None or header["name"] != batch:
         raise RunRefused(f"找不到批次「{batch}」的執行紀錄")
     rows = load_rows(dataset_dir)
+    problems = _report_problems(sealed, header, rows, dataset_dir)
+    if problems:
+        raise RunRefused("產生報告前的核對沒過（跟封存時不一樣），不產生報告、原本的報告保留：\n"
+                         + "\n".join(f"- {problem}" for problem in problems))
     outcomes = outcomes_from_journal(folder, rows)
     metrics = {method: score(rows, outcomes[method]) for method in ORDER}
     report_data = {"batch": batch, "dataset_id": DATASET_ID, "data_digest": header["data_digest"],
+                   "labels_sha256": sealed["labels_sha256"], "method_lock_sha256": sealed["method_lock_sha256"],
+                   "journal_sha256": sha256_file(journal_file),
                    "finished": any(line["kind"] == "finished" for line in lines),
                    "scored": {method: metrics[method] for method in SCORED},
                    "reference": {method: metrics[method] for method in REFERENCE},
+                   "manual_frame_unavailable": manual_frame_unavailable(rows, outcomes),
                    "decision": decide(metrics["improved_tesseract"], metrics["improved_paddle"]),
                    "contract": {method: contract_marks(metrics[method]) for method in SCORED}}
-    (folder / "report.json").write_text(_json_text(report_data), encoding="utf-8")
-    (folder / "report.md").write_text(markdown(report_data), encoding="utf-8")
+    _replace_files({folder / "report.json": _json_text(report_data), folder / "report.md": markdown(report_data)})
     return report_data
 
 

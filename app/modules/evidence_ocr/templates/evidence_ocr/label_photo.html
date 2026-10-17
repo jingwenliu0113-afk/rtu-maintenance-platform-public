@@ -91,6 +91,16 @@
       {% else %}
       <p class="small">品質：{{ row.quality_status }}{% if row.quality_issues %}（{{ row.quality_issues|join("、") }}）{% endif %}</p>
       {% endif %}
+      {% if payload.allows_missing_corners %}
+      {# 截斷負例（acceptance-v002）：照清單只拍到螢幕一角，點不出真的 4 個角 #}
+      <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" name="no_full_corners" value="1" id="no-full-corners"
+               {% if payload.no_full_corners %}checked{% endif %}>
+        <label class="form-check-label" for="no-full-corners">沒有完整四角（螢幕沒有完整拍進照片），不點角</label>
+      </div>
+      <p class="small text-body-secondary">只拍到螢幕一角的就勾這個，不要把角點在照片外或用猜的。
+        存成 screen_region＝null；人工框選那一欄會註明「未使用人工框」。整個螢幕都拍到了就不要勾，照常點 4 個角。</p>
+      {% endif %}
       <button type="submit" class="btn btn-primary w-100" id="save" {% if payload.needs_corners %}disabled{% endif %}>存檔，下一張</button>
       <p class="small text-body-secondary mt-2">存檔只更新位置和品質，不會改成已確認。</p>
     </form>
@@ -136,6 +146,7 @@ let overrides = {...(DATA.overrides || {})};                  // 手動調整過
 let selected = null;                                          // 目前選取的文字框（用文字當名字），沒選是 null
 let drag = null;                                              // 正在拖什麼（見 onPointerDown）
 let W = 0, H = 0;                                             // 照片的原始寬高
+let noFullCorners = Boolean(DATA.no_full_corners);            // 截斷負例勾了「沒有完整四角」：不點角
 
 // ---------- 透視轉換（跟 labeling.py 同一套算法） ----------
 
@@ -314,16 +325,17 @@ function renderBoxList(regions) {
 
 // 把目前的狀態寫進表單的隱藏欄位，按「存檔」時送給伺服器
 function syncForm() {
-  document.getElementById("corners").value = DATA.needs_corners && corners.length === 4
+  document.getElementById("corners").value = DATA.needs_corners && !noFullCorners && corners.length === 4
     ? JSON.stringify(corners.map(p => [Math.round(p[0]), Math.round(p[1])])) : "null";
   document.getElementById("width").value = W;
   document.getElementById("height").value = H;
   document.getElementById("box-overrides").value = JSON.stringify(overrides);
   const hint = document.getElementById("hint");
-  if (hint) hint.textContent = corners.length < 4
+  if (hint) hint.textContent = noFullCorners ? "已勾「沒有完整四角」：不用點角，直接存檔"
+    : corners.length < 4
     ? `請點面板螢幕的第 ${corners.length + 1} 個角：${DATA.corner_names[corners.length]}`
     : "4 個角都點好了；框沒蓋好字，可以點框來調整";
-  document.getElementById("save").disabled = DATA.needs_corners && corners.length !== 4;
+  document.getElementById("save").disabled = DATA.needs_corners && !noFullCorners && corners.length !== 4;
 }
 
 // ---------- 滑鼠操作 ----------
@@ -334,6 +346,7 @@ function syncForm() {
 //   box   ：文字框 → 選取它，並開始拖動（移動整個框）
 //   空白處：還沒點滿 4 個角就新增一個角；點滿了就取消選取
 function onPointerDown(event) {
+  if (noFullCorners) return;                                   // 勾了「沒有完整四角」就不收點角
   const target = event.target.dataset || {};
   const point = toImage(event);
   const regions = autoRegions();
@@ -414,6 +427,12 @@ if (DATA.needs_corners) {
     draw();
   });
 }
+const noFullBox = document.getElementById("no-full-corners");
+if (noFullBox) noFullBox.addEventListener("change", () => {
+  noFullCorners = noFullBox.checked;
+  if (noFullCorners) { corners = []; overrides = {}; selected = null; }   // 勾了就清掉已經點的角，不會一起送出
+  draw();
+});
 const restoreAll = document.getElementById("restore-all");
 if (restoreAll) restoreAll.addEventListener("click", () => { overrides = {}; selected = null; draw(); });
 document.getElementById("zoom").addEventListener("change", event => {

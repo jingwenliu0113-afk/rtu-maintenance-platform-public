@@ -9,6 +9,8 @@ M2 第二次獨立驗收工具（acceptance.py；組長 2026-10-16 定案方案 
 - 中斷後：做完的保留；開始了沒做完的記 interrupted、不重跑；只接著做還沒開始的
 - 拒答、誤拒、失敗、中斷都留在原本的分母；人工框選另外列；備援的時間算在完整耗時裡
 - 五條切換條件用精確分數比，不用四捨五入；分母是 0 算無法判定；契約門檻另外照實列
+- 產生報告前再核對：照片、標註、方法固定紀錄要跟封存一樣，執行紀錄要是這次封存的批次；不符就停、舊報告不動
+- 沒有完整螢幕四角的照片（截斷負例、非設備畫面）人工框選欄註明「未使用人工框」，不當成人工框選成功
 
 不需要資料庫。
     pytest app/modules/evidence_ocr/tests/test_acceptance_v002.py -q
@@ -57,10 +59,14 @@ def make_dataset(folder: Path) -> Path:
                "file_status": "ready", "source_scene_id": f"SRC-{number:02d}",
                "manual_review": {"status": "approved", "reviewer": "MSC", "notes": None}}
         if kind == "negative":
-            row.update(quality_status="unrelated" if number > 28 else "needs_recapture",
-                       negative_kind="unrelated" if number > 28 else "blur", quality_issues=[],
-                       ground_truth={"alarm_code": None, "normalized_text": "", "readings": [], "screen_region": None,
-                                     "text_regions": []})
+            # 29、30 非設備畫面（沒有螢幕）；24 截斷（只拍到螢幕一角，沒有完整四角）；其他負例有點螢幕四角
+            negative_kind = "unrelated" if number > 28 else "cropped" if number == 24 else "blur"
+            truth = {"alarm_code": None, "normalized_text": "", "readings": [], "text_regions": [],
+                     "screen_region": None if negative_kind in ("unrelated", "cropped") else [[1, 1], [30, 1], [30, 30], [1, 30]]}
+            if negative_kind == "cropped":
+                truth["screen_region_status"] = "not_fully_visible"
+            row.update(quality_status="unrelated" if number > 28 else "needs_recapture", negative_kind=negative_kind,
+                       negative_kind_fixed=True, quality_issues=[], ground_truth=truth)
         else:
             row.update(quality_status="readable", quality_issues=[],
                        ground_truth=_truth(number, None if number in (7, 10, 15, 19) else f"E{number + 40:02d}"))
@@ -72,6 +78,10 @@ def make_dataset(folder: Path) -> Path:
 
 def labels(folder: Path) -> list[dict]:
     return [json.loads(line) for line in (folder / "labels.jsonl").read_text(encoding="utf-8").splitlines() if line]
+
+
+def write_labels(folder: Path, rows: list[dict]) -> None:
+    (folder / "labels.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
 
 
 def output(row: dict, *, correct: bool = True, quality: str | None = None, status: str = "success",
@@ -172,6 +182,9 @@ def test_seal_needs_the_method_fixed_first(tmp_path):
     (lambda rows: rows[13].update(file_status="pending_capture"), "還沒拍"),
     (lambda rows: [row["ground_truth"].update(alarm_code=None) for row in rows[:5]], "警報碼"),
     (lambda rows: rows[14]["ground_truth"].update(screen_region=None), "四角"),
+    (lambda rows: rows[21]["ground_truth"].update(screen_region=None), "四角"),        # 拍到螢幕的負例要點角
+    (lambda rows: rows[21]["ground_truth"].update(screen_region_status="not_fully_visible"), "截斷"),
+    (lambda rows: rows[23]["ground_truth"].pop("screen_region_status"), "四角"),     # 截斷的也要明確標「沒有完整四角」
 ])
 def test_seal_checks_the_plan_and_labels(tmp_path, change, problem):
     data = make_dataset(tmp_path / "data")
@@ -470,6 +483,125 @@ def test_report_lists_manual_screen_separately_and_counts_paddle_fallbacks(ready
     assert report["decision"]["switch_to_paddle"] is True, "人工框選那一欄再差也不影響切換判斷"
     assert report["scored"]["improved_paddle"]["paddle_fallbacks"] == ["ACC-02"]
     assert (acceptance.batch_dir(*ready) / "report.md").is_file()
+
+
+def test_seal_accepts_a_cropped_photo_without_full_corners(ready):
+    sealed = json.loads((ready[0] / acceptance.SEAL_NAME).read_text(encoding="utf-8"))
+    assert "images/negative/24.png" in sealed["files"], "截斷負例如實標「沒有完整四角」也能封存"
+
+
+# ---------------------------------------------------------------------------
+# 五之二、產生報告前核對封存與執行批次（組長 2026-10-17 審查 #107）
+# ---------------------------------------------------------------------------
+
+def report(ready) -> dict:
+    return acceptance.report("acc2-run1", dataset_dir=ready[0], out_dir=ready[1])
+
+
+def report_files(folder: Path) -> dict[str, bytes]:
+    return {name: (folder / name).read_bytes() for name in ("report.json", "report.md") if (folder / name).is_file()}
+
+
+def test_report_can_be_recomputed_and_records_what_it_checked(ready):
+    run(ready)
+    first = report(ready)
+    before = report_files(acceptance.batch_dir(*ready))
+    assert report(ready) == first and report_files(acceptance.batch_dir(*ready)) == before, "什麼都沒改，重算一模一樣"
+    sealed = json.loads((ready[0] / acceptance.SEAL_NAME).read_text(encoding="utf-8"))
+    assert (first["data_digest"], first["labels_sha256"], first["method_lock_sha256"]) == (
+        sealed["digest"], sealed["labels_sha256"], sealed["method_lock_sha256"])
+    assert first["journal_sha256"] == acceptance.sha256_file(acceptance.journal_path(*ready))
+
+
+def _change_answers(data: Path) -> None:
+    """只改答案（警報碼、完整文字），沒有重跑辨識：組長重現時成績從 16/16 變 0/16。"""
+    rows = labels(data)
+    for row in rows:
+        truth = row["ground_truth"]
+        if row["quality_status"] == "readable":
+            truth["alarm_code"] = "E99" if truth["alarm_code"] else None
+            truth["normalized_text"] = "CHANGED " + truth["normalized_text"]
+    write_labels(data, rows)
+
+
+CHANGES = {
+    "answers": _change_answers,
+    "photo": lambda data: cv2.imwrite(str(data / "images/phone_recapture/12.png"), np.full((240, 320, 3), 3, np.uint8)),
+    "method_lock": lambda data: (data / acceptance.METHOD_LOCK_NAME).write_text(
+        (data / acceptance.METHOD_LOCK_NAME).read_text(encoding="utf-8") + " ", encoding="utf-8"),
+}
+
+
+@pytest.mark.parametrize("change", sorted(CHANGES))
+def test_report_refuses_after_sealed_data_changed_and_keeps_the_old_report(ready, change):
+    run(ready)
+    report(ready)
+    folder = acceptance.batch_dir(*ready)
+    before = report_files(folder)
+    CHANGES[change](ready[0])
+    with pytest.raises(acceptance.RunRefused, match="封存"):
+        report(ready)
+    assert report_files(folder) == before, "核對沒過就不寫，原本的報告一個 byte 都不變"
+
+
+def test_report_is_not_written_at_all_when_the_check_fails(ready):
+    run(ready)
+    _change_answers(ready[0])
+    with pytest.raises(acceptance.RunRefused, match="封存"):
+        report(ready)
+    assert report_files(acceptance.batch_dir(*ready)) == {}
+
+
+@pytest.mark.parametrize("field, value", [("data_digest", "0" * 64), ("method_lock_sha256", "0" * 64),
+                                          ("dataset_id", "draft-v001")])
+def test_report_refuses_a_journal_that_does_not_belong_to_this_seal(ready, field, value):
+    run(ready)
+    report(ready)
+    folder = acceptance.batch_dir(*ready)
+    before = report_files(folder)
+    path = acceptance.journal_path(*ready)
+    lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    lines[0][field] = value
+    path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    with pytest.raises(acceptance.RunRefused, match="封存"):
+        report(ready)
+    assert report_files(folder) == before
+
+
+def test_resealed_data_has_no_batch_and_the_old_report_stays(ready):
+    run(ready)
+    report(ready)
+    old = acceptance.batch_dir(*ready)
+    before = report_files(old)
+    _change_answers(ready[0])
+    (ready[0] / acceptance.SEAL_NAME).unlink()
+    acceptance.seal("組長", dataset_dir=ready[0])
+    with pytest.raises(acceptance.RunRefused, match="找不到"):
+        report(ready)
+    assert report_files(old) == before and not acceptance.batch_dir(*ready).exists()
+
+
+def test_report_marks_photos_without_a_manual_frame(ready):
+    run(ready)
+    data = report(ready)
+    unavailable = data["manual_frame_unavailable"]
+    assert set(unavailable) == {"ACC-24", "ACC-29", "ACC-30"}
+    assert "沒有完整" in unavailable["ACC-24"] and "沒有螢幕" in unavailable["ACC-29"]
+    text = (acceptance.batch_dir(*ready) / "report.md").read_text(encoding="utf-8")
+    assert "未使用人工框" in text and "ACC-24" in text
+
+
+def test_manual_runner_notes_when_the_manual_frame_could_not_be_used(monkeypatch):
+    monkeypatch.setattr(evaluation, "run_improved_manual_screen",
+                        lambda pixels, row: MethodOutput({}, "success", 1, "screen-manual", []))
+    runner = acceptance.method_runners()["improved_paddle_manual"]
+    pixels = np.zeros((240, 320, 3), np.uint8)
+    framed = {"ground_truth": {"screen_region": [[10, 10], [300, 10], [300, 230], [10, 230]]}}
+    cropped = {"ground_truth": {"screen_region": None, "screen_region_status": "not_fully_visible"}}
+    outside = {"ground_truth": {"screen_region": [[-50, 10], [300, 10], [300, 230], [-50, 230]]}}
+    assert runner(pixels, framed).warnings == []
+    assert any("未使用人工框" in warning and "沒有完整" in warning for warning in runner(pixels, cropped).warnings)
+    assert any("未使用人工框" in warning for warning in runner(pixels, outside).warnings), "四角不合格時照常自動找，也要註明"
 
 
 def test_score_matches_the_contract_evaluation_when_nothing_failed(tmp_path):
