@@ -1,0 +1,218 @@
+{
+ "data_present_at_freeze": {
+  "files": {
+   "images/clean/m2acc_clean_01.png": "d290393da9fc8deef8cdf76d03edabf67f37586328d8208ec523ebd6c1ab3c06",
+   "images/clean/m2acc_clean_02.png": "3144149edc400e5381c8b15864b52146070eed7049180b4236b20433be33a14f",
+   "images/clean/m2acc_clean_03.png": "5472ba3850d476f251251e0fab8fbb7d1ef0952fdc33fc22563bf882469347e0",
+   "images/clean/m2acc_clean_04.png": "0aac385c413eb43fea8dfa932d2c632a301c56bd8174e2b20cd6c9e6e876eb90",
+   "images/clean/m2acc_clean_05.png": "84d85bf2a84dcd32aa8e761e5aa02c2ed796c15040b450de71f990b76f7f21d4",
+   "images/clean/m2acc_clean_06.png": "598077a21da8c7bbc51c55114444f510ede1e749f120bb89e974fbe698add678",
+   "images/clean/m2acc_clean_07.png": "97f4f034958fe78870a5dcf097c0e5ec09e72bcee1091101df3953e3c9e630dd",
+   "images/clean/m2acc_clean_08.png": "8993dfdd8311f7d7430e2defd77bc78c7912566a741428efb5628c3a7981e9f9",
+   "images/clean/m2acc_clean_09.png": "2a9611b1ddd7f5b03c3e6cbb544a1cefcc077cc2787b9f1e9d77a404281e9480",
+   "images/clean/m2acc_clean_10.png": "c90e0ef858046623a80477db750bbd8cfa41a9c66b32825cb016b593053014fb",
+   "images/negative/m2acc_negative_21.jpeg": "d6bed141daf65f69922d96bd495b0211efb34a441b21b819d5a2ba5641471d94",
+   "images/negative/m2acc_negative_22.jpeg": "eda979ea669be6c959c41104c2ef5422c879ee15ea1aa5e174ed92e0733a82ca",
+   "images/negative/m2acc_negative_23.jpeg": "2b490888f0dff481127aacfa067b64a237d3f37d8729d0f7a5f23fe823bbbd24",
+   "images/negative/m2acc_negative_24.jpeg": "cf7584a902a64390d3792ae70704d568804e1d264e5e0c37639db577ee5a66d0",
+   "images/negative/m2acc_negative_25.jpeg": "4e12f3b541b5d6566d1cf1dea066a9591ea2a0fea8d8a51ef59b6af3f9bf4810",
+   "images/negative/m2acc_negative_26.jpeg": "96e7493010a0d7b383b620078a0ae6dfd8b7d1b054ac200b7fac703c30c021dd",
+   "images/negative/m2acc_negative_27.jpeg": "54feb615565acf4be99c39f3276500d8ff0ee14c33033dd676c3efe85f1f44f7",
+   "images/negative/m2acc_negative_28.jpeg": "db5a5b54ec2fbdb3d089bfac1555dcb11aee88a5c15a7c87a76fdb67c0fc84fe",
+   "images/negative/m2acc_negative_29.jpeg": "9766c762b29cb98ce2a21fd10dbfdf76ce1a3ee8f1739d99bd123e065891d8ef",
+   "images/negative/m2acc_negative_30.jpeg": "cdf149a28fcd541c7a73ac3eff3a1be154339ab761ae5835af817ea4fa7ef541",
+   "images/phone/m2acc_phone_11.jpeg": "c0dbad0f6f99da86f055f64239a43efba988afca656510885eac59de524f361d",
+   "images/phone/m2acc_phone_12.jpeg": "cdd08ac48d05a602be9628306f5591077bc88905ada9d450008eefd6a5e9c023",
+   "images/phone/m2acc_phone_13.jpeg": "7716c54ed776f5bfa806b2f5f05785d5dcf868b17722a8130be1156179599156",
+   "images/phone/m2acc_phone_14.jpeg": "f21134e60e27955039ba5ad4b79743948356803e2d7d181b4ef35620804b01fd",
+   "images/phone/m2acc_phone_15.jpeg": "50c809f73042892ef1a5acc095fb93cf7b2589de6a3ac94e2c118ccb3674f8ad",
+   "images/phone/m2acc_phone_16.jpeg": "b129045aad4c22e8607382312954b1b9f4e5a39b17f5213896aad1546d2252dd",
+   "images/phone/m2acc_phone_17.jpeg": "62197b4c5ce670f9f3f3a0609b3d2461338a8acbcbc8f301012b8fa674a763fd",
+   "images/phone/m2acc_phone_18.jpeg": "cff9b112f58bed6fbcf3b3cccb6121a6c5fb97864f1b55182b5444665c271e0e",
+   "images/phone/m2acc_phone_19.jpeg": "2ccca41ece276059e6844cb6db03d52f45ea779ed979fc06a18a13d0b1192d22",
+   "images/phone/m2acc_phone_20.jpeg": "06bd67c1855f3963221ecb6c4305247330a54dcc10ab80f1a0f111ec9a3b6bd0"
+  },
+  "labels_sha256": "aaccadc8f55599b4836f9981edbf804907bc8f04d047478a592c264827b62568",
+  "note": "照片早於方法固定（拍攝時間早於這份紀錄的 locked_at）；固定時只算 SHA-256，沒有解碼或辨識",
+  "photo_count": 20
+ },
+ "dataset_id": "acceptance-v002",
+ "fingerprints": {
+  "code": {
+   "dirty": [],
+   "git_commit": "cad769edefec52e81ab626922f97d5f3535a8bdf",
+   "m2_tree_sha256": "4666a03e03c2c00394b8b139e6f1a288d44d4b33bc76e9a6b6fd705ae5a7e6fd",
+   "trees": {
+    "app/common/release_manifest.py": "6f0e104422c1f14f7fb19e14c8dca638535ffbc2",
+    "constraints.txt": "79bf8aefbd48b56e98595b0c892c7270bb29e0c3",
+    "data_factory/generators": "f08fcc42b9f4a92905d64073e1aea68690c22648",
+    "requirements-paddle-server.txt": "92cf2a702f3e94ad3e24f32642453d1d7b811ea5",
+    "requirements.txt": "2cc7d75ba33297a0a7525a0390c35b08398575fb"
+   }
+  },
+  "environment": {
+   "cv2": "5.0.0",
+   "machine": "Mac16,8",
+   "numpy": "2.3.5",
+   "paddle_lock_sha256": "0f4e8c5a23926dc63355bd2c13dbd45065ca9d5f30ec703a93aca21b29b82ea9",
+   "pip_freeze_sha256": "851dd93bb756d649915034ec145415aeacd4469006f8400e5c83bdb2420109e6",
+   "platform": "Darwin arm64",
+   "python": "3.13.9"
+  },
+  "model": {
+   "paddle": {
+    "components": {
+     "gate": "gate-v3",
+     "ocr_engine": "paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1",
+     "parser": "regex-v2",
+     "preprocess": "pre-v5",
+     "quality": "quality-v5p",
+     "reread": "reread-none",
+     "screen": "screen-v2",
+     "screen_fallback": "screen-text-v1",
+     "text": "text-v1",
+     "thresholds": {
+      "file": {
+       "path": "app/modules/evidence_ocr/improved_thresholds_paddle.json",
+       "sha256": "e41ebb95cfe84a851bc9cc2db1da2c53c66a83152e2d05689604129a5b807cf1"
+      },
+      "selected_on": "validation",
+      "version": "thr-e9b-1"
+     }
+    },
+    "fallback": {
+     "model_version": "improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+fallback+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5",
+     "thresholds": {
+      "file": {
+       "path": "app/modules/evidence_ocr/improved_thresholds.json",
+       "sha256": "ef4552ecf20c17b6690102f639da47c88d0eb393df6b35d5e82575d613a0a025"
+      },
+      "selected_on": "validation",
+      "version": "thr-v5"
+     },
+     "when": "Paddle 出任何錯：整張照片改走 Tesseract 完整管線（點陣重辨識、Tesseract 的門檻）"
+    },
+    "mock_model_version": "mock-v0（只給 Golden Case 固定假資料用，不是辨識流程的版本）",
+    "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+    "ocr_engine_selected": "paddle",
+    "ocr_method": "improved",
+    "paddle": {
+     "environment_lock": {
+      "path": "requirements-paddle-server.txt",
+      "sha256": "0f4e8c5a23926dc63355bd2c13dbd45065ca9d5f30ec703a93aca21b29b82ea9"
+     },
+     "models": {
+      "detection": {
+       "files": 18,
+       "folder": "~/.paddlex/official_models/PP-OCRv6_small_det",
+       "name": "PP-OCRv6_small_det",
+       "sha256": "310ae536bc553a5def3158d9b6c7dacf103f1c4550047d9017de549f8df19681"
+      },
+      "recognition": {
+       "files": 18,
+       "folder": "~/.paddlex/official_models/PP-OCRv6_small_rec",
+       "name": "PP-OCRv6_small_rec",
+       "sha256": "45ff0a3c271315126b08ed7b8f2dfdbd04a0aef90d1137e526a6890e36e64a36"
+      }
+     },
+     "packages": {
+      "paddleocr": "3.7.0",
+      "paddlepaddle": "3.3.1",
+      "paddlex": "3.7.2"
+     },
+     "warmup": "伺服器啟動時兩個讀字器各讀兩次（paddle_engine.warm_up），結果在 /api/v1/health 的 data.ocr"
+    }
+   },
+   "tesseract": {
+    "components": {
+     "gate": "gate-v3",
+     "ocr_engine": "tesseract-5.5.3",
+     "page_segmentation_mode": "psm6",
+     "parser": "regex-v2",
+     "preprocess": "pre-v5",
+     "quality": "quality-v5",
+     "reread": "dotmatrix-v4",
+     "screen": "screen-v2",
+     "text": "text-v1",
+     "thresholds": {
+      "file": {
+       "path": "app/modules/evidence_ocr/improved_thresholds.json",
+       "sha256": "ef4552ecf20c17b6690102f639da47c88d0eb393df6b35d5e82575d613a0a025"
+      },
+      "selected_on": "validation",
+      "version": "thr-v5"
+     }
+    },
+    "mock_model_version": "mock-v0（只給 Golden Case 固定假資料用，不是辨識流程的版本）",
+    "model_version": "improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5",
+    "ocr_engine_selected": "tesseract",
+    "ocr_method": "improved"
+   },
+   "tesseract_version": "tesseract 5.5.3"
+  }
+ },
+ "locked_at": "2026-10-17T15:50:29+08:00",
+ "locked_by": "組長",
+ "method_versions": {
+  "baseline_tesseract": "baseline-raw+tesseract-5.5.3+text-v1+regex-v2",
+  "improved_paddle": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "improved_paddle_manual": "improved+screen-manual+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+  "improved_tesseract": "improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5",
+  "improved_tesseract_manual": "improved+screen-manual+quality-v5+pre-v5+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5"
+ },
+ "thresholds": {
+  "contract": {
+   "alarm_accuracy_min": "9/10",
+   "cer_whole_max": "3/25",
+   "high_confidence_error_rate_max": "1/20",
+   "latency_p95_ms_max": 5000,
+   "reading_accuracy_min": "17/20",
+   "unreadable_precision_min": "4/5",
+   "unreadable_recall_min": "9/10"
+  },
+  "switch": {
+   "high_confidence_error_rate_max": "1/20",
+   "latency_p95_ms_max": 5000,
+   "not_worse_than_tesseract": [
+    "alarm_accuracy",
+    "cer_whole",
+    "reading_accuracy"
+   ],
+   "unreadable_precision_min": "4/5",
+   "unreadable_recall_min": "9/10"
+  }
+ },
+ "warm_up": {
+  "image_sha256": "54c6f5c2e44d683a103d46a22a5ec5f67a16cdcdf9927bd6137c335073830afb",
+  "method_versions": {
+   "baseline_tesseract": "baseline-raw+tesseract-5.5.3+text-v1+regex-v2",
+   "improved_paddle": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+   "improved_paddle_manual": "improved+screen-manual+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1",
+   "improved_tesseract": "improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5",
+   "improved_tesseract_manual": "improved+screen-manual+quality-v5+pre-v5+tesseract-5.5.3+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5"
+  },
+  "paddle": {
+   "engine_version": "paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1",
+   "method_ms": {
+    "baseline_tesseract": 280.0,
+    "improved_paddle": 513.9,
+    "improved_paddle_manual": 385.9,
+    "improved_tesseract": 474.8,
+    "improved_tesseract_manual": 350.5
+   },
+   "readers": {
+    "default": {
+     "cold_seconds": 1.446,
+     "warm_seconds": 0.125,
+     "words": 7
+    },
+    "whole": {
+     "cold_seconds": 0.391,
+     "warm_seconds": 0.124,
+     "words": 7
+    }
+   },
+   "status": "ok"
+  }
+ }
+}
