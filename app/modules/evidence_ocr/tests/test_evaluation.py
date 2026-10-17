@@ -5,6 +5,7 @@
     pytest app/modules/evidence_ocr/tests/test_evaluation.py -q
 """
 
+import dataclasses
 import json
 
 import numpy as np
@@ -247,13 +248,26 @@ def test_rejected_readable_photo_stays_in_both_cer_denominators():
         assert (metrics[key]["errors"], metrics[key]["chars"]) == (len("SAT 1 C"), len("ALARM E07") + len("SAT 1 C"))
 
 
-def test_tesseract_cer_needs_a_separate_run_when_the_main_engine_is_not_tesseract():
-    """主引擎不是 Tesseract（例如 Paddle）時 tesseract_text 是 null，要另外跑 Tesseract 對照，不能當成空字串。"""
+def paddle_output(alarm="E07", text="ALARM E07"):
+    """主引擎是 Paddle 的假輸出：tesseract_text 是 null（沒有 Tesseract 原文）。"""
+    result = output(alarm, text=text, source={**TESSERACT_SOURCE, "engine": "paddleocr-3.7.0"})
+    result.data["tesseract_text"] = None
+    return result
+
+
+def test_tesseract_cer_is_not_applicable_when_the_main_engine_is_not_tesseract():
+    """
+    主引擎不是 Tesseract（Paddle）時沒有 Tesseract 原文：不能當成空字串算（組長 10/10 第 E 點）。
+    10/17 預設改 Paddle 後（組長複查 #114）不再讓整個評估報錯停止：這一項整項標「不適用」、寫明原因，其他指標照算。
+    """
     rows = [label("A", "development", alarm="E07")]
-    paddle = output("E07", source={**TESSERACT_SOURCE, "engine": "paddleocr-3.0"})
-    paddle.data["tesseract_text"] = None
+    paddle = paddle_output()
     with pytest.raises(ValueError, match="Tesseract"):
-        evaluation.compute_metrics(rows, {"A": paddle})
+        evaluation.tesseract_text_of(paddle.data)
+    metrics = evaluation.compute_metrics(rows, {"A": paddle})
+    assert metrics["cer_tesseract"]["errors"] is None and metrics["cer_tesseract"]["rate"] is None, "不能當成空字串算"
+    assert "paddleocr-3.7.0" in metrics["cer_tesseract"]["not_applicable"]
+    assert metrics["cer_whole"]["errors"] == 0, "完整文字 CER 照算"
 
 
 def test_report_lists_both_cers(labels_file):
@@ -305,3 +319,156 @@ def test_committed_thresholds_were_selected_on_the_current_pipeline():
     assert content["pipeline"] == current
     assert content["version"] == calibrate.THRESHOLDS_VERSION
 
+
+
+# ---------- 組長 10/17 預設改 Paddle 後（組長複查 #114）：兩支舊工具只看 --engine，不跟著 RTU_OCR_ENGINE ----------
+# 不帶 --engine 跟以前一樣用 Tesseract（重現 draft-v001 的報告與 thr-v5）；--engine paddle 用 Paddle 自己的門檻檔、管線字串。
+# acceptance 共用的方法（evaluation.run_*_method）照樣跟著環境變數走，由 acceptance 每個方法自己切（test_acceptance_v002.py）。
+
+COMMITTED_THRESHOLDS = {"tesseract": json.loads(improved.THRESHOLDS_FILE.read_text(encoding="utf-8")),
+                        "paddle": json.loads(improved.PADDLE_THRESHOLDS_FILE.read_text(encoding="utf-8"))}
+
+
+@pytest.fixture
+def engine_unset(monkeypatch):
+    """跟產品一樣沒設 RTU_OCR_ENGINE（產品預設 Paddle）；根目錄 conftest 先設了 tesseract，這裡拿掉。"""
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    assert improved.ocr_engine_choice() == "paddle"
+
+
+def blank(row):
+    return np.zeros((2, 2, 3), np.uint8)
+
+
+def fake_run_improved(seen, *, fallback=False):
+    """假的 improved.run_improved：記下當下的讀字引擎，回一個有候選欄位的結果（不跑 OCR、不需要 Paddle）。"""
+    def run(pixels, **kwargs):
+        seen.append(improved.ocr_engine_choice())
+        details = {"engine_fallback": {"from": "paddleocr-3.7.0", "error": "FileNotFoundError: 模型不見了"}} if fallback else {}
+        return improved.ImprovedResult(data={}, status="success", confidence=0.8, model_version="m", processing_ms=1,
+                                       details=details,
+                                       candidates={"alarm_code": "E12", "alarm_confidence": 0.8, "readings": []})
+    return run
+
+
+@pytest.fixture
+def calibrate_sandbox(monkeypatch, tmp_path, labels_file):
+    """calibrate.main 用假的驗證組和假的改良版；兩個門檻檔改指到 tmp（不碰提交的檔案）。回傳 (每次讀字的引擎, 兩個檔案)。"""
+    seen = []
+    real = calibrate.calibrate
+    monkeypatch.setattr(calibrate, "calibrate", lambda **kwargs: real(labels_file=labels_file, load=blank, **kwargs))
+    monkeypatch.setattr(improved, "run_improved", fake_run_improved(seen))
+    files = {"tesseract": tmp_path / "improved_thresholds.json", "paddle": tmp_path / "improved_thresholds_paddle.json"}
+    monkeypatch.setattr(improved, "THRESHOLDS_FILE", files["tesseract"])
+    monkeypatch.setattr(improved, "PADDLE_THRESHOLDS_FILE", files["paddle"])
+    return seen, files
+
+
+def test_calibrate_without_engine_uses_tesseract_although_the_product_default_is_paddle(engine_unset, calibrate_sandbox):
+    seen, files = calibrate_sandbox
+    assert calibrate.main([]) == 0
+    assert seen == ["tesseract"], "沒指定就跟以前一樣用 Tesseract 選，不跟著產品預設跑 Paddle"
+    assert not files["paddle"].exists(), "不能動 Paddle 的門檻檔"
+    content = json.loads(files["tesseract"].read_text(encoding="utf-8"))
+    assert content["pipeline"] == COMMITTED_THRESHOLDS["tesseract"]["pipeline"]
+    assert content["version"] == COMMITTED_THRESHOLDS["tesseract"]["version"]
+    assert improved.ocr_engine_choice() == "paddle", "跑完環境變數還原（仍是沒設）"
+
+
+def test_calibrate_engine_paddle_writes_the_paddle_file_with_the_paddle_pipeline(engine_unset, calibrate_sandbox):
+    seen, files = calibrate_sandbox
+    assert calibrate.main(["--engine", "paddle"]) == 0
+    assert seen == ["paddle"]
+    assert not files["tesseract"].exists(), "Paddle 的候選不能寫進 Tesseract 門檻檔"
+    content = json.loads(files["paddle"].read_text(encoding="utf-8"))
+    assert content["pipeline"] == COMMITTED_THRESHOLDS["paddle"]["pipeline"], "要記 Paddle 模式實際的管線（quality-v5p、沒有 psm6、reread-none）"
+    assert content["version"] == COMMITTED_THRESHOLDS["paddle"]["version"]
+
+
+def test_calibrate_ignores_the_environment_variable(monkeypatch, calibrate_sandbox):
+    """環境變數設 paddle、沒加 --engine：照樣是 Tesseract，寫 Tesseract 的檔（引擎只看 --engine）。"""
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    seen, files = calibrate_sandbox
+    assert calibrate.main([]) == 0
+    assert seen == ["tesseract"] and files["tesseract"].exists() and not files["paddle"].exists()
+
+
+def test_calibrate_stops_when_paddle_falls_back_to_tesseract(engine_unset, calibrate_sandbox, monkeypatch):
+    """選了 Paddle 但 Paddle 出錯、整張改走 Tesseract：那是 Tesseract 的候選，不能拿來選 Paddle 門檻 → 停下、不寫檔。"""
+    seen, files = calibrate_sandbox
+    monkeypatch.setattr(improved, "run_improved", fake_run_improved(seen, fallback=True))
+    assert calibrate.main(["--engine", "paddle"]) == 2
+    assert not files["paddle"].exists() and not files["tesseract"].exists()
+
+
+def test_committed_paddle_thresholds_were_selected_on_the_current_paddle_pipeline():
+    """improved_thresholds_paddle.json 記的 pipeline 跟 calibrate 現在給 Paddle 組出來的一樣（同 Tesseract 那個檢查）。"""
+    content = COMMITTED_THRESHOLDS["paddle"]
+    assert content["pipeline"] == calibrate.pipeline_of("paddle")
+    assert content["version"] == calibrate.PADDLE_THRESHOLDS_VERSION
+
+
+def engine_recording(seen):
+    """假的改良版：記下當下的讀字引擎；Paddle 時回主引擎是 Paddle 的輸出，Tesseract 時回 Tesseract 的輸出。"""
+    def run(pixels):
+        engine = improved.ocr_engine_choice()
+        seen.append(engine)
+        return paddle_output() if engine == "paddle" else output("E07")
+    return run
+
+
+def test_evaluation_without_engine_uses_tesseract_although_the_product_default_is_paddle(engine_unset, labels_file):
+    seen = []
+    report = evaluation.evaluate("development", labels_file=labels_file, load=blank,
+                                 methods={"improved": engine_recording(seen)})
+    assert set(seen) == {"tesseract"}, "沒指定就跟以前一樣用 Tesseract，不跟著產品預設跑 Paddle"
+    assert report["run"]["ocr_engine"] == "tesseract"
+    assert report["run"]["thresholds"]["version"] == COMMITTED_THRESHOLDS["tesseract"]["version"]
+    assert report["methods"]["improved"]["metrics"]["cer_tesseract"]["errors"] == 0
+    assert improved.ocr_engine_choice() == "paddle", "跑完環境變數還原（仍是沒設）"
+
+
+def test_evaluation_engine_paddle_finishes_and_marks_tesseract_cer_not_applicable(engine_unset, labels_file):
+    seen = []
+    report = evaluation.evaluate("development", engine="paddle", labels_file=labels_file, load=blank,
+                                 methods={"baseline": lambda pixels: output("E07"), "improved": engine_recording(seen)})
+    assert set(seen) == {"paddle"}
+    paddle_cer = report["methods"]["improved"]["metrics"]["cer_tesseract"]
+    assert paddle_cer["errors"] is None and paddle_cer["rate"] is None and "paddleocr" in paddle_cer["not_applicable"]
+    assert report["methods"]["baseline"]["metrics"]["cer_tesseract"]["errors"] == 0, "baseline 一律是 Tesseract，照算"
+    assert report["methods"]["improved"]["metrics"]["cer_whole"]["errors"] == 0
+    assert report["run"]["ocr_engine"] == "paddle"
+    assert report["run"]["thresholds"]["version"] == COMMITTED_THRESHOLDS["paddle"]["version"], "記 Paddle 用的門檻"
+    assert "不適用" in evaluation.markdown_report(report)
+
+
+def test_evaluation_stops_when_paddle_falls_back_to_tesseract(engine_unset, labels_file):
+    """選了 Paddle 但 Paddle 出錯、整張改走 Tesseract（+fallback）：不能把 Tesseract 的結果記成 Paddle 的成績。"""
+    fallback = dataclasses.replace(output("E07"), model_version="improved+screen-v2+tesseract-5.5.3+fallback+thr-v5")
+    with pytest.raises(ValueError, match="改走 Tesseract"):
+        evaluation.evaluate("development", engine="paddle", labels_file=labels_file, load=blank,
+                            methods={"improved": lambda pixels: fallback})
+
+
+def test_evaluation_command_line_passes_the_engine(engine_unset, labels_file, tmp_path, monkeypatch):
+    seen = []
+    real = evaluation.evaluate
+    monkeypatch.setattr(evaluation, "evaluate", lambda split, **kwargs: real(
+        split, labels_file=labels_file, load=blank, methods={"improved": engine_recording(seen)}, **kwargs))
+    assert evaluation.main(["--split", "development", "--out", str(tmp_path / "default")]) == 0
+    assert evaluation.main(["--split", "development", "--engine", "paddle", "--out", str(tmp_path / "paddle")]) == 0
+    assert seen == ["tesseract"] * 3 + ["paddle"] * 3, "暖機 1 次＋2 張"
+    saved = json.loads((tmp_path / "paddle" / "report.json").read_text(encoding="utf-8"))
+    assert saved["run"]["ocr_engine"] == "paddle"
+
+
+def test_paddle_report_cannot_overwrite_the_committed_tesseract_report(engine_unset, labels_file, tmp_path, monkeypatch):
+    """已提交的 reports/<split>/ 是 Tesseract 的報告：--engine paddle 不能 --publish 蓋掉它（一開始就擋，不白跑）。"""
+    report = evaluation.evaluate("development", engine="paddle", labels_file=labels_file, load=blank,
+                                 methods={"improved": engine_recording([])})
+    with pytest.raises(ValueError, match="Tesseract"):
+        evaluation.publish(report, tmp_path)
+    assert not (tmp_path / "development").exists()
+    monkeypatch.setattr(evaluation, "evaluate", lambda *args, **kwargs: pytest.fail("不該開始跑"))
+    with pytest.raises(SystemExit):
+        evaluation.main(["--split", "development", "--engine", "paddle", "--publish"])

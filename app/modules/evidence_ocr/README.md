@@ -101,9 +101,9 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 | `preprocess.py` | 轉正、字高統一 40 像素、選灰階通道、必要時去雜訊、拉開對比 |
 | `dot_matrix.py` | 讀值、單位、警報碼的字改用 5×7 點陣模板比對重新認（Tesseract 不認得這種字型） |
 | `improved.py` | 串起整個流程，套信心門檻；讀不懂的代碼不猜，`alarm_code` 給 null 並標 needs_review |
-| `improved_thresholds.json` | 信心門檻（`calibrate.py` 只用驗證組選出來的，要一起提交） |
-| `calibrate.py` | 用驗證組選信心門檻 |
-| `evaluation.py` | baseline、改良版、改良版（未套門檻）跑同一批照片，算契約第 9 節的指標 |
+| `improved_thresholds.json` | Tesseract 的信心門檻（`calibrate.py` 只用驗證組選出來的，要一起提交） |
+| `calibrate.py` | 用驗證組選信心門檻；`--engine` 選引擎（不帶＝Tesseract），各寫各的門檻檔 |
+| `evaluation.py` | baseline、改良版、改良版（未套門檻）跑同一批照片，算契約第 9 節的指標；`--engine` 選改良版的引擎（不帶＝Tesseract） |
 | `ocr_engine.py`、`parsing.py` | 呼叫 Tesseract；從文字抽出警報碼和讀值 |
 | `paddle_engine.py`、`improved_thresholds_paddle.json` | 預設的讀字引擎 PaddleOCR（組長 2026-10-17 定案，見下方「讀字引擎」）和它的信心門檻 |
 | `review.py`、`access.py` | 覆核規則；誰能上傳、辨識、覆核、查看 |
@@ -177,12 +177,18 @@ python -m app.modules.evidence_ocr.evaluation --split development
 python -m app.modules.evidence_ocr.evaluation --split validation
 ```
 
+- **這兩支舊工具的讀字引擎只看 `--engine`，不看 `RTU_OCR_ENGINE`**：不帶就是 Tesseract（跟以前一樣，重現已提交的 Tesseract 報告和 `thr-v5`），
+  產品預設改 Paddle 不會改變它們。要用 Paddle 加 `--engine paddle`（在 Paddle 伺服器環境跑）：`calibrate` 改寫 `improved_thresholds_paddle.json`、
+  記 Paddle 模式的管線；`evaluation` 的改良版用 Paddle 和它的門檻，「Tesseract 原文 CER」寫「不適用」（Paddle 沒有 Tesseract 原文），
+  結果只留本機、不能 `--publish`（已提交的 `reports\<split>\` 是 Tesseract 的報告）。
+  選了 Paddle 卻有照片因 Paddle 出錯改走 Tesseract，兩支都會直接停下，不把 Tesseract 的結果當成 Paddle 的。
+  第二次獨立驗收（`acceptance.py`）不受影響：每個方法自己切引擎。
 - holdout 只在最後由組長正式評分時跑（`--split holdout --final-holdout`），跑過就不能再調任何規則或門檻。
   2026-10-13 組長已在正式 Mac 跑過首次正式評分，結果在 `REPORT.md` 第 9 節（彙總在 `reports/holdout/`）。
 - 逐張輸出存在 `runtime\m2_evaluation\`（只留自己電腦）；加 `--publish` 另存要提交的版本到 `reports\<split>\`。
 - 文字欄位（docs/02 第 4.2 節）：`raw_text`／`tesseract_text` 是 Tesseract 原文；`recognized_text` 是點陣模板在同一個位置換字後的完整全文；
   每個重辨識的字記在 `text_rereads`。評估報兩種 CER：完整文字（`recognized_text`，主要）和 Tesseract 原文（對照），
-  同一個正規化、同一份答案、同一組照片分母。
+  同一個正規化、同一份答案、同一組照片分母（`--engine paddle` 時 Tesseract 原文那一項不適用）。
 
 ## 5. 測試
 

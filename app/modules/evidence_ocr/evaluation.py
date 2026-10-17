@@ -5,6 +5,11 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
 
     python -m app.modules.evidence_ocr.evaluation --split development
     python -m app.modules.evidence_ocr.evaluation --split validation
+    python -m app.modules.evidence_ocr.evaluation --split validation --engine paddle     （改良版用 Paddle，要在 Paddle 伺服器環境）
+
+    改良版的讀字引擎只看 --engine（不帶就是 Tesseract，跟以前一樣，重現的是已提交的 Tesseract 報告），不看 RTU_OCR_ENGINE：
+    產品 2026-10-17 起預設 Paddle，但這支工具的報告、門檻、Tesseract 原文 CER 都要對應同一個引擎（組長複查 #114）。
+    baseline 一律是原圖 Tesseract。選了 Paddle 卻有照片因 Paddle 出錯改走 Tesseract（+fallback），直接停下，不把 Tesseract 的結果記成 Paddle。
 
     結果會印在畫面上，並存成 runtime\\m2_evaluation\\<split>_<時間>\\ 底下的 report.md（給人看）和 report.json（逐張輸出）。
     runtime\\ 只留在自己電腦（.gitignore 擋整個 /runtime/）。
@@ -25,6 +30,8 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
                           輸出文字是 recognized_text（完整全文，含點陣重辨識的貢獻；組長 10/10 第 E 點）。
     cer_tesseract         Tesseract 原文 CER（對照）：算法、答案、正規化、分母都跟 cer_whole 一樣，只是輸出文字換成
                           tesseract_text。可讀照片被誤拒時兩種都留在分母：讀字前被擋＝空字串、讀字後被擋＝保留的全文。
+                          主引擎是 Paddle（--engine paddle）時沒有 Tesseract 原文：整項「不適用」（null，寫明原因），
+                          不當成空字串算；要看 Tesseract 原文就另外用 --engine tesseract 跑。
     cer_line              字元錯誤率（對照，10/9 以前是主要）：答案的每一行，到輸出文字裡找「最像的一段」，
                           算要改幾個字（子字串編輯距離），加總後 ÷ 答案總字數。不受左右兩欄閱讀順序影響，
                           但輸出多讀出來的雜字不扣分，所以會偏低；只留著對照。
@@ -54,14 +61,16 @@ M2 評估程式：baseline 和改良版用「同一批照片」跑，計算契�
 import argparse
 import json
 import math
+import os
 import statistics
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import numpy as np
 
@@ -72,8 +81,9 @@ ROOT = Path(__file__).resolve().parents[3]
 RELEASE_DIR = ROOT / "data_factory" / "releases" / "draft-v001" / "m2"
 LABELS_FILE = RELEASE_DIR / "labels.jsonl"
 OUTPUT_DIR = ROOT / "runtime" / "m2_evaluation"
-# 要提交的報告（只有 development、validation）
+# 要提交的報告（只有 development、validation，而且只有改良版用 Tesseract 跑的）
 PUBLISH_DIR = Path(__file__).resolve().parent / "reports"
+PUBLISH_TESSERACT_ONLY = "--publish 只收 Tesseract 的報告：已提交的 reports/<split>/ 是 Tesseract 的，Paddle 的結果只留在本機"
 
 SPLITS = ("development", "validation", "holdout")
 # 契約第 9 節的最低門檻（報告上標「是否達標」用）
@@ -83,7 +93,35 @@ TARGETS = {"alarm_accuracy": 0.90, "cer_whole": 0.12, "reading_accuracy": 0.85, 
 MIN_RELATIVE_IMPROVEMENT = 0.10
 MAX_OTHER_DROP = 0.02
 
+# 改良版的讀字引擎（--engine）：不帶就是 Tesseract（跟以前一樣）；不看 RTU_OCR_ENGINE（見檔案開頭）
+ENGINES = ("tesseract", "paddle")
+DEFAULT_ENGINE = "tesseract"
+
 MethodRunner = Callable[[np.ndarray], Any]
+
+
+@contextmanager
+def using_engine(engine: str) -> Iterator[None]:
+    """
+    這段期間改良版用指定的讀字引擎（設 RTU_OCR_ENGINE，結束後還原）。
+    跑方法的函式（run_improved_method 等）照樣跟著環境變數走：acceptance 也共用它們，由每個方法自己切引擎。
+    """
+    if engine not in ENGINES:
+        raise ValueError(f"讀字引擎只能是 {'、'.join(ENGINES)}")
+    before = os.environ.get(improved.OCR_ENGINE_ENV)
+    os.environ[improved.OCR_ENGINE_ENV] = engine
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop(improved.OCR_ENGINE_ENV, None)
+        else:
+            os.environ[improved.OCR_ENGINE_ENV] = before
+
+
+def thresholds_file(engine: str) -> Path:
+    """這個讀字引擎的改良版用哪個信心門檻檔（跟 improved 裡 Tesseract／Paddle 兩條管線讀的一樣）。"""
+    return improved.PADDLE_THRESHOLDS_FILE if engine == "paddle" else improved.THRESHOLDS_FILE
 
 
 # ===========================================================================
@@ -339,14 +377,21 @@ def tesseract_text_of(data: dict[str, Any]) -> str:
     Tesseract 原文 CER 用的文字（組長 10/10 第 E 點）：
       - 有 tesseract_text 就用它
       - 是 null 而且 text_source 也是 null：沒有保留任何文字（讀字前被擋、unrelated）→ 空字串（整段答案算錯）
-      - 是 null 但有讀字（主引擎不是 Tesseract，例如 Paddle）：要另外用同一批照片、同一套前處理跑 Tesseract 當對照。
-        這個分支的主引擎只有 Tesseract，還沒實作另外跑，所以直接報錯，不能當成空字串偷偷算。
+      - 是 null 但有讀字（主引擎不是 Tesseract，例如 Paddle）：沒有 Tesseract 原文，直接報錯，不能當成空字串偷偷算。
+        compute_metrics 會先用 missing_tesseract_text 檢查，有這種照片就把整項標「不適用」，不會呼叫到這裡。
     """
     if data["tesseract_text"] is not None:
         return data["tesseract_text"]
     if data["text_source"] is None:
         return ""
     raise ValueError(f"主引擎是 {data['text_source']['engine']}，沒有 tesseract_text：要另外跑 Tesseract 對照才能算原文 CER")
+
+
+def missing_tesseract_text(data: dict[str, Any]) -> str | None:
+    """有讀字、但主引擎不是 Tesseract（沒有 Tesseract 原文）時，回主引擎的版本；其他情況回 None。"""
+    if data["tesseract_text"] is None and data["text_source"] is not None:
+        return data["text_source"]["engine"]
+    return None
 
 
 def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]) -> dict[str, Any]:
@@ -366,6 +411,8 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
                         for r in with_alarm)
     unflagged_errors = [r["image_id"] for r in rows if alarm_wrong(r) and out(r).status == "success"]
 
+    # Tesseract 原文 CER：有任何一張可讀照片沒有 Tesseract 原文（主引擎是 Paddle），整項不適用，不拿空字串湊數
+    other_engines = sorted({engine for r in readable if (engine := missing_tesseract_text(out(r).data))})
     line_errors = line_chars = whole_errors = whole_chars = tesseract_errors = 0
     reading_counter: Counter = Counter()
     for r in readable:
@@ -379,7 +426,8 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
             line_chars += len(reference)
         whole_errors += edit_distance(reference_text, text)
         whole_chars += len(reference_text)
-        tesseract_errors += edit_distance(reference_text, normalize(tesseract_text_of(data)))
+        if not other_engines:
+            tesseract_errors += edit_distance(reference_text, normalize(tesseract_text_of(data)))
         reading_counter.update(reading_outcomes(truth["readings"], data["readings"]))
     reading_total = sum(reading_counter.values())
 
@@ -399,8 +447,11 @@ def compute_metrics(rows: list[dict[str, Any]], outputs: dict[str, MethodOutput]
                      "rate": round(line_errors / line_chars, 4) if line_chars else None},
         "cer_whole": {"errors": whole_errors, "chars": whole_chars,
                       "rate": round(whole_errors / whole_chars, 4) if whole_chars else None},
-        "cer_tesseract": {"errors": tesseract_errors, "chars": whole_chars,
-                          "rate": round(tesseract_errors / whole_chars, 4) if whole_chars else None},
+        "cer_tesseract": ({"errors": None, "chars": whole_chars, "rate": None,
+                           "not_applicable": f"主引擎是 {'、'.join(other_engines)}，沒有 Tesseract 原文（不當成空字串算）"}
+                          if other_engines else
+                          {"errors": tesseract_errors, "chars": whole_chars,
+                           "rate": round(tesseract_errors / whole_chars, 4) if whole_chars else None}),
         "reading_accuracy": _ratio(reading_counter["correct"], reading_total),
         "reading_outcomes": {key: reading_counter[key] for key in ("correct", "wrong", "missed")},
         "output_rate": {"alarm_code": _ratio(alarm_outputs, len(with_alarm)),
@@ -494,7 +545,9 @@ def markdown_report(report: dict[str, Any]) -> str:
     metrics = {name: results[name]["metrics"] for name in names}
     main = metrics.get("improved")
     lines = [f"# M2 評估報告｜{split}", "",
-             f"- 時間：{report['run']['finished_at']}　平台：{report['run']['platform']}　Tesseract：{report['run']['engine']}",
+             f"- 時間：{report['run']['finished_at']}　平台：{report['run']['platform']}　Tesseract：{report['run']['engine']}"
+             # 舊報告（10/17 以前）沒有 ocr_engine，那時改良版一律是 Tesseract
+             f"　改良版讀字引擎：{report['run'].get('ocr_engine', DEFAULT_ENGINE)}（baseline 一律是 Tesseract）",
              f"- 照片：{report['images']} 張（每個方法跑同一批照片）",
              f"- 信心門檻：警報碼 {report['run']['thresholds']['alarm_code']}、讀值 {report['run']['thresholds']['reading']}"
              f"（{report['run']['thresholds']['version']}，由驗證組選出）",
@@ -515,6 +568,8 @@ def markdown_report(report: dict[str, Any]) -> str:
         lines.append(f"| {label} | {target} | {cells} | {mark} |")
     lines.append("| CER（Tesseract 原文，對照） | — | "
                  + " | ".join(_fmt_rate(metrics[n]["cer_tesseract"]) for n in names) + " | — |")
+    not_applicable = [f"{METHOD_LABELS.get(n, n)}：{metrics[n]['cer_tesseract']['not_applicable']}"
+                      for n in names if metrics[n]["cer_tesseract"].get("not_applicable")]
     lines.append("| CER（逐行，對照） | — | " + " | ".join(_fmt_rate(metrics[n]["cer_line"]) for n in names) + " | — |")
     lines.append("| 有輸出的比例（警報碼） | — | "
                  + " | ".join(_fmt_rate(metrics[n]["output_rate"]["alarm_code"]) for n in names) + " | — |")
@@ -527,6 +582,7 @@ def markdown_report(report: dict[str, Any]) -> str:
     lines.append("| 單張處理時間 p95（毫秒） | ≤ 5000（Mac） | " + " | ".join(str(v) for v in p95)
                  + f" | {mark}（非 Mac 僅供參考） |")
     lines += ["", "- 正確率的分母是「應該有的值」全部，沒輸出也算沒答對；「有輸出的比例」看拒答了多少。",
+              *([f"- CER（Tesseract 原文）不適用：{'；'.join(not_applicable)}。"] if not_applicable else []),
               "- 這份只有**模型原始結果**。人工覆核後的資料品質要從覆核紀錄另外算（docs/02 第 9 節），目前資料集沒有覆核紀錄。"]
     if "relative_improvement" in report:
         rel = report["relative_improvement"]
@@ -557,16 +613,27 @@ def markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def evaluate(split: str, *, final_holdout: bool = False, labels_file: Path = LABELS_FILE,
+def evaluate(split: str, *, engine: str = DEFAULT_ENGINE, final_holdout: bool = False, labels_file: Path = LABELS_FILE,
              load: Callable[[dict[str, Any]], np.ndarray] | None = None,
              methods: dict[str, MethodRunner] | None = None) -> dict[str, Any]:
-    """跑一個 split 的完整評估，回傳報告（dict）。load、methods 可以換成假的（測試用）。"""
+    """
+    跑一個 split 的完整評估，回傳報告（dict）。engine 是改良版的讀字引擎（見 ENGINES；不看 RTU_OCR_ENGINE）。
+    load、methods 可以換成假的（測試用）。
+    """
+    if engine not in ENGINES:
+        raise ValueError(f"讀字引擎只能是 {'、'.join(ENGINES)}")
     rows = load_split(split, labels_file=labels_file, final_holdout=final_holdout)
     load = load or image_pixels
     methods = methods or METHODS
     results = {}
     for name, runner in methods.items():
-        outputs, warmup = run_method(rows, runner, load)
+        with using_engine(engine):
+            outputs, warmup = run_method(rows, runner, load)
+        fallbacks = [image_id for image_id, o in outputs.items() if "+fallback" in (o.model_version or "")]
+        if fallbacks:
+            raise ValueError(f"{METHOD_LABELS.get(name, name)}有 {len(fallbacks)} 張因 Paddle 出錯改走 Tesseract"
+                             f"（{'、'.join(fallbacks)}）：不能把 Tesseract 的結果記成 Paddle 的成績；"
+                             "請在裝好 Paddle 的環境重跑，或改用 --engine tesseract")
         first = next(iter(outputs.values()), None)
         results[name] = {
             "model_version": first.model_version if first else None,
@@ -580,13 +647,14 @@ def evaluate(split: str, *, final_holdout: bool = False, labels_file: Path = LAB
                                      "data": o.data} for image_id, o in outputs.items()},
         }
     try:
-        engine = ocr_engine.tesseract_version()
+        tesseract = ocr_engine.tesseract_version()
     except ocr_engine.OcrEngineError:
-        engine = None
+        tesseract = None
     report = {"split": split, "images": len(rows), "methods": results,
               "run": {"finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                      "platform": sys.platform, "engine": engine,
-                      "thresholds": {key: value for key, value in improved.load_thresholds().__dict__.items()
+                      "platform": sys.platform, "engine": tesseract, "ocr_engine": engine,
+                      "thresholds": {key: value for key, value
+                                     in improved.load_thresholds(thresholds_file(engine)).__dict__.items()
                                      if key != "source"}}}
     if "baseline" in results and "improved" in results:
         report["relative_improvement"] = relative_improvement(results["baseline"]["metrics"],
@@ -613,9 +681,14 @@ def to_json(data: Any) -> str:
 
 
 def publish(report: dict[str, Any], publish_dir: Path = PUBLISH_DIR) -> Path:
-    """把開發組或驗證組的報告存到 reports/<split>/（report.md、metrics.json）。holdout 一律拒絕。"""
+    """
+    把開發組或驗證組的報告存到 reports/<split>/（report.md、metrics.json）。holdout 一律拒絕。
+    已提交的 reports/<split>/ 是 Tesseract 的報告：改良版用 Paddle 跑的也拒絕（只留本機），不蓋掉它。
+    """
     if report["split"] not in ("development", "validation"):
         raise ValueError("只有 development、validation 的報告可以提交；holdout 的結果只留在本機")
+    if report.get("run", {}).get("ocr_engine", DEFAULT_ENGINE) != DEFAULT_ENGINE:
+        raise ValueError(PUBLISH_TESSERACT_ONLY)
     out_dir = publish_dir / report["split"]
     out_dir.mkdir(parents=True, exist_ok=True)
     # newline="\n"：Windows 上 write_text 預設會把換行轉成 CRLF，指定 LF 才跟 Mac 產生的一樣（.gitattributes 也規定 LF）
@@ -625,17 +698,21 @@ def publish(report: dict[str, Any], publish_dir: Path = PUBLISH_DIR) -> Path:
     return out_dir
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M2 評估：baseline 與改良版跑同一批照片，算契約第 9 節的指標")
     parser.add_argument("--split", required=True, choices=SPLITS)
+    parser.add_argument("--engine", choices=ENGINES, default=DEFAULT_ENGINE,
+                        help="改良版的讀字引擎（預設 tesseract，跟以前一樣；不看 RTU_OCR_ENGINE）")
     parser.add_argument("--final-holdout", action="store_true",
                         help="只有組長最後正式評分時才加；跑過 holdout 之後不能再調整任何規則或門檻")
     parser.add_argument("--out", type=Path, default=None, help="報告存放的資料夾（預設 runtime/m2_evaluation/）")
     parser.add_argument("--publish", action="store_true",
                         help="另外存一份要提交的報告到 app/modules/evidence_ocr/reports/<split>/（只限 development、validation）")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.publish and args.engine != DEFAULT_ENGINE:
+        parser.error(PUBLISH_TESSERACT_ONLY)       # 一開始就擋，不白跑一整輪
     try:
-        report = evaluate(args.split, final_holdout=args.final_holdout)
+        report = evaluate(args.split, engine=args.engine, final_holdout=args.final_holdout)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
