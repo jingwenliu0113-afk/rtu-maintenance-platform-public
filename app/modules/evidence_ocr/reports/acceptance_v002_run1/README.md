@@ -95,6 +95,7 @@ Paddle 改良版七項全部達標；Tesseract 改良版六項達標、完整文
 ## 檔案
 
 - `report.md`、`report.json`：`python -m app.modules.evidence_ocr.acceptance report --batch acceptance-v002-run1` 產生；`report.json` 記封存、標註、方法固定紀錄、執行紀錄的雜湊，產生前核對過都跟封存一樣。
+- `accuracy.svg`、`latency.svg`：REPORT 第 12 節的圖，`make_charts.py` 從 `report.json` 產生（只讀、不重跑）。
 - `per_image.csv`：逐張結果（150 列：方法、照片、狀態、輸出品質、是否拒收／誤拒、警報碼答案與輸出、讀值對／錯／漏、CER、處理狀態、耗時、版本、是否退回 Tesseract、人工框註明）。
   由 `make_tables.py` 從本機執行紀錄整理（會核對每個結果檔的雜湊），逐張加總跟 `report.json` 的分子分母一致。
 - **完整原始輸出（`results/*.json`，含辨識全文）與 `journal.jsonl` 只留本機**：正式 Mac 的
