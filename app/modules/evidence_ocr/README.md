@@ -105,16 +105,16 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 | `calibrate.py` | 用驗證組選信心門檻 |
 | `evaluation.py` | baseline、改良版、改良版（未套門檻）跑同一批照片，算契約第 9 節的指標 |
 | `ocr_engine.py`、`parsing.py` | 呼叫 Tesseract；從文字抽出警報碼和讀值 |
-| `paddle_engine.py`、`improved_thresholds_paddle.json` | 選用的讀字引擎 PaddleOCR（`RTU_OCR_ENGINE=paddle`，見下方「讀字引擎」）和它的信心門檻 |
+| `paddle_engine.py`、`improved_thresholds_paddle.json` | 預設的讀字引擎 PaddleOCR（組長 2026-10-17 定案，見下方「讀字引擎」）和它的信心門檻 |
 | `review.py`、`access.py` | 覆核規則；誰能上傳、辨識、覆核、查看 |
 
 **模型和規則版本**（每次辨識都寫進回應和資料庫的 `model_version`，評估報告第一段有同一份）：
 
 | 項目 | 版本 |
 |---|---|
-| 改良版（OCR 端點） | `improved+screen-v2+quality-v5+pre-v5+tesseract-<版本>+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5`（quality-v5、pre-v5、gate-v3 是 10/13 誤擋修正，見 REPORT 第 10 節） |
-| 改良版（人工框選螢幕） | 同上，找螢幕那一段是 `screen-manual` |
-| 改良版（`RTU_OCR_ENGINE=paddle`） | `improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1`；找不到螢幕、改用字推螢幕框時，找螢幕那一段是 `screen-text-v1`（REPORT 第 11 節） |
+| 改良版（預設，PaddleOCR） | `improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1`；找不到螢幕、改用字推螢幕框時，找螢幕那一段是 `screen-text-v1`（REPORT 第 11 節）；跟 acceptance-v002 固定、驗收的版本一樣 |
+| 改良版（Tesseract：`RTU_OCR_ENGINE=tesseract`，或 Paddle 出錯的備援） | `improved+screen-v2+quality-v5+pre-v5+tesseract-<版本>+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5`（quality-v5、pre-v5、gate-v3 是 10/13 誤擋修正，見 REPORT 第 10 節）；備援時引擎那一段多 `+fallback` |
+| 改良版（人工框選螢幕） | 同上兩種，找螢幕那一段是 `screen-manual` |
 | baseline | `baseline-raw+tesseract-<版本>+text-v1+regex-v2` |
 | 信心門檻 | thr-v5：警報碼 0.00、讀值 0.00（`improved_thresholds.json`，只用 validation 選；10/14 誤擋修正後重選，數值跟 thr-v4 相同） |
 | OCR 引擎 | Tesseract 5.x、英文 `eng`（開發機 Windows 5.5.3；正式 Mac 5.5.3，`brew pin`） |
@@ -122,8 +122,10 @@ OCR 端點用改良版；baseline 保留給評估比較（`router.py` 的 `OCR_M
 
 版本字串裡任何一段改了（換引擎版本、改規則、重選門檻），就代表結果可能不同，要重跑評估。
 
-**讀字引擎（選用：PaddleOCR）**：環境變數 `RTU_OCR_ENGINE`。沒設（或設 `tesseract`）跟以前完全一樣；設 `paddle` 就改用
-PaddleOCR，並一起換成為它定的設定：PP-OCRv6_small 找字＋認字、讀字前縮 0.45 倍、不做點陣模板重認、讀值名稱與單位的形近字修正、
+**讀字引擎（預設：PaddleOCR；組長 2026-10-17 定案，Tesseract 保留作故障備援）**：環境變數 `RTU_OCR_ENGINE`。
+沒設（或設 `paddle`、其他值）就用 PaddleOCR；明確設 `tesseract` 才用 Tesseract（沒裝 Paddle 的電腦，跟以前完全一樣）。
+定案依據：第二次獨立驗收 `acceptance-v002-run1` 五條切換條件全部成立、Paddle 改良版契約七項全達標（`reports/acceptance_v002_run1/README.md`）。
+PaddleOCR 會一起換成為它定的設定：PP-OCRv6_small 找字＋認字、讀字前縮 0.45 倍、不做點陣模板重認、讀值名稱與單位的形近字修正、
 讀字前直接擋的模糊門檻 0.40 → 0.30、門檻檔 `improved_thresholds_paddle.json`（thr-e9b-1）、自動找不到螢幕時用整張照片讀到的字推螢幕框。
 Paddle **不在** `requirements.txt` 裡，要在**伺服器上**另外裝在獨立虛擬環境（使用者端不用裝；主程式的 `.venv` 不動）。
 paddlex 3.7.2 要求 numpy<2.4、PyYAML 6.0.2，跟主程式的版本衝突，所以 Paddle 伺服器環境用另一份完整版本清單 `requirements-paddle-server.txt`
@@ -137,13 +139,13 @@ paddlex 3.7.2 要求 numpy<2.4、PyYAML 6.0.2，跟主程式的版本衝突，�
 ../paddle-server-env/bin/python -m pip install --no-deps --force-reinstall opencv-python-headless==5.0.0.93
 ../paddle-server-env/bin/python -m pip check
 ../paddle-server-env/bin/python -c "import cv2; print(cv2.__version__)"
-RTU_OCR_ENGINE=paddle ../paddle-server-env/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+../paddle-server-env/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 - `pip check` 要顯示 `No broken requirements found.`，cv2 要是 `5.0.0`（第 3 行一定要做：paddlex 要看到 opencv-contrib-python 才肯建立讀字器，
   但實際要用主程式那一版 cv2；只用 contrib 的 4.10，86 組開發照片有 3 組結果會跟 Windows 不同）。
 - Mac 用 paddlepaddle 3.3.1（3.4.0 沒有 Mac 版）；86 組開發照片結果跟閔暄 Windows（3.4.0）逐張一樣。
-- **啟動暖機**：設了 `RTU_OCR_ENGINE=paddle`，伺服器啟動時會先把兩個讀字器（辨識用、找不到螢幕時讀整張照片用）各讀兩次，
+- **啟動暖機**：預設（沒設 `RTU_OCR_ENGINE`）就會在伺服器啟動時先把兩個讀字器（辨識用、找不到螢幕時讀整張照片用）各讀兩次，
   終端機印出「M2 Paddle 暖機結果」（冷啟動、暖機後秒數分開記），`/api/v1/health` 的 `data.ocr.warmup` 也看得到；
   `status` 不是 `ok` 時照片照樣能辨識（Paddle 出錯就退回 Tesseract），但要先查原因。
 
@@ -153,16 +155,17 @@ RTU_OCR_ENGINE=paddle ../paddle-server-env/bin/python -m uvicorn app.main:app --
 python -m venv paddle-env
 paddle-env\Scripts\python.exe -m pip install paddlepaddle==3.4.0 paddleocr==3.7.0
 paddle-env\Scripts\python.exe -m pip install -r requirements.txt
-set RTU_OCR_ENGINE=paddle
 ```
+
+（預設就是 Paddle，不用設環境變數；只用 `.venv`、沒裝 Paddle 時在 `.env` 加 `RTU_OCR_ENGINE=tesseract`。）
 
 （這個順序裝完 `pip check` 會報 numpy、PyYAML 不符；結果跟 Mac 一樣，但要乾淨環境請比照 Mac 用 `requirements-paddle-server.txt`，Windows 上還沒驗證過。）
 
 第一次讀字會自動下載模型（PP-OCRv6_small_det、PP-OCRv6_small_rec）；要放在指定資料夾就設 `RTU_PADDLE_MODEL_DIR`。
-Paddle 出任何錯，整張照片會從頭改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻和信心門檻，版本字串跟 Tesseract 模式一樣、引擎那一段多 `+fallback`；錯誤記在紀錄的 `details.engine_fallback`）。`raw_text` 是 Paddle 原文，形近字修正只放進 `recognized_text`，改過的字記在 `text_rereads`（`method` 是 `fieldfix-v1`）。validation 比較見 REPORT 第 11 節。**Mac 開發實測**（2026-10-15～16，不是正式成績）：86 組開發照片讀對 233、讀錯 0、CER 3.5%，暖機後 p95 1.86 秒、第一張 0.85 秒；正常、模糊、人工框選、覆核到 M5、故障退回 Tesseract 的流程都走通（`reports/paddle_mac_2026-10-16/report.md`）。Paddle 要不要改成預設，等新的獨立照片驗收。
+Paddle 出任何錯，整張照片會從頭改走 Tesseract 的完整管線（點陣重辨識、Tesseract 的模糊門檻和信心門檻，版本字串跟 Tesseract 模式一樣、引擎那一段多 `+fallback`；錯誤記在紀錄的 `details.engine_fallback`）。`raw_text` 是 Paddle 原文，形近字修正只放進 `recognized_text`，改過的字記在 `text_rereads`（`method` 是 `fieldfix-v1`）。validation 比較見 REPORT 第 11 節。**Mac 開發實測**（2026-10-15～16，不是正式成績）：86 組開發照片讀對 233、讀錯 0、CER 3.5%，暖機後 p95 1.86 秒、第一張 0.85 秒；正常、模糊、人工框選、覆核到 M5、故障退回 Tesseract 的流程都走通（`reports/paddle_mac_2026-10-16/report.md`）。新的獨立照片驗收（acceptance-v002-run1）後，組長 2026-10-17 定案預設改 Paddle。
 
-**第二次獨立驗收（acceptance-v002，組長 2026-10-16 定案，還沒拍照、還沒跑）**：新的 30 張照片（10 乾淨＋10 可讀手機照＋10 不可讀／無關），
-Tesseract 改良版和 Paddle 改良版各跑一次，照事先寫好的五條規則決定要不要把 Paddle 改成預設。方案與執行方式見 `ACCEPTANCE_V002.md`，
+**第二次獨立驗收（acceptance-v002，組長 2026-10-16 定案；10/17 封存、正式批次 acceptance-v002-run1 跑完）**：新的 30 張照片（10 乾淨＋10 可讀手機照＋10 不可讀／無關），
+Tesseract 改良版和 Paddle 改良版各跑一次，照事先寫好的五條規則決定要不要把 Paddle 改成預設：五條全部成立，組長 10/17 定案預設改 Paddle（結果見 `reports/acceptance_v002_run1/`；照片早於方法固定的偏差照實揭露）。方案與執行方式見 `ACCEPTANCE_V002.md`，
 工具是 `acceptance.py`（固定方法 → 封存 → 只跑一次 → 報告），拍攝清單在 `data_factory/releases/acceptance-v002/m2/README.md`。
 
 評估（Windows 命令提示字元，專案根目錄、已啟用 `.venv`）：

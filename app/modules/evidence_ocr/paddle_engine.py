@@ -1,13 +1,14 @@
 """
 M2 讀字引擎：PaddleOCR（選用）。回傳跟 Tesseract 一樣的 OcrOutput，可以跟 ocr_engine.run_tesseract 互換。
 
-怎麼啟用：環境變數 RTU_OCR_ENGINE=paddle（improved.py 讀；沒設就是 Tesseract，跟以前完全一樣）。
+怎麼啟用：預設就是（組長 2026-10-17 定案）；improved.py 讀環境變數 RTU_OCR_ENGINE，沒設或設 paddle 都用 Paddle，
+明確設 tesseract 才改用 Tesseract（沒裝 Paddle 的電腦）。Paddle 沒裝或出錯時，照片整張改走 Tesseract（+fallback）。
 Paddle 不在專案的 requirements.txt 裡，要另外裝在獨立環境（paddlepaddle 3.4.0、paddleocr 3.7.0）；
 paddleocr 要到真的讀字時才 import，沒裝 Paddle 的環境照樣能跑測試。
 
 在整體流程中的位置：
 
-    improved.run_improved（RTU_OCR_ENGINE=paddle）→ 轉正後的螢幕 → 【這個檔案：default_reader()】
+    improved.run_improved（預設 Paddle）→ 轉正後的螢幕 → 【這個檔案：default_reader()】
     找不到螢幕時的備援 → 整張照片 → 【這個檔案：whole_photo_reader()】（improved.py 用讀到的字推螢幕框）
 
 為什麼要整理成 OcrWord：

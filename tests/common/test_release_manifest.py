@@ -307,8 +307,15 @@ def test_m2_paddle_without_packages_or_models_is_marked(monkeypatch, tmp_path):
 
 
 def test_m2_engine_follows_rtu_ocr_engine(monkeypatch):
-    """沒指定時跟 M2 一樣看環境變數 RTU_OCR_ENGINE：設 paddle 才是 Paddle，其他都是 Tesseract。"""
+    """沒指定時跟 M2 一樣看環境變數 RTU_OCR_ENGINE：組長 10/17 定案預設 Paddle，明確寫 tesseract 才是 Tesseract。"""
+    from app.modules.evidence_ocr import improved
+
     monkeypatch.delenv("RTU_OCR_ENGINE", raising=False)
+    assert m2_of(tesseract_says("tesseract 5.5.3"))["ocr_engine_selected"] == "paddle"
+    for value in ("", "paddle", " Paddle ", "tesseract", " Tesseract ", "something-else"):
+        monkeypatch.setenv("RTU_OCR_ENGINE", value)
+        assert release_manifest.ocr_engine_choice() == improved.ocr_engine_choice(), f"跟 M2 判斷不一樣：{value!r}"
+    monkeypatch.setenv("RTU_OCR_ENGINE", "tesseract")
     assert m2_of(tesseract_says("tesseract 5.5.3"))["ocr_engine_selected"] == "tesseract"
     monkeypatch.setenv("RTU_OCR_ENGINE", "paddle")
     assert release_manifest.build("draft-test", "組長", run=tesseract_says("tesseract 5.5.3"))["models"]["m2"][

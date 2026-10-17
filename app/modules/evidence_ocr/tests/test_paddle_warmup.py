@@ -87,20 +87,20 @@ def test_warm_up_failure_is_reported_not_raised(monkeypatch, fresh_readers):
     assert paddle_engine.warmup_status() == status
 
 
-def test_server_start_warms_up_only_in_paddle_mode(monkeypatch, fresh_readers):
-    """RTU_OCR_ENGINE=paddle：伺服器啟動時暖機一次，健康檢查看得到引擎和暖機結果；Tesseract 模式不暖機。"""
+def test_server_start_warms_up_by_default_not_in_tesseract_mode(monkeypatch, fresh_readers):
+    """預設（沒設 RTU_OCR_ENGINE）是 Paddle：伺服器啟動時暖機一次，健康檢查看得到引擎和暖機結果；明確設 tesseract 不暖機。"""
     from app.main import app
 
     calls = []
     real_warm_up = paddle_engine.warm_up
     monkeypatch.setattr(paddle_engine, "warm_up", lambda: calls.append(1) or real_warm_up())
 
-    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
     with TestClient(app) as client:
         assert client.get("/api/v1/health").json()["data"]["ocr"] == {"engine": "tesseract"}
     assert calls == []
 
-    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
     with TestClient(app) as client:
         ocr = client.get("/api/v1/health").json()["data"]["ocr"]
     assert calls == [1]
@@ -185,6 +185,57 @@ def test_photo_still_falls_back_to_tesseract_when_paddle_is_broken(monkeypatch, 
     assert "+fallback+" in result.model_version
     assert result.details["engine_fallback"]["from"].startswith("paddleocr-unknown+")
     assert "依賴壞了" in result.details["engine_fallback"]["error"]
+
+
+def broken_paddle(monkeypatch):
+    """裝壞的 paddleocr（讀任何屬性都丟錯）＋建讀字器時真的去用它。"""
+    monkeypatch.setitem(sys.modules, "paddleocr", BrokenPaddleModule("paddleocr"))
+
+    def broken_create(**settings):
+        import paddleocr
+        return paddleocr.PaddleOCR(**settings)
+
+    monkeypatch.setattr(paddle_engine, "_create_paddle", broken_create)
+
+
+def test_default_engine_degrades_to_tesseract_when_paddle_is_broken(monkeypatch, fresh_readers):
+    """
+    預設 Paddle、Paddle 裝壞了（組長 10/17：Tesseract 保留作故障備援）：網站照樣啟動，健康檢查寫 engine=paddle、暖機 failed 和原因；
+    照片整張改走 Tesseract，版本加 +fallback，engine_fallback 記原本要用的 Paddle 版本和錯誤。
+    """
+    from app.main import app
+    from app.modules.evidence_ocr.tests.m2_images import panel_photo
+    from app.modules.evidence_ocr.tests.test_improved import fake_ocr
+
+    broken_paddle(monkeypatch)
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)
+    with TestClient(app) as client:
+        ocr = client.get("/api/v1/health").json()["data"]["ocr"]
+    assert ocr["engine"] == "paddle" and ocr["warmup"]["status"] == "failed" and "依賴壞了" in ocr["warmup"]["error"]
+    tesseract = fake_ocr()
+    monkeypatch.setattr(improved, "_default_ocr", tesseract)
+    result = improved.run_improved(panel_photo()[0], evidence_id="e-1", sha256="abc")
+    assert tesseract.calls and "+fallback+" in result.model_version and "+thr-v5" in result.model_version
+    assert result.details["engine_fallback"]["from"].startswith("paddleocr-unknown+")
+    assert "依賴壞了" in result.details["engine_fallback"]["error"]
+
+
+def test_explicit_tesseract_never_touches_paddle(monkeypatch, fresh_readers):
+    """明確設 tesseract：不暖機、不建 Paddle 讀字器，就算 Paddle 裝壞了也一樣；版本沒有 +fallback、沒有 engine_fallback。"""
+    from app.main import app
+    from app.modules.evidence_ocr.tests.m2_images import panel_photo
+    from app.modules.evidence_ocr.tests.test_improved import fake_ocr
+
+    broken_paddle(monkeypatch)
+    monkeypatch.setattr(paddle_engine, "default_reader", lambda: pytest.fail("Tesseract 模式不應該用到 Paddle"))
+    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "tesseract")
+    with TestClient(app) as client:
+        assert client.get("/api/v1/health").json()["data"]["ocr"] == {"engine": "tesseract"}
+    tesseract = fake_ocr()
+    monkeypatch.setattr(improved, "_default_ocr", tesseract)
+    result = improved.run_improved(panel_photo()[0], evidence_id="e-1", sha256="abc")
+    assert tesseract.calls and "+fallback" not in result.model_version and "engine_fallback" not in result.details
+    assert "tesseract" in result.model_version and result.model_version.endswith("+thr-v5")
 
 
 @pytest.mark.skipif(not os.environ.get("RTU_PADDLE_LIVE_TEST"),

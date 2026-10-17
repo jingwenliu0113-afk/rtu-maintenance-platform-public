@@ -1,9 +1,11 @@
 """
-M2 PaddleOCR 產品流程實測（組長 10/16：以 Paddle 為目標，驗證後再定案預設）
+M2 PaddleOCR 產品流程實測（組長 10/16：以 Paddle 為目標；10/17 定案預設 Paddle、Tesseract 保留作故障備援）
 
 真的 PaddleOCR、真的 API（M1 報修 → M2 照片 → M5 建議／草稿／核准）、測試資料庫；只用開發／展示素材：
 development 手機照與模糊負例、補拍的輕微晃動照（data_factory/regression/m2_false_reject），不碰 validation、holdout。
 
+- 不設 RTU_OCR_ENGINE（走預設）：伺服器啟動時 Paddle 兩個讀字器暖機成功，健康檢查寫 engine=paddle
+- Golden Case 面板圖（固定素材）：預設 Paddle 辨識 → 對照 Golden 預期覆核 → M5 草稿 → 核准
 - 正常手機照：自動辨識（Paddle）→ 主管對照原圖覆核（跟標註一樣就確認，不一樣就修正）→ M5 引用覆核後的值 → 草稿 → 核准
 - 輕微晃動（補拍）：照樣判可讀
 - 模糊：要求重拍，不輸出警報碼和讀值
@@ -59,7 +61,7 @@ def truth(row):
 def paddle_mode(use_test_database, monkeypatch, tmp_path):
     db.seed(use_test_database)
     monkeypatch.setattr(evidence_store, "EVIDENCE_DIR", tmp_path / "evidence")
-    monkeypatch.setenv(improved.OCR_ENGINE_ENV, "paddle")
+    monkeypatch.delenv(improved.OCR_ENGINE_ENV, raising=False)       # 走預設（10/17 定案：Paddle）
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -129,6 +131,59 @@ def through_m5(supervisor, case_id, intake_id, evidence_id, alarm):
     events = audit.list_with_module(case_id)
     assert audit.verify_chain([event for _, event in events])
     return approved.json()["data"]["case_state"]
+
+
+def test_default_server_start_warms_up_paddle():
+    """不設引擎：伺服器啟動時暖機（真的 Paddle），健康檢查寫 engine=paddle、暖機 ok、兩個讀字器都讀到字。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch_readers = dict(paddle_engine._READERS)
+    try:
+        paddle_engine._READERS.clear()
+        started = time.perf_counter()
+        with TestClient(app) as client:
+            ocr = client.get("/api/v1/health").json()["data"]["ocr"]
+        seconds = round(time.perf_counter() - started, 3)
+    finally:
+        paddle_engine._READERS.update(monkeypatch_readers)
+    assert ocr["engine"] == "paddle" and ocr["warmup"]["status"] == "ok", ocr
+    assert set(ocr["warmup"]["readers"]) == {"default", "whole"}
+    EVIDENCE.append({"scenario": "預設引擎：伺服器啟動暖機與健康檢查", "seconds": seconds, "ocr": ocr})
+
+
+def test_golden_panel_with_default_paddle_reaches_m5():
+    """Golden Case 面板圖（固定素材）走預設 Paddle：警報、讀數連單位對照 Golden 預期覆核 → M5 → 核准。"""
+    golden = json.loads((ROOT / "fixtures/golden_case_001/golden_case.json").read_text(encoding="utf-8"))
+    expected = next(step for step in golden["steps"] if step["step"] == 3)["expected"]
+    image = ROOT / "fixtures/golden_case_001" / next(step for step in golden["steps"] if step["step"] == 3)["input"]["image"]
+    reporter, supervisor = login("reporter_a"), login("supervisor_a")
+    case_id, intake_id = golden_intake(reporter)
+    uploaded = reporter.post(f"/api/v1/cases/{case_id}/evidence/images", headers=key(),
+                             files={"file": (image.name, image.read_bytes(), "image/png")}, data={"asset_id": expected["asset_id"]})
+    assert uploaded.status_code == 201, uploaded.text
+    evidence_id = uploaded.json()["data"]["evidence_id"]
+    started = time.perf_counter()
+    envelope = reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=key()).json()
+    seconds = round(time.perf_counter() - started, 3)
+    data = envelope["data"]
+    assert "paddleocr" in envelope["model_version"] and "+fallback" not in envelope["model_version"]
+    units = expected["reading_units"]
+    want = (expected["alarm_code"], sorted((name, value, units[name]) for name, value in expected["readings"].items()))
+    got = (data["alarm_code"], sorted((item["name"], item["value"], item.get("unit")) for item in data["readings"]))
+    review = {"reviewer_id": "supervisor_a", "reason": "對照原圖確認", "decision": "confirm"} if got == want else {
+        "reviewer_id": "supervisor_a", "reason": "對照原圖修正", "decision": "correct",
+        "corrections": {"alarm_code": expected["alarm_code"],
+                        "readings": [{"name": n, "value": v, "unit": units[n]} for n, v in expected["readings"].items()]}}
+    reviewed = supervisor.patch(f"/api/v1/evidence/{evidence_id}/review", headers=key(), json=review)
+    assert reviewed.status_code == 200, reviewed.text
+    state = through_m5(supervisor, case_id, intake_id, evidence_id, expected["alarm_code"])
+    EVIDENCE.append({"scenario": "Golden 面板圖（預設 Paddle）→ 覆核 → M5", "image": image.name, "seconds": seconds,
+                     "model_version": envelope["model_version"], "processing_status": envelope["status"],
+                     "quality_status": data["quality_status"], "alarm_code": data["alarm_code"], "readings": got[1],
+                     "golden_expected": {"alarm_code": want[0], "readings": want[1]}, "review": review["decision"],
+                     "case_state": state})
 
 
 @pytest.mark.parametrize("image_id", ["M2-PHONE-006", "M2-PHONE-002"])
