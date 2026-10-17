@@ -1,0 +1,4 @@
+{"kind": "run_started", "batch": "5523d846a10a", "ran": ["M5-E2E-016", "M5-SEC-001", "M5-SEC-002", "M5-SEC-005", "M5-SEC-006", "M5-SEC-009", "M5-SEC-010", "M5-SEC-013", "M5-SEC-018", "M5-SEC-019", "M5-SEC-020", "M5-CON-001", "M5-CON-002", "M5-CON-003", "M5-CON-004", "M5-CON-005", "M5-CON-006"], "at": "2026-10-17T15:45:26+00:00"}
+{"kind": "session_finished", "batch": "5523d846a10a", "exit_code": 0, "at": "2026-10-17T23:45:30+0800"}
+{"kind": "exit", "batch": "5523d846a10a", "exit_code": 0, "error": null, "at": "2026-10-17T23:45:30+0800"}
+{"kind": "run", "batch": "5523d846a10a", "ran": ["M5-E2E-016", "M5-SEC-001", "M5-SEC-002", "M5-SEC-005", "M5-SEC-006", "M5-SEC-009", "M5-SEC-010", "M5-SEC-013", "M5-SEC-018", "M5-SEC-019", "M5-SEC-020", "M5-CON-001", "M5-CON-002", "M5-CON-003", "M5-CON-004", "M5-CON-005", "M5-CON-006"], "exit_code": 0, "error": null, "at": "2026-10-17T15:45:30+00:00"}

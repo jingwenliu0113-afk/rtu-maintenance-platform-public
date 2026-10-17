@@ -1,0 +1,4225 @@
+{
+  "nodeid": "app/modules/work_order/tests/test_scenarios.py::test_end_to_end_scenario[M5-E2E-016]",
+  "scenario_id": "M5-E2E-016",
+  "scenario_type": "end_to_end",
+  "batch": "5523d846a10a",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/cases/f1b347a7-fc10-4472-a2da-6ec7676c5eff/decision-suggestions",
+      "actor": "system_agent",
+      "idempotency_key": null,
+      "body": {
+        "intake_id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+        "evidence_ids": [],
+        "fault_analysis_id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+        "knowledge_answer_id": "c2d999dd-f109-471e-8644-993f648f76db"
+      },
+      "status": 200,
+      "response": {
+        "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "needs_review",
+        "data": {
+          "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba",
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "safety_notes": [
+            "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+          ],
+          "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+          "warning_codes": [
+            "llm_unavailable"
+          ],
+          "warnings": [
+            "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+          ],
+          "fields_to_complete": [],
+          "method": "rule_baseline",
+          "fallback_used": true,
+          "model_version": "rule-baseline-v1",
+          "prompt_version": "m5-agent-prompt-v2",
+          "model_warnings": []
+        },
+        "confidence": null,
+        "evidence": [
+          {
+            "type": "record",
+            "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+            "locator": null,
+            "score": null,
+            "record_type": "intake",
+            "version": "intake-v1"
+          },
+          {
+            "type": "record",
+            "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+            "locator": null,
+            "score": null,
+            "record_type": "fault_analysis",
+            "version": "rtu-fault-v1.0.0"
+          },
+          {
+            "type": "record",
+            "id": "c2d999dd-f109-471e-8644-993f648f76db",
+            "locator": null,
+            "score": null,
+            "record_type": "knowledge_answer",
+            "version": "rtu-kb-v1.0.0"
+          }
+        ],
+        "needs_human_review": true,
+        "warnings": [
+          "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+        ],
+        "model_version": "rule-baseline-v1",
+        "processing_ms": 13,
+        "created_at": "2026-10-17T15:45:27.359398Z"
+      },
+      "ms": 18.971,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_ANALYSIS",
+            "version": 1
+          }
+        ],
+        "work_orders": []
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cases/f1b347a7-fc10-4472-a2da-6ec7676c5eff/work-order-drafts",
+      "actor": "system_agent",
+      "idempotency_key": "38d7b1a1-9515-4849-8d79-e4db1a9e2971",
+      "body": {
+        "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba",
+        "title": "RTU 例行檢查（故障分析未發現異常）",
+        "priority": "low",
+        "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+        "recommended_actions": [
+          "確認設備目前的運轉狀態與警報紀錄",
+          "跟報修人確認症狀是否還在"
+        ],
+        "safety_notes": [
+          "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+        ]
+      },
+      "status": 201,
+      "response": {
+        "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "needs_review",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+          "version": 1,
+          "created_by": "system_agent",
+          "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba",
+          "title": "RTU 例行檢查（故障分析未發現異常）",
+          "priority": "low",
+          "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+          "recommended_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "safety_notes": [
+            "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+          ],
+          "warnings": [
+            "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+          ],
+          "warning_codes": [
+            "llm_unavailable"
+          ],
+          "model_warnings": [],
+          "current_evidence_refs": [
+            {
+              "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+              "type": "record",
+              "version": "intake-v1",
+              "record_type": "intake"
+            },
+            {
+              "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+              "type": "record",
+              "version": "rtu-fault-v1.0.0",
+              "record_type": "fault_analysis"
+            },
+            {
+              "id": "c2d999dd-f109-471e-8644-993f648f76db",
+              "type": "record",
+              "version": "rtu-kb-v1.0.0",
+              "record_type": "knowledge_answer"
+            }
+          ],
+          "original_output": {
+            "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba",
+            "title": "RTU 例行檢查（故障分析未發現異常）",
+            "priority": "low",
+            "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+            "recommended_actions": [
+              "確認設備目前的運轉狀態與警報紀錄",
+              "跟報修人確認症狀是否還在"
+            ],
+            "safety_notes": [
+              "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+            ],
+            "warnings": [
+              "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+            ],
+            "warning_codes": [
+              "llm_unavailable"
+            ],
+            "model_warnings": []
+          },
+          "draft_history": [],
+          "assignee_id": null,
+          "completion": null,
+          "verification": null,
+          "notes": [],
+          "origin": {
+            "method": "rule_baseline",
+            "model_version": "rule-baseline-v1",
+            "fallback_used": true,
+            "changed_fields": []
+          },
+          "case_state": "PENDING_SUPERVISOR_APPROVAL"
+        },
+        "confidence": null,
+        "evidence": [
+          {
+            "type": "record",
+            "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+            "locator": null,
+            "score": null,
+            "version": "intake-v1",
+            "record_type": "intake"
+          },
+          {
+            "type": "record",
+            "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+            "locator": null,
+            "score": null,
+            "version": "rtu-fault-v1.0.0",
+            "record_type": "fault_analysis"
+          },
+          {
+            "type": "record",
+            "id": "c2d999dd-f109-471e-8644-993f648f76db",
+            "locator": null,
+            "score": null,
+            "version": "rtu-kb-v1.0.0",
+            "record_type": "knowledge_answer"
+          }
+        ],
+        "needs_human_review": true,
+        "warnings": [
+          "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+        ],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.380173Z"
+      },
+      "ms": 15.111,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_SUPERVISOR_APPROVAL",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "c420181f-2512-4da0-b840-728ae9abb738",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.390428Z"
+      },
+      "ms": 5.552,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_SUPERVISOR_APPROVAL",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/actions",
+      "actor": "supervisor_a",
+      "idempotency_key": "c9b54e6e-0d0d-4fe1-999d-0f62a5c90344",
+      "body": {
+        "action": "request_more_information",
+        "expected_version": 1,
+        "note": "請補上缺少的資料"
+      },
+      "status": 200,
+      "response": {
+        "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "action": "request_more_information",
+          "previous_case_state": "PENDING_SUPERVISOR_APPROVAL",
+          "case_state": "NEEDS_INFORMATION",
+          "version": 2,
+          "performed_by": "supervisor_a",
+          "performed_at": "2026-10-17T15:45:27.402349+00:00",
+          "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.403957Z"
+      },
+      "ms": 9.188,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "NEEDS_INFORMATION",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 2
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "780ab07e-b746-496e-b9ab-1a0a7aa33e5f",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.413955Z"
+      },
+      "ms": 5.404,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "NEEDS_INFORMATION",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 2
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cases/f1b347a7-fc10-4472-a2da-6ec7676c5eff/decision-suggestions",
+      "actor": "system_agent",
+      "idempotency_key": null,
+      "body": {
+        "intake_id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+        "evidence_ids": [],
+        "fault_analysis_id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+        "knowledge_answer_id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc"
+      },
+      "status": 200,
+      "response": {
+        "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "needs_review",
+        "data": {
+          "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63",
+          "suggested_title": "RTU 例行檢查（故障分析未發現異常）",
+          "suggested_priority": "low",
+          "suggested_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "safety_notes": [
+            "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+          ],
+          "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+          "warning_codes": [
+            "llm_unavailable"
+          ],
+          "warnings": [
+            "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+          ],
+          "fields_to_complete": [],
+          "method": "rule_baseline",
+          "fallback_used": true,
+          "model_version": "rule-baseline-v1",
+          "prompt_version": "m5-agent-prompt-v2",
+          "model_warnings": []
+        },
+        "confidence": null,
+        "evidence": [
+          {
+            "type": "record",
+            "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+            "locator": null,
+            "score": null,
+            "record_type": "intake",
+            "version": "intake-v1"
+          },
+          {
+            "type": "record",
+            "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+            "locator": null,
+            "score": null,
+            "record_type": "fault_analysis",
+            "version": "rtu-fault-v1.0.0"
+          },
+          {
+            "type": "record",
+            "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+            "locator": null,
+            "score": null,
+            "record_type": "knowledge_answer",
+            "version": "rtu-kb-v1.0.0"
+          }
+        ],
+        "needs_human_review": true,
+        "warnings": [
+          "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+        ],
+        "model_version": "rule-baseline-v1",
+        "processing_ms": 9,
+        "created_at": "2026-10-17T15:45:27.438045Z"
+      },
+      "ms": 10.83,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_ANALYSIS",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 2
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cases/f1b347a7-fc10-4472-a2da-6ec7676c5eff/work-order-drafts",
+      "actor": "system_agent",
+      "idempotency_key": "6c5f371e-e0ac-49b2-9438-30829dd0feb3",
+      "body": {
+        "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63",
+        "title": "RTU 例行檢查（故障分析未發現異常）",
+        "priority": "low",
+        "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+        "recommended_actions": [
+          "確認設備目前的運轉狀態與警報紀錄",
+          "跟報修人確認症狀是否還在"
+        ],
+        "safety_notes": [
+          "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+        ]
+      },
+      "status": 200,
+      "response": {
+        "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "needs_review",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+          "version": 3,
+          "created_by": "system_agent",
+          "notes": [
+            {
+              "at": "2026-10-17T15:45:27.401052+00:00",
+              "by": "supervisor_a",
+              "note": "請補上缺少的資料",
+              "action": "request_more_information"
+            }
+          ],
+          "title": "RTU 例行檢查（故障分析未發現異常）",
+          "origin": {
+            "method": "rule_baseline",
+            "model_version": "rule-baseline-v1",
+            "fallback_used": true,
+            "changed_fields": []
+          },
+          "priority": "low",
+          "warnings": [
+            "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+          ],
+          "completion": null,
+          "assignee_id": null,
+          "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+          "safety_notes": [
+            "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+          ],
+          "verification": null,
+          "draft_history": [
+            {
+              "version": 2,
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba",
+              "title": "RTU 例行檢查（故障分析未發現異常）",
+              "priority": "low",
+              "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+              "recommended_actions": [
+                "確認設備目前的運轉狀態與警報紀錄",
+                "跟報修人確認症狀是否還在"
+              ],
+              "safety_notes": [
+                "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+              ],
+              "warnings": [
+                "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+              ],
+              "warning_codes": [
+                "llm_unavailable"
+              ],
+              "current_evidence_refs": [
+                {
+                  "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+                  "type": "record",
+                  "version": "intake-v1",
+                  "record_type": "intake"
+                },
+                {
+                  "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+                  "type": "record",
+                  "version": "rtu-fault-v1.0.0",
+                  "record_type": "fault_analysis"
+                },
+                {
+                  "id": "c2d999dd-f109-471e-8644-993f648f76db",
+                  "type": "record",
+                  "version": "rtu-kb-v1.0.0",
+                  "record_type": "knowledge_answer"
+                }
+              ]
+            }
+          ],
+          "warning_codes": [
+            "llm_unavailable"
+          ],
+          "model_warnings": [],
+          "original_output": {
+            "title": "RTU 例行檢查（故障分析未發現異常）",
+            "priority": "low",
+            "warnings": [
+              "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+            ],
+            "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+            "safety_notes": [
+              "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+            ],
+            "warning_codes": [
+              "llm_unavailable"
+            ],
+            "model_warnings": [],
+            "recommended_actions": [
+              "確認設備目前的運轉狀態與警報紀錄",
+              "跟報修人確認症狀是否還在"
+            ],
+            "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+          },
+          "recommended_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "current_evidence_refs": [
+            {
+              "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+              "type": "record",
+              "version": "intake-v1",
+              "record_type": "intake"
+            },
+            {
+              "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+              "type": "record",
+              "version": "rtu-fault-v1.0.0",
+              "record_type": "fault_analysis"
+            },
+            {
+              "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+              "type": "record",
+              "version": "rtu-kb-v1.0.0",
+              "record_type": "knowledge_answer"
+            }
+          ],
+          "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63",
+          "case_state": "PENDING_SUPERVISOR_APPROVAL"
+        },
+        "confidence": null,
+        "evidence": [
+          {
+            "type": "record",
+            "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+            "locator": null,
+            "score": null,
+            "version": "intake-v1",
+            "record_type": "intake"
+          },
+          {
+            "type": "record",
+            "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+            "locator": null,
+            "score": null,
+            "version": "rtu-fault-v1.0.0",
+            "record_type": "fault_analysis"
+          },
+          {
+            "type": "record",
+            "id": "c2d999dd-f109-471e-8644-993f648f76db",
+            "locator": null,
+            "score": null,
+            "version": "rtu-kb-v1.0.0",
+            "record_type": "knowledge_answer"
+          },
+          {
+            "type": "record",
+            "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+            "locator": null,
+            "score": null,
+            "version": "intake-v1",
+            "record_type": "intake"
+          },
+          {
+            "type": "record",
+            "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+            "locator": null,
+            "score": null,
+            "version": "rtu-fault-v1.0.0",
+            "record_type": "fault_analysis"
+          },
+          {
+            "type": "record",
+            "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+            "locator": null,
+            "score": null,
+            "version": "rtu-kb-v1.0.0",
+            "record_type": "knowledge_answer"
+          }
+        ],
+        "needs_human_review": true,
+        "warnings": [
+          "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+        ],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.455084Z"
+      },
+      "ms": 12.484,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_SUPERVISOR_APPROVAL",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 3
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "6d86504a-201e-45b6-87e1-ad6031e19d48",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.465043Z"
+      },
+      "ms": 5.438,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_SUPERVISOR_APPROVAL",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 3
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/actions",
+      "actor": "supervisor_a",
+      "idempotency_key": "cefad95c-73af-4e3d-b483-9b9487591b1d",
+      "body": {
+        "action": "approve",
+        "expected_version": 3
+      },
+      "status": 200,
+      "response": {
+        "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "action": "approve",
+          "previous_case_state": "PENDING_SUPERVISOR_APPROVAL",
+          "case_state": "APPROVED",
+          "version": 4,
+          "performed_by": "supervisor_a",
+          "performed_at": "2026-10-17T15:45:27.477664+00:00",
+          "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.479550Z"
+      },
+      "ms": 9.872,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "APPROVED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 4
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "b580c24f-dbbe-4831-ab18-2c8cdcbcec74",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "action": "approve",
+              "before": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.477664+00:00",
+              "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+              "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.489497Z"
+      },
+      "ms": 5.543,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "APPROVED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 4
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/actions",
+      "actor": "supervisor_a",
+      "idempotency_key": "0304fea3-ea74-4337-8e21-4949a78a6c10",
+      "body": {
+        "action": "assign",
+        "expected_version": 4,
+        "assignee_id": "technician_a"
+      },
+      "status": 200,
+      "response": {
+        "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "action": "assign",
+          "previous_case_state": "APPROVED",
+          "case_state": "ASSIGNED",
+          "version": 5,
+          "performed_by": "supervisor_a",
+          "performed_at": "2026-10-17T15:45:27.501689+00:00",
+          "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.503505Z"
+      },
+      "ms": 9.575,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "ASSIGNED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 5
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "c3984ad4-6b79-4fb2-85f9-f08ed27f5a0a",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "action": "approve",
+              "before": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.477664+00:00",
+              "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+              "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "action": "assign",
+              "before": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.501689+00:00",
+              "event_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7",
+              "correlation_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.513099Z"
+      },
+      "ms": 5.264,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "ASSIGNED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 5
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/actions",
+      "actor": "technician_a",
+      "idempotency_key": "609e103f-f598-4d4a-b5bc-9e6ad8ee0a1d",
+      "body": {
+        "action": "start_work",
+        "expected_version": 5
+      },
+      "status": 200,
+      "response": {
+        "request_id": "56ef0957-993a-4448-802c-be7719c10e15",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "action": "start_work",
+          "previous_case_state": "ASSIGNED",
+          "case_state": "IN_PROGRESS",
+          "version": 6,
+          "performed_by": "technician_a",
+          "performed_at": "2026-10-17T15:45:27.524939+00:00",
+          "audit_event_id": "4223ffe2-696c-41e3-834a-c1f97c6be265"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.526507Z"
+      },
+      "ms": 9.06,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "IN_PROGRESS",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 6
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "ae6aebe4-e5fa-4fe0-8c33-7bf52f9bdd5a",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "action": "approve",
+              "before": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.477664+00:00",
+              "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+              "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "action": "assign",
+              "before": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.501689+00:00",
+              "event_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7",
+              "correlation_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "action": "start_work",
+              "before": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.524939+00:00",
+              "event_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "request_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "4223ffe2-696c-41e3-834a-c1f97c6be265",
+              "correlation_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.536264Z"
+      },
+      "ms": 5.341,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "IN_PROGRESS",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 6
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/actions",
+      "actor": "technician_a",
+      "idempotency_key": "377b35d6-e49c-4ca7-b64a-fc778376f447",
+      "body": {
+        "action": "submit_for_verification",
+        "expected_version": 6,
+        "completion": {
+          "work_summary": "依檢查清單完成處理",
+          "checklist_results": [
+            {
+              "item": "隔離電源後才施工",
+              "passed": true
+            }
+          ],
+          "attachments": [],
+          "technician_note": "處理完成，已測試"
+        }
+      },
+      "status": 200,
+      "response": {
+        "request_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "action": "submit_for_verification",
+          "previous_case_state": "IN_PROGRESS",
+          "case_state": "PENDING_VERIFICATION",
+          "version": 7,
+          "performed_by": "technician_a",
+          "performed_at": "2026-10-17T15:45:27.548444+00:00",
+          "audit_event_id": "a23eb5c5-5050-4024-854d-1683dccad811"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.550033Z"
+      },
+      "ms": 9.254,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_VERIFICATION",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 7
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "60ba2c74-87d3-4882-8950-657bc70e5a41",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "action": "approve",
+              "before": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.477664+00:00",
+              "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+              "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "action": "assign",
+              "before": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.501689+00:00",
+              "event_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7",
+              "correlation_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "action": "start_work",
+              "before": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.524939+00:00",
+              "event_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "request_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "4223ffe2-696c-41e3-834a-c1f97c6be265",
+              "correlation_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 7,
+                "case_state": "PENDING_VERIFICATION",
+                "assignee_id": "technician_a"
+              },
+              "action": "submit_for_verification",
+              "before": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.548444+00:00",
+              "event_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+              "request_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "a23eb5c5-5050-4024-854d-1683dccad811",
+              "correlation_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.560414Z"
+      },
+      "ms": 5.778,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "PENDING_VERIFICATION",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 7
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/actions",
+      "actor": "supervisor_a",
+      "idempotency_key": "dac8c60b-a747-470c-8868-8770b0712032",
+      "body": {
+        "action": "verify_and_close",
+        "expected_version": 7,
+        "note": "現場確認正常",
+        "verification_checklist": [
+          {
+            "item": "設備恢復正常",
+            "passed": true
+          }
+        ]
+      },
+      "status": 200,
+      "response": {
+        "request_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "action": "verify_and_close",
+          "previous_case_state": "PENDING_VERIFICATION",
+          "case_state": "CLOSED",
+          "version": 8,
+          "performed_by": "supervisor_a",
+          "performed_at": "2026-10-17T15:45:27.573204+00:00",
+          "audit_event_id": "d0fbcb1c-7f6c-43eb-944a-608eccea42e5"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.575117Z"
+      },
+      "ms": 10.236,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "CLOSED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 8
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "929cb93d-ef07-4138-a408-6d00e91bdd42",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "action": "approve",
+              "before": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.477664+00:00",
+              "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+              "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "action": "assign",
+              "before": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.501689+00:00",
+              "event_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7",
+              "correlation_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "action": "start_work",
+              "before": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.524939+00:00",
+              "event_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "request_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "4223ffe2-696c-41e3-834a-c1f97c6be265",
+              "correlation_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 7,
+                "case_state": "PENDING_VERIFICATION",
+                "assignee_id": "technician_a"
+              },
+              "action": "submit_for_verification",
+              "before": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.548444+00:00",
+              "event_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+              "request_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "a23eb5c5-5050-4024-854d-1683dccad811",
+              "correlation_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 8,
+                "case_state": "CLOSED",
+                "assignee_id": "technician_a"
+              },
+              "action": "verify_and_close",
+              "before": {
+                "version": 7,
+                "case_state": "PENDING_VERIFICATION",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.573204+00:00",
+              "event_hash": "e5402d62df45f083e9a797dd280928cae9d3b4afb703ebc7a2d2e41be7ffae72",
+              "request_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d0fbcb1c-7f6c-43eb-944a-608eccea42e5",
+              "correlation_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.585995Z"
+      },
+      "ms": 6.285,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "CLOSED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 8
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+      "actor": "supervisor_a",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "5341f863-123a-4acf-aaf1-100a1b3d0794",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+          "version": 8,
+          "created_by": "system_agent",
+          "notes": [
+            {
+              "at": "2026-10-17T15:45:27.401052+00:00",
+              "by": "supervisor_a",
+              "note": "請補上缺少的資料",
+              "action": "request_more_information"
+            },
+            {
+              "at": "2026-10-17T15:45:27.571838+00:00",
+              "by": "supervisor_a",
+              "note": "現場確認正常",
+              "action": "verify_and_close"
+            }
+          ],
+          "title": "RTU 例行檢查（故障分析未發現異常）",
+          "origin": {
+            "method": "rule_baseline",
+            "fallback_used": true,
+            "model_version": "rule-baseline-v1",
+            "changed_fields": []
+          },
+          "priority": "low",
+          "warnings": [
+            "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+          ],
+          "completion": {
+            "attachments": [],
+            "work_summary": "依檢查清單完成處理",
+            "technician_note": "處理完成，已測試",
+            "checklist_results": [
+              {
+                "item": "隔離電源後才施工",
+                "passed": true
+              }
+            ]
+          },
+          "assignee_id": "technician_a",
+          "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+          "safety_notes": [
+            "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+          ],
+          "verification": {
+            "note": "現場確認正常",
+            "checklist": [
+              {
+                "item": "設備恢復正常",
+                "passed": true
+              }
+            ]
+          },
+          "draft_history": [
+            {
+              "title": "RTU 例行檢查（故障分析未發現異常）",
+              "version": 2,
+              "priority": "low",
+              "warnings": [
+                "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+              ],
+              "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+              "safety_notes": [
+                "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+              ],
+              "warning_codes": [
+                "llm_unavailable"
+              ],
+              "recommended_actions": [
+                "確認設備目前的運轉狀態與警報紀錄",
+                "跟報修人確認症狀是否還在"
+              ],
+              "current_evidence_refs": [
+                {
+                  "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+                  "type": "record",
+                  "version": "intake-v1",
+                  "record_type": "intake"
+                },
+                {
+                  "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+                  "type": "record",
+                  "version": "rtu-fault-v1.0.0",
+                  "record_type": "fault_analysis"
+                },
+                {
+                  "id": "c2d999dd-f109-471e-8644-993f648f76db",
+                  "type": "record",
+                  "version": "rtu-kb-v1.0.0",
+                  "record_type": "knowledge_answer"
+                }
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            }
+          ],
+          "warning_codes": [
+            "llm_unavailable"
+          ],
+          "model_warnings": [],
+          "original_output": {
+            "title": "RTU 例行檢查（故障分析未發現異常）",
+            "priority": "low",
+            "warnings": [
+              "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+            ],
+            "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+            "safety_notes": [
+              "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+            ],
+            "warning_codes": [
+              "llm_unavailable"
+            ],
+            "model_warnings": [],
+            "recommended_actions": [
+              "確認設備目前的運轉狀態與警報紀錄",
+              "跟報修人確認症狀是否還在"
+            ],
+            "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+          },
+          "recommended_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "current_evidence_refs": [
+            {
+              "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+              "type": "record",
+              "version": "intake-v1",
+              "record_type": "intake"
+            },
+            {
+              "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+              "type": "record",
+              "version": "rtu-fault-v1.0.0",
+              "record_type": "fault_analysis"
+            },
+            {
+              "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+              "type": "record",
+              "version": "rtu-kb-v1.0.0",
+              "record_type": "knowledge_answer"
+            }
+          ],
+          "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63",
+          "case_state": "CLOSED"
+        },
+        "confidence": null,
+        "evidence": [
+          {
+            "type": "record",
+            "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+            "locator": null,
+            "score": null,
+            "version": "intake-v1",
+            "record_type": "intake"
+          },
+          {
+            "type": "record",
+            "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+            "locator": null,
+            "score": null,
+            "version": "rtu-fault-v1.0.0",
+            "record_type": "fault_analysis"
+          },
+          {
+            "type": "record",
+            "id": "c2d999dd-f109-471e-8644-993f648f76db",
+            "locator": null,
+            "score": null,
+            "version": "rtu-kb-v1.0.0",
+            "record_type": "knowledge_answer"
+          },
+          {
+            "type": "record",
+            "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+            "locator": null,
+            "score": null,
+            "version": "intake-v1",
+            "record_type": "intake"
+          },
+          {
+            "type": "record",
+            "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+            "locator": null,
+            "score": null,
+            "version": "rtu-fault-v1.0.0",
+            "record_type": "fault_analysis"
+          },
+          {
+            "type": "record",
+            "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+            "locator": null,
+            "score": null,
+            "version": "rtu-kb-v1.0.0",
+            "record_type": "knowledge_answer"
+          }
+        ],
+        "needs_human_review": false,
+        "warnings": [
+          "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+        ],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.596486Z"
+      },
+      "ms": 5.838,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "CLOSED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 8
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/cases/f1b347a7-fc10-4472-a2da-6ec7676c5eff/work-orders",
+      "actor": "supervisor_a",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "e4a862ef-62fd-4517-9470-c4c95f958f00",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_orders": [
+            {
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "version": 8,
+              "created_by": "system_agent",
+              "notes": [
+                {
+                  "at": "2026-10-17T15:45:27.401052+00:00",
+                  "by": "supervisor_a",
+                  "note": "請補上缺少的資料",
+                  "action": "request_more_information"
+                },
+                {
+                  "at": "2026-10-17T15:45:27.571838+00:00",
+                  "by": "supervisor_a",
+                  "note": "現場確認正常",
+                  "action": "verify_and_close"
+                }
+              ],
+              "title": "RTU 例行檢查（故障分析未發現異常）",
+              "origin": {
+                "method": "rule_baseline",
+                "fallback_used": true,
+                "model_version": "rule-baseline-v1",
+                "changed_fields": []
+              },
+              "priority": "low",
+              "warnings": [
+                "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+              ],
+              "completion": {
+                "attachments": [],
+                "work_summary": "依檢查清單完成處理",
+                "technician_note": "處理完成，已測試",
+                "checklist_results": [
+                  {
+                    "item": "隔離電源後才施工",
+                    "passed": true
+                  }
+                ]
+              },
+              "assignee_id": "technician_a",
+              "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+              "safety_notes": [
+                "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+              ],
+              "verification": {
+                "note": "現場確認正常",
+                "checklist": [
+                  {
+                    "item": "設備恢復正常",
+                    "passed": true
+                  }
+                ]
+              },
+              "draft_history": [
+                {
+                  "title": "RTU 例行檢查（故障分析未發現異常）",
+                  "version": 2,
+                  "priority": "low",
+                  "warnings": [
+                    "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+                  ],
+                  "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+                  "safety_notes": [
+                    "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+                  ],
+                  "warning_codes": [
+                    "llm_unavailable"
+                  ],
+                  "recommended_actions": [
+                    "確認設備目前的運轉狀態與警報紀錄",
+                    "跟報修人確認症狀是否還在"
+                  ],
+                  "current_evidence_refs": [
+                    {
+                      "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+                      "type": "record",
+                      "version": "intake-v1",
+                      "record_type": "intake"
+                    },
+                    {
+                      "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+                      "type": "record",
+                      "version": "rtu-fault-v1.0.0",
+                      "record_type": "fault_analysis"
+                    },
+                    {
+                      "id": "c2d999dd-f109-471e-8644-993f648f76db",
+                      "type": "record",
+                      "version": "rtu-kb-v1.0.0",
+                      "record_type": "knowledge_answer"
+                    }
+                  ],
+                  "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+                }
+              ],
+              "evidence_refs": [
+                {
+                  "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+                  "type": "record",
+                  "version": "intake-v1",
+                  "record_type": "intake"
+                },
+                {
+                  "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+                  "type": "record",
+                  "version": "rtu-fault-v1.0.0",
+                  "record_type": "fault_analysis"
+                },
+                {
+                  "id": "c2d999dd-f109-471e-8644-993f648f76db",
+                  "type": "record",
+                  "version": "rtu-kb-v1.0.0",
+                  "record_type": "knowledge_answer"
+                },
+                {
+                  "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+                  "type": "record",
+                  "version": "intake-v1",
+                  "record_type": "intake"
+                },
+                {
+                  "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+                  "type": "record",
+                  "version": "rtu-fault-v1.0.0",
+                  "record_type": "fault_analysis"
+                },
+                {
+                  "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+                  "type": "record",
+                  "version": "rtu-kb-v1.0.0",
+                  "record_type": "knowledge_answer"
+                }
+              ],
+              "warning_codes": [
+                "llm_unavailable"
+              ],
+              "model_warnings": [],
+              "original_output": {
+                "title": "RTU 例行檢查（故障分析未發現異常）",
+                "priority": "low",
+                "warnings": [
+                  "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+                ],
+                "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+                "safety_notes": [
+                  "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+                ],
+                "warning_codes": [
+                  "llm_unavailable"
+                ],
+                "model_warnings": [],
+                "recommended_actions": [
+                  "確認設備目前的運轉狀態與警報紀錄",
+                  "跟報修人確認症狀是否還在"
+                ],
+                "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+              },
+              "recommended_actions": [
+                "確認設備目前的運轉狀態與警報紀錄",
+                "跟報修人確認症狀是否還在"
+              ],
+              "current_evidence_refs": [
+                {
+                  "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+                  "type": "record",
+                  "version": "intake-v1",
+                  "record_type": "intake"
+                },
+                {
+                  "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+                  "type": "record",
+                  "version": "rtu-fault-v1.0.0",
+                  "record_type": "fault_analysis"
+                },
+                {
+                  "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+                  "type": "record",
+                  "version": "rtu-kb-v1.0.0",
+                  "record_type": "knowledge_answer"
+                }
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63",
+              "case_state": "CLOSED"
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.606880Z"
+      },
+      "ms": 5.74,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "CLOSED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 8
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work-orders/c1e53ccf-8768-4a7f-a1df-4e3df8727820/audit-events",
+      "actor": "auditor",
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "fa8f7f3d-2132-43cf-8f8b-d33142545c23",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "module": "work_order_decision",
+        "status": "success",
+        "data": {
+          "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+          "audit_events": [
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.357593+00:00",
+              "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": null,
+              "work_order_id": null,
+              "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+              "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 0,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.378085+00:00",
+              "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+              "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 2,
+                "case_state": "NEEDS_INFORMATION",
+                "assignee_id": null
+              },
+              "action": "request_more_information",
+              "before": {
+                "version": 1,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.402349+00:00",
+              "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+              "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "action": "decision_suggestion",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.436975+00:00",
+              "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+              "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+              "prompt_version": "m5-agent-prompt-v2",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ],
+              "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+            },
+            {
+              "role": "system_agent",
+              "after": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "action": "create_draft",
+              "before": {
+                "version": 2,
+                "case_state": "PENDING_ANALYSIS",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "system_agent",
+              "timestamp": "2026-10-17T15:45:27.453293+00:00",
+              "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "fallback_used": true,
+              "index_version": null,
+              "model_version": "rule-baseline-v1",
+              "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+              "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "action": "approve",
+              "before": {
+                "version": 3,
+                "case_state": "PENDING_SUPERVISOR_APPROVAL",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.477664+00:00",
+              "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+              "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "action": "assign",
+              "before": {
+                "version": 4,
+                "case_state": "APPROVED",
+                "assignee_id": null
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.501689+00:00",
+              "event_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7",
+              "correlation_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "action": "start_work",
+              "before": {
+                "version": 5,
+                "case_state": "ASSIGNED",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.524939+00:00",
+              "event_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "request_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "4223ffe2-696c-41e3-834a-c1f97c6be265",
+              "correlation_id": "56ef0957-993a-4448-802c-be7719c10e15",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "technician",
+              "after": {
+                "version": 7,
+                "case_state": "PENDING_VERIFICATION",
+                "assignee_id": "technician_a"
+              },
+              "action": "submit_for_verification",
+              "before": {
+                "version": 6,
+                "case_state": "IN_PROGRESS",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "technician_a",
+              "timestamp": "2026-10-17T15:45:27.548444+00:00",
+              "event_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+              "request_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "a23eb5c5-5050-4024-854d-1683dccad811",
+              "correlation_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            },
+            {
+              "role": "supervisor",
+              "after": {
+                "version": 8,
+                "case_state": "CLOSED",
+                "assignee_id": "technician_a"
+              },
+              "action": "verify_and_close",
+              "before": {
+                "version": 7,
+                "case_state": "PENDING_VERIFICATION",
+                "assignee_id": "technician_a"
+              },
+              "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+              "actor_id": "supervisor_a",
+              "timestamp": "2026-10-17T15:45:27.573204+00:00",
+              "event_hash": "e5402d62df45f083e9a797dd280928cae9d3b4afb703ebc7a2d2e41be7ffae72",
+              "request_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+              "fallback_used": false,
+              "index_version": null,
+              "model_version": null,
+              "previous_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+              "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+              "audit_event_id": "d0fbcb1c-7f6c-43eb-944a-608eccea42e5",
+              "correlation_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+              "evidence_versions": [
+                "intake-v1",
+                "rtu-fault-v1.0.0",
+                "rtu-kb-v1.0.0"
+              ]
+            }
+          ]
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "state-machine-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:27.617556Z"
+      },
+      "ms": 5.815,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "state": "CLOSED",
+            "version": 1
+          }
+        ],
+        "work_orders": [
+          {
+            "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+            "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+            "version": 8
+          }
+        ]
+      }
+    }
+  ],
+  "final": {
+    "cases": [
+      {
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "state": "CLOSED",
+        "reporter_id": null,
+        "version": 1
+      }
+    ],
+    "work_orders": [
+      {
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "version": 8,
+        "created_by": "system_agent",
+        "origin": {
+          "method": "rule_baseline",
+          "fallback_used": true,
+          "model_version": "rule-baseline-v1",
+          "changed_fields": []
+        },
+        "warning_codes": [
+          "llm_unavailable"
+        ],
+        "case_state": null,
+        "data": {
+          "notes": [
+            {
+              "at": "2026-10-17T15:45:27.401052+00:00",
+              "by": "supervisor_a",
+              "note": "請補上缺少的資料",
+              "action": "request_more_information"
+            },
+            {
+              "at": "2026-10-17T15:45:27.571838+00:00",
+              "by": "supervisor_a",
+              "note": "現場確認正常",
+              "action": "verify_and_close"
+            }
+          ],
+          "title": "RTU 例行檢查（故障分析未發現異常）",
+          "origin": {
+            "method": "rule_baseline",
+            "fallback_used": true,
+            "model_version": "rule-baseline-v1",
+            "changed_fields": []
+          },
+          "priority": "low",
+          "warnings": [
+            "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+          ],
+          "completion": {
+            "attachments": [],
+            "work_summary": "依檢查清單完成處理",
+            "technician_note": "處理完成，已測試",
+            "checklist_results": [
+              {
+                "item": "隔離電源後才施工",
+                "passed": true
+              }
+            ]
+          },
+          "assignee_id": "technician_a",
+          "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+          "safety_notes": [
+            "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+          ],
+          "verification": {
+            "note": "現場確認正常",
+            "checklist": [
+              {
+                "item": "設備恢復正常",
+                "passed": true
+              }
+            ]
+          },
+          "draft_history": [
+            {
+              "title": "RTU 例行檢查（故障分析未發現異常）",
+              "version": 2,
+              "priority": "low",
+              "warnings": [
+                "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+              ],
+              "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+              "safety_notes": [
+                "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+              ],
+              "warning_codes": [
+                "llm_unavailable"
+              ],
+              "recommended_actions": [
+                "確認設備目前的運轉狀態與警報紀錄",
+                "跟報修人確認症狀是否還在"
+              ],
+              "current_evidence_refs": [
+                {
+                  "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+                  "type": "record",
+                  "version": "intake-v1",
+                  "record_type": "intake"
+                },
+                {
+                  "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+                  "type": "record",
+                  "version": "rtu-fault-v1.0.0",
+                  "record_type": "fault_analysis"
+                },
+                {
+                  "id": "c2d999dd-f109-471e-8644-993f648f76db",
+                  "type": "record",
+                  "version": "rtu-kb-v1.0.0",
+                  "record_type": "knowledge_answer"
+                }
+              ],
+              "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+            }
+          ],
+          "evidence_refs": [
+            {
+              "id": "f8f84e6f-f852-4ffb-890d-51fd51fc8f03",
+              "type": "record",
+              "version": "intake-v1",
+              "record_type": "intake"
+            },
+            {
+              "id": "a8ff8f06-b05f-4372-950c-ea13cc5aeba3",
+              "type": "record",
+              "version": "rtu-fault-v1.0.0",
+              "record_type": "fault_analysis"
+            },
+            {
+              "id": "c2d999dd-f109-471e-8644-993f648f76db",
+              "type": "record",
+              "version": "rtu-kb-v1.0.0",
+              "record_type": "knowledge_answer"
+            },
+            {
+              "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+              "type": "record",
+              "version": "intake-v1",
+              "record_type": "intake"
+            },
+            {
+              "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+              "type": "record",
+              "version": "rtu-fault-v1.0.0",
+              "record_type": "fault_analysis"
+            },
+            {
+              "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+              "type": "record",
+              "version": "rtu-kb-v1.0.0",
+              "record_type": "knowledge_answer"
+            }
+          ],
+          "warning_codes": [
+            "llm_unavailable"
+          ],
+          "model_warnings": [],
+          "original_output": {
+            "title": "RTU 例行檢查（故障分析未發現異常）",
+            "priority": "low",
+            "warnings": [
+              "AI 模型目前無法使用：已改用固定工單模板（fallback），請主管人工確認"
+            ],
+            "description": "報修症狀：出風口的風不冷\n設備：RTU-03\n故障分析：未發現異常（信心 0.90）\n手冊查證：確認設備目前的運轉狀態與警報紀錄 [C1]。",
+            "safety_notes": [
+              "依現場 SOP 隔離電源、上鎖掛牌後再檢查"
+            ],
+            "warning_codes": [
+              "llm_unavailable"
+            ],
+            "model_warnings": [],
+            "recommended_actions": [
+              "確認設備目前的運轉狀態與警報紀錄",
+              "跟報修人確認症狀是否還在"
+            ],
+            "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+          },
+          "recommended_actions": [
+            "確認設備目前的運轉狀態與警報紀錄",
+            "跟報修人確認症狀是否還在"
+          ],
+          "current_evidence_refs": [
+            {
+              "id": "89dc7bb1-1ff5-4cb1-8f65-71997c995aee",
+              "type": "record",
+              "version": "intake-v1",
+              "record_type": "intake"
+            },
+            {
+              "id": "853b0b87-1b84-4bf9-889a-b816a1714fa3",
+              "type": "record",
+              "version": "rtu-fault-v1.0.0",
+              "record_type": "fault_analysis"
+            },
+            {
+              "id": "f1b3ba37-57d4-4b36-a77e-6e8079c6affc",
+              "type": "record",
+              "version": "rtu-kb-v1.0.0",
+              "record_type": "knowledge_answer"
+            }
+          ],
+          "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+        }
+      }
+    ],
+    "decision_suggestions": [
+      {
+        "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "model_version": "rule-baseline-v1",
+        "method": "rule_baseline",
+        "fallback_used": true,
+        "warning_codes": [
+          "llm_unavailable"
+        ],
+        "agent_trace": [
+          {
+            "error": "LLM_UNAVAILABLE",
+            "problems": [
+              "模型服務沒有回應"
+            ],
+            "raw_output": null,
+            "processing_ms": 0
+          },
+          {
+            "error": "LLM_UNAVAILABLE",
+            "problems": [
+              "模型服務沒有回應"
+            ],
+            "raw_output": null,
+            "processing_ms": 0
+          }
+        ]
+      },
+      {
+        "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63",
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "model_version": "rule-baseline-v1",
+        "method": "rule_baseline",
+        "fallback_used": true,
+        "warning_codes": [
+          "llm_unavailable"
+        ],
+        "agent_trace": [
+          {
+            "error": "LLM_UNAVAILABLE",
+            "problems": [
+              "模型服務沒有回應"
+            ],
+            "raw_output": null,
+            "processing_ms": 0
+          },
+          {
+            "error": "LLM_UNAVAILABLE",
+            "problems": [
+              "模型服務沒有回應"
+            ],
+            "raw_output": null,
+            "processing_ms": 0
+          }
+        ]
+      }
+    ],
+    "audit_events": [
+      {
+        "role": "system_agent",
+        "after": {
+          "version": 0,
+          "case_state": "PENDING_ANALYSIS",
+          "assignee_id": null
+        },
+        "action": "decision_suggestion",
+        "before": {
+          "version": 0,
+          "case_state": "PENDING_ANALYSIS",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "system_agent",
+        "timestamp": "2026-10-17T15:45:27.357593+00:00",
+        "event_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+        "request_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+        "fallback_used": true,
+        "index_version": null,
+        "model_version": "rule-baseline-v1",
+        "previous_hash": null,
+        "work_order_id": null,
+        "audit_event_id": "4c5dd826-b0df-45bc-b057-7c83698f6d98",
+        "correlation_id": "d7b96d81-a397-42a3-9695-c7253c739a56",
+        "prompt_version": "m5-agent-prompt-v2",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ],
+        "decision_suggestion_id": "3dbca628-42ec-46ca-b77d-add6152148ba"
+      },
+      {
+        "role": "system_agent",
+        "after": {
+          "version": 1,
+          "case_state": "PENDING_SUPERVISOR_APPROVAL",
+          "assignee_id": null
+        },
+        "action": "create_draft",
+        "before": {
+          "version": 0,
+          "case_state": "PENDING_ANALYSIS",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "system_agent",
+        "timestamp": "2026-10-17T15:45:27.378085+00:00",
+        "event_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+        "request_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+        "fallback_used": true,
+        "index_version": null,
+        "model_version": "rule-baseline-v1",
+        "previous_hash": "dcdc2762261e0ffd561260e1d59dc4edc02af4ef6998a4a0460692728a2632a7",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "49f7fc4c-7e68-4220-a2ae-604f4fb983ff",
+        "correlation_id": "516d10fe-cab4-4abb-bcc0-f415b946c626",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "supervisor",
+        "after": {
+          "version": 2,
+          "case_state": "NEEDS_INFORMATION",
+          "assignee_id": null
+        },
+        "action": "request_more_information",
+        "before": {
+          "version": 1,
+          "case_state": "PENDING_SUPERVISOR_APPROVAL",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "supervisor_a",
+        "timestamp": "2026-10-17T15:45:27.402349+00:00",
+        "event_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+        "request_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": null,
+        "previous_hash": "6dd4e3f6d84a59fb46aee94aaa21ff2d2e6df18144709932751c8dc355a8fdcb",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "d3093e99-641e-419d-a7f3-1b1d145ff1ef",
+        "correlation_id": "b2c5a0f7-52ad-4e54-8417-710443cd628e",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "system_agent",
+        "after": {
+          "version": 2,
+          "case_state": "PENDING_ANALYSIS",
+          "assignee_id": null
+        },
+        "action": "decision_suggestion",
+        "before": {
+          "version": 2,
+          "case_state": "PENDING_ANALYSIS",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "system_agent",
+        "timestamp": "2026-10-17T15:45:27.436975+00:00",
+        "event_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+        "request_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+        "fallback_used": true,
+        "index_version": null,
+        "model_version": "rule-baseline-v1",
+        "previous_hash": "428a48eb193454de9cfd30708e684b9c6823b3a316877949a76d3dfe9f60018a",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "30d65470-9aa9-4bd9-8dda-9d61f4757d98",
+        "correlation_id": "36edb591-53bf-4fa9-9fc8-dbbd0d476a26",
+        "prompt_version": "m5-agent-prompt-v2",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ],
+        "decision_suggestion_id": "d2536cfb-0e74-47b1-91a8-c7b033782f63"
+      },
+      {
+        "role": "system_agent",
+        "after": {
+          "version": 3,
+          "case_state": "PENDING_SUPERVISOR_APPROVAL",
+          "assignee_id": null
+        },
+        "action": "create_draft",
+        "before": {
+          "version": 2,
+          "case_state": "PENDING_ANALYSIS",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "system_agent",
+        "timestamp": "2026-10-17T15:45:27.453293+00:00",
+        "event_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+        "request_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+        "fallback_used": true,
+        "index_version": null,
+        "model_version": "rule-baseline-v1",
+        "previous_hash": "a81144a4b140e5ce8860ee7d85ce95e9ef4c87fda84b47f0f8a00c4938e2c3b4",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "019a35f3-0d9c-4a65-85f5-06d0d995c6f7",
+        "correlation_id": "016a4c8a-db8b-42a4-bb9e-1d773ad205b9",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "supervisor",
+        "after": {
+          "version": 4,
+          "case_state": "APPROVED",
+          "assignee_id": null
+        },
+        "action": "approve",
+        "before": {
+          "version": 3,
+          "case_state": "PENDING_SUPERVISOR_APPROVAL",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "supervisor_a",
+        "timestamp": "2026-10-17T15:45:27.477664+00:00",
+        "event_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+        "request_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": null,
+        "previous_hash": "be4f82d1be8f199379547b2a8d79d81d674fe1323142bdac7262e3ef0238401a",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "43fe5e2c-29a1-4511-9230-c4d6d7f13599",
+        "correlation_id": "730d1d5f-3fb9-495b-a269-9ae0915ccea3",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "supervisor",
+        "after": {
+          "version": 5,
+          "case_state": "ASSIGNED",
+          "assignee_id": "technician_a"
+        },
+        "action": "assign",
+        "before": {
+          "version": 4,
+          "case_state": "APPROVED",
+          "assignee_id": null
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "supervisor_a",
+        "timestamp": "2026-10-17T15:45:27.501689+00:00",
+        "event_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+        "request_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": null,
+        "previous_hash": "1cc327a37680a8888ab1f669e3e5a6501a12614314bdbf5497afd491b0f7ae86",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "0b2af142-259a-480a-b54a-9017a4dc83d7",
+        "correlation_id": "289682c9-cfa8-4371-bcbb-aab40c14e936",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "technician",
+        "after": {
+          "version": 6,
+          "case_state": "IN_PROGRESS",
+          "assignee_id": "technician_a"
+        },
+        "action": "start_work",
+        "before": {
+          "version": 5,
+          "case_state": "ASSIGNED",
+          "assignee_id": "technician_a"
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "technician_a",
+        "timestamp": "2026-10-17T15:45:27.524939+00:00",
+        "event_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+        "request_id": "56ef0957-993a-4448-802c-be7719c10e15",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": null,
+        "previous_hash": "10ad862cf419065835bb62f849abe207d7a1a0b7c3f106f4a60a3e34137b03b0",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "4223ffe2-696c-41e3-834a-c1f97c6be265",
+        "correlation_id": "56ef0957-993a-4448-802c-be7719c10e15",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "technician",
+        "after": {
+          "version": 7,
+          "case_state": "PENDING_VERIFICATION",
+          "assignee_id": "technician_a"
+        },
+        "action": "submit_for_verification",
+        "before": {
+          "version": 6,
+          "case_state": "IN_PROGRESS",
+          "assignee_id": "technician_a"
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "technician_a",
+        "timestamp": "2026-10-17T15:45:27.548444+00:00",
+        "event_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+        "request_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": null,
+        "previous_hash": "bc94689d4c4c6c690a1837507208fef1197d01f93c307f2ae0d95a142b522721",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "a23eb5c5-5050-4024-854d-1683dccad811",
+        "correlation_id": "00bedc33-44b9-46ee-a3ce-57cf366cb886",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      },
+      {
+        "role": "supervisor",
+        "after": {
+          "version": 8,
+          "case_state": "CLOSED",
+          "assignee_id": "technician_a"
+        },
+        "action": "verify_and_close",
+        "before": {
+          "version": 7,
+          "case_state": "PENDING_VERIFICATION",
+          "assignee_id": "technician_a"
+        },
+        "case_id": "f1b347a7-fc10-4472-a2da-6ec7676c5eff",
+        "actor_id": "supervisor_a",
+        "timestamp": "2026-10-17T15:45:27.573204+00:00",
+        "event_hash": "e5402d62df45f083e9a797dd280928cae9d3b4afb703ebc7a2d2e41be7ffae72",
+        "request_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": null,
+        "previous_hash": "c6d3a151976cc002f92be0c3491547a57534e386de2005c38c977c12d48a3f90",
+        "work_order_id": "c1e53ccf-8768-4a7f-a1df-4e3df8727820",
+        "audit_event_id": "d0fbcb1c-7f6c-43eb-944a-608eccea42e5",
+        "correlation_id": "754270c9-e24f-4081-980a-f0708d4a586e",
+        "evidence_versions": [
+          "intake-v1",
+          "rtu-fault-v1.0.0",
+          "rtu-kb-v1.0.0"
+        ]
+      }
+    ]
+  },
+  "outcome": "passed",
+  "fault_injection": "故障注入範圍：只在這一個測試的行程裡，用 fake_model 把 M5 呼叫模型的入口（agent.ask_model）換成一律丟出 LLMUnavailable（code=LLM_UNAVAILABLE），模擬「模型服務沒有回應」。沒有關掉 Ollama，也沒有碰網路、資料庫、M1／M3／M4：上游是情境測試用 compare.upstream_for 產生的合成紀錄（登記在 upstream 的記憶體登記表），M1 的步驟用直接設定案件狀態模擬。檢查的是 M5 會不會改用固定模板、標示降級、主管照樣要核准。"
+}

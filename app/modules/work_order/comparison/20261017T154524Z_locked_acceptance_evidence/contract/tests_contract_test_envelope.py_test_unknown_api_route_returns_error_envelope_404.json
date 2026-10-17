@@ -1,0 +1,34 @@
+{
+  "nodeid": "tests/contract/test_envelope.py::test_unknown_api_route_returns_error_envelope_404",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/this-route-does-not-exist",
+      "actor": null,
+      "idempotency_key": null,
+      "body": null,
+      "status": 404,
+      "response": {
+        "request_id": "1f38f6a9-771f-4237-ad34-1abc557f4473",
+        "case_id": null,
+        "module": "common",
+        "status": "error",
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "找不到這個網址或資料",
+          "details": {},
+          "retryable": false
+        },
+        "trace_id": "139da2b1-2016-42dd-b697-e50bd3cb581e",
+        "created_at": "2026-10-17T15:45:33.984881Z"
+      },
+      "ms": 0.747,
+      "states_after": null
+    }
+  ],
+  "final": null,
+  "outcome": "passed"
+}

@@ -1,0 +1,58 @@
+{
+  "nodeid": "tests/contract/test_envelope.py::test_api_error_and_unexpected_error_use_error_envelope",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/cases/11111111-1111-4111-8111-111111111111/raise-api-error",
+      "actor": null,
+      "idempotency_key": null,
+      "body": null,
+      "status": 409,
+      "response": {
+        "request_id": "d9df4ad0-284b-4922-a0a1-2b4999facb4e",
+        "case_id": "11111111-1111-4111-8111-111111111111",
+        "module": "work_order_decision",
+        "status": "error",
+        "error": {
+          "code": "INVALID_TRANSITION",
+          "message": "目前狀態不能執行這個動作",
+          "details": {},
+          "retryable": false
+        },
+        "trace_id": "a40ea146-65f5-4b1f-912a-449460bd8b2d",
+        "created_at": "2026-10-17T15:45:33.986847Z"
+      },
+      "ms": 0.93,
+      "states_after": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/boom",
+      "actor": null,
+      "idempotency_key": null,
+      "body": null,
+      "status": 500,
+      "response": {
+        "request_id": "da280167-69a7-4954-bc2c-a2f234b2c1a9",
+        "case_id": null,
+        "module": "common",
+        "status": "error",
+        "error": {
+          "code": "INTERNAL_ERROR",
+          "message": "系統發生錯誤，請稍後再試",
+          "details": {},
+          "retryable": true
+        },
+        "trace_id": "5fa7b7b5-6669-4df9-872b-f5343615bff3",
+        "created_at": "2026-10-17T15:45:33.987615Z"
+      },
+      "ms": 0.745,
+      "states_after": null
+    }
+  ],
+  "final": null,
+  "outcome": "passed"
+}

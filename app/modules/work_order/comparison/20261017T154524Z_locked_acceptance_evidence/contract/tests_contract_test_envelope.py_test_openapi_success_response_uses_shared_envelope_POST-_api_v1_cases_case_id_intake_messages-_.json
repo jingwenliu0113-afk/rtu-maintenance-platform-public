@@ -1,0 +1,9 @@
+{
+  "nodeid": "tests/contract/test_envelope.py::test_openapi_success_response_uses_shared_envelope[POST-/api/v1/cases/{case_id}/intake/messages-]",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [],
+  "final": null,
+  "outcome": "passed"
+}

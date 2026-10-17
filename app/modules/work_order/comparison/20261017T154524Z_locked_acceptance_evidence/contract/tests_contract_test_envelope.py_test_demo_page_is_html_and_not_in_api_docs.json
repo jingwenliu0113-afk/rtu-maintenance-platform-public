@@ -1,0 +1,21 @@
+{
+  "nodeid": "tests/contract/test_envelope.py::test_demo_page_is_html_and_not_in_api_docs",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/demo/fault-analysis",
+      "actor": null,
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": null,
+      "ms": 16.016,
+      "states_after": null
+    }
+  ],
+  "final": null,
+  "outcome": "passed"
+}
