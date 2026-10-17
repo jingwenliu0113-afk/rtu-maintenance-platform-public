@@ -4,19 +4,25 @@
 - 標好後 capture_batch 還是 acceptance-v002（不會被改成 development／holdout）
 - 拍某一個目標畫面的負例，全螢幕顯示時用那個目標
 - label_app、label_sheet 可以用 --labels 指定新批次的 labels.jsonl
+- 截斷負例（NEG-24，照清單只拍到螢幕一角）可以如實標「沒有完整四角」，完成標註、核對、封存，不用捏造角點；
+  其他照片點角的規定（要點滿 4 個、要在照片裡、順序對）照舊
 標註骨架用產生器在暫存區新畫一份（提交的 labels.jsonl 之後會被人工標註改掉，測試不跟著變），照片用假檔，不碰真的資料夾。
 
     pytest app/modules/evidence_ocr/tests/test_labeling_acceptance_v002.py -q
 """
 
+import json
 import sys
 import tempfile
 import types
 from functools import cache
 from pathlib import Path
 
-from app.modules.evidence_ocr import label_app, label_sheet, labeling
-from app.modules.evidence_ocr.tests.m2_fixtures import PHOTO_SIZE
+import pytest
+from fastapi.testclient import TestClient
+
+from app.modules.evidence_ocr import acceptance, label_app, label_sheet, labeling
+from app.modules.evidence_ocr.tests.m2_fixtures import PHOTO_SIZE, jpeg
 from data_factory.generators import generate_m2_acceptance
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -76,3 +82,107 @@ def test_label_sheet_exports_the_new_batch(monkeypatch, tmp_path):
     assert label_sheet.main() == 0
     sheets = list(tmp_path.glob("*.xlsx"))
     assert [sheet.name for sheet in sheets] == ["影像標註_acceptance-v002.xlsx"]
+
+
+# ---------------------------------------------------------------------------
+# 截斷負例沒有完整四角（組長 2026-10-17 審查 #107）
+# ---------------------------------------------------------------------------
+
+CROPPED = "M2-ACC2-NEG-24"
+CROPPED_PHOTO = "images/negative/m2acc_negative_24.jpeg"
+
+
+def test_cropped_negative_can_be_labeled_without_full_corners():
+    negative = row(CROPPED)
+    assert labeling.allows_missing_corners(negative)
+    updated, problems = labeling.apply_photo_label(negative, CROPPED_PHOTO, None, *PHOTO_SIZE, no_full_corners=True)
+    assert problems == []
+    truth = updated["ground_truth"]
+    assert truth["screen_region"] is None and truth["screen_region_status"] == labeling.NOT_FULLY_VISIBLE == "not_fully_visible"
+    assert updated["file_status"] == "ready" and labeling.is_labeled(updated)
+    assert (updated["negative_kind"], updated["quality_status"], updated["quality_issues"]) == (
+        "cropped", "needs_recapture", ["cropped"])
+    assert updated["manual_review"]["status"] == "pending", "存檔不會改成已確認"
+
+
+def test_corner_rules_stay_for_everything_else():
+    negative = row(CROPPED)
+    _, problems = labeling.apply_photo_label(negative, CROPPED_PHOTO, None, *PHOTO_SIZE)
+    assert problems == ["要點滿螢幕的 4 個角"], "沒勾「沒有完整四角」又沒點角：照舊擋"
+    outside = [[-400, 40], [1236, 40], [1236, 680], [-400, 680]]
+    _, problems = labeling.apply_photo_label(negative, CROPPED_PHOTO, outside, *PHOTO_SIZE)
+    assert any("照片外面" in problem for problem in problems), "不能把角點在照片外面（不捏造角點）"
+    _, problems = labeling.apply_photo_label(negative, CROPPED_PHOTO, CORNERS, *PHOTO_SIZE, no_full_corners=True)
+    assert problems and "不用點角" in problems[0]
+    for image_id, status in (("M2-ACC2-NEG-23", None), ("M2-ACC2-NEG-28", None), ("M2-ACC2-PHONE-12", "readable")):
+        _, problems = labeling.apply_photo_label(row(image_id), "images/x.jpeg", None, *PHOTO_SIZE,
+                                                 quality_status=status, no_full_corners=True)
+        assert any("截斷" in problem for problem in problems), f"{image_id}：只有截斷的負例可以選「沒有完整四角」"
+    draft = {**row(CROPPED), "negative_kind_fixed": False}
+    assert not labeling.allows_missing_corners(draft), "draft-v001 的合成截斷圖要換成模糊／反光／傾斜實拍，不適用"
+
+
+def test_clicking_the_corners_later_clears_the_mark():
+    first, _ = labeling.apply_photo_label(row(CROPPED), CROPPED_PHOTO, None, *PHOTO_SIZE, no_full_corners=True)
+    second, problems = labeling.apply_photo_label(first, CROPPED_PHOTO, CORNERS, *PHOTO_SIZE)
+    assert problems == [] and second["ground_truth"]["screen_region"] == CORNERS
+    assert "screen_region_status" not in second["ground_truth"]
+
+
+@pytest.fixture
+def batch(tmp_path):
+    """暫存區新畫一份新批次骨架，放一張照清單拍的截斷照片（合成 JPEG，不是正式照片）。"""
+    folder = tmp_path / "m2"
+    generate_m2_acceptance.generate(folder)
+    (folder / CROPPED_PHOTO).parent.mkdir(parents=True)
+    (folder / CROPPED_PHOTO).write_bytes(jpeg(filler=b"cropped corner of the panel"))
+    return folder
+
+
+def saved_row(folder: Path, image_id: str) -> dict:
+    return next(item for item in labeling.load_rows(folder / "labels.jsonl") if item["image_id"] == image_id)
+
+
+def test_label_page_flow_for_the_cropped_photo(batch):
+    client = TestClient(label_app.create_app(batch / "labels.jsonl"))
+    page = client.get(f"/photo/{CROPPED}")
+    assert page.status_code == 200 and "沒有完整四角" in page.text and 'name="no_full_corners"' in page.text
+    assert "截斷（合成，待換實拍）" not in page.text, "新批次是實拍，不顯示 draft-v001 的「待換實拍」"
+    form = {"corners": "null", "width": str(PHOTO_SIZE[0]), "height": str(PHOTO_SIZE[1])}
+    refused = client.post(f"/photo/{CROPPED}", data=form, follow_redirects=False)
+    assert refused.status_code == 422 and "要點滿螢幕的 4 個角" in refused.text
+    assert saved_row(batch, CROPPED)["file_status"] == "pending_capture", "沒勾也沒點角：不存"
+    saved = client.post(f"/photo/{CROPPED}", data={**form, "no_full_corners": "1"}, follow_redirects=False)
+    assert saved.status_code == 303
+    labeled = saved_row(batch, CROPPED)
+    assert labeled["file_status"] == "ready" and labeled["ground_truth"]["screen_region"] is None
+    assert labeled["ground_truth"]["screen_region_status"] == "not_fully_visible"
+    again = client.get(f"/photo/{CROPPED}")
+    assert '"no_full_corners": true' in again.text, "重新打開這張，「沒有完整四角」還是勾著"
+    assert "已標" in client.get("/").text
+    progress = label_sheet.to_sheet_row(labeled, batch, {})["標註進度"]
+    assert progress.startswith("可以核對") and "沒有完整四角" in progress, "核對表看得出這張沒有螢幕四角"
+
+
+def test_batch_with_the_cropped_photo_can_be_sealed(batch):
+    """30 張照清單拍好、標好、核對過（合成小檔）：截斷那張沒有四角也能封存。"""
+    rows = labeling.load_rows(batch / "labels.jsonl")
+    labeled = []
+    for item in rows:
+        if item["kind"] != "clean_generated":
+            (batch / item["file_path"]).parent.mkdir(parents=True, exist_ok=True)
+            (batch / item["file_path"]).write_bytes(jpeg(filler=item["image_id"].encode()))
+            corners = None if item.get("negative_kind") in ("unrelated", "cropped") else CORNERS
+            item, problems = labeling.apply_photo_label(
+                item, item["file_path"], corners, *PHOTO_SIZE,
+                quality_status="readable" if item["kind"] == "phone_recapture" else None,
+                no_full_corners=item.get("negative_kind") == "cropped")
+            assert problems == [], (item["image_id"], problems)
+        item["manual_review"] = {**item["manual_review"], "status": "approved", "reviewer": "測試"}
+        labeled.append(item)
+    labeling.save_rows(batch / "labels.jsonl", labeled)
+    acceptance.freeze_method("組長", dataset_dir=batch, collect=lambda: {"code": {"dirty": []}, "model": {}, "environment": {}},
+                             warm_up=lambda runners: {"method_versions": {}, "paddle": {"status": "ok"}}, runners={})
+    sealed = acceptance.seal("組長", dataset_dir=batch)
+    assert CROPPED_PHOTO in sealed["files"] and len(sealed["files"]) == 30
+    assert json.loads((batch / acceptance.SEAL_NAME).read_text(encoding="utf-8"))["digest"] == sealed["digest"]

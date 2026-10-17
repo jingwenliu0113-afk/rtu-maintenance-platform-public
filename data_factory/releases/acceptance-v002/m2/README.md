@@ -64,7 +64,7 @@ python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acce
 | 21 | 嚴重模糊 | 顯示目標 11，拍的時候手晃或沒對焦，拍到人也讀不出字 | `images/negative/m2acc_negative_21.jpeg` |
 | 22 | 嚴重模糊 | 顯示目標 12，對焦在背景（螢幕整個糊掉），人也讀不出字 | `images/negative/m2acc_negative_22.jpeg` |
 | 23 | 過曝 | 顯示目標 13，螢幕亮度調到最高、正對強光或曝光補償拉到最亮，字被洗白讀不出來 | `images/negative/m2acc_negative_23.jpeg` |
-| 24 | 截斷 | 顯示目標 14，構圖只拍到螢幕的一角（大半在照片外），讀不到完整內容 | `images/negative/m2acc_negative_24.jpeg` |
+| 24 | 截斷 | 顯示目標 14，構圖只拍到螢幕的一角（大半在照片外），讀不到完整內容；標註時勾「沒有完整四角」，不用點角 | `images/negative/m2acc_negative_24.jpeg` |
 | 25 | 反光蓋字 | 顯示目標 15，用檯燈或窗光在螢幕上造成大片反光，蓋住警報碼和讀值 | `images/negative/m2acc_negative_25.jpeg` |
 | 26 | 空白螢幕 | 螢幕關掉（黑畫面），拍整個面板 | `images/negative/m2acc_negative_26.jpeg` |
 | 27 | 空白螢幕 | 全螢幕顯示 capture_targets/m2acc_blank_27.png（空白畫面），拍整個面板 | `images/negative/m2acc_negative_27.jpeg` |
@@ -76,6 +76,7 @@ python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acce
 
 1. 照片照「存成」那一欄的檔名放進 `images/phone/`、`images/negative/`。
 2. `label_app --labels …`（同上）逐張點螢幕 4 個角、選品質問題（與設備無關的照片不用點角）；負例種類照清單固定，不用選。
+   24 號截斷照片只拍到螢幕一角：勾「沒有完整四角」再存（不要把角點在照片外或用猜的）；核對表會顯示「沒有完整四角」，照樣核對確認。
 3. 乾淨圖 10 張和照片 20 張都用核對表確認：
    ```
    python -m app.modules.evidence_ocr.label_sheet export --labels data_factory/releases/acceptance-v002/m2/labels.jsonl
@@ -89,6 +90,6 @@ python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acce
 python -m app.modules.evidence_ocr.acceptance seal --by 組長
 ```
 
-會檢查：30 張都在、組成是 10／10／10、可讀照片至少 15 張有警報碼、每張都核對確認、可讀照片都有螢幕四角、沒有重複的圖、
-方法已經先固定（`METHOD_LOCK.json`）。通過才寫 `SEALED.json`（每個檔案和 labels.jsonl 的 SHA-256），寫過就不能再封存；
+會檢查：30 張都在、組成是 10／10／10、可讀照片至少 15 張有警報碼、每張都核對確認、可讀照片都有螢幕四角、
+拍到螢幕的負例有四角（截斷的標了「沒有完整四角」）、沒有重複的圖、方法已經先固定（`METHOD_LOCK.json`）。通過才寫 `SEALED.json`（每個檔案和 labels.jsonl 的 SHA-256），寫過就不能再封存；
 之後照片、標註都不能改，正式驗收開始前會再比對一次。

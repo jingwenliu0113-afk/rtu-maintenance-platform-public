@@ -136,8 +136,18 @@ def chooses_replacement_kind(row: dict[str, Any]) -> bool:
 
 
 def needs_corners(row: dict[str, Any]) -> bool:
-    """非設備畫面沒有螢幕（screen_region=null），其他都要點 4 個角。"""
+    """非設備畫面沒有螢幕（screen_region=null），其他都要點 4 個角（截斷負例另外可以選沒有完整四角，見下面）。"""
     return not (row["kind"] == "negative" and row.get("negative_kind") == "unrelated")
+
+
+# 截斷負例照清單只拍到螢幕一角：螢幕沒有完整拍進照片，點不出真的 4 個角。
+# 存成 screen_region=null，另外記 screen_region_status，看得出是「沒有完整四角」而不是忘了標
+NOT_FULLY_VISIBLE = "not_fully_visible"
+
+
+def allows_missing_corners(row: dict[str, Any]) -> bool:
+    """可以選「沒有完整四角」的：負例種類照拍攝清單固定（acceptance-v002）的截斷負例。其他照片照舊要點 4 個角。"""
+    return row["kind"] == "negative" and row.get("negative_kind") == "cropped" and bool(row.get("negative_kind_fixed"))
 
 
 def display_target(module_dir: Path, row: dict[str, Any]) -> Path | None:
@@ -253,7 +263,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
                       width: int, height: int, quality_status: str | None = None,
                       quality_issues: list[str] | None = None,
                       box_overrides: dict[str, list[float]] | None = None,
-                      negative_kind: str | None = None) -> tuple[dict[str, Any], list[str]]:
+                      negative_kind: str | None = None,
+                      no_full_corners: bool = False) -> tuple[dict[str, Any], list[str]]:
     """
     把網頁上點的 4 個角存回這一筆。回傳 (更新後的資料, 問題)；有問題就不套用。
 
@@ -262,6 +273,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     兩種都不動 manual_review：確認要在 Excel 核對表自己填。
 
     negative_kind：替換成實拍的負例是哪一種（blur／glare／skew，組長 10/5 定案）；空白螢幕、非設備畫面不用給。
+    no_full_corners：截斷負例的螢幕沒有完整拍進照片（allows_missing_corners）：不點角，screen_region 存 null、
+    screen_region_status 記 not_fully_visible。之後又點了 4 個角，這個註記就拿掉。
     box_overrides：使用者在網頁上手動拖過的文字框（只有手機實拍有）。
     透視轉換假設螢幕是平的，對著曲面螢幕拍、或鏡頭有廣角變形時，自動算出的框會偏，所以允許逐個調整。
     調整過的那一段會多一個 "bbox_adjusted": true，看得出哪些框是人調的、哪些是自動算的。
@@ -269,7 +282,12 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     problems: list[str] = []
     if width <= 0 or height <= 0:
         problems.append("讀不到照片的寬高，請重新整理頁面")
-    if needs_corners(row):
+    if no_full_corners:
+        if not allows_missing_corners(row):
+            problems.append("只有截斷的負例可以選「沒有完整四角」；其他照片請點螢幕的 4 個角")
+        elif corners:
+            problems.append("選了「沒有完整四角」就不用點角；要點角請先取消勾選")
+    elif needs_corners(row):
         problems += check_corners(corners, width, height) if not problems else []
     elif corners:
         problems.append("非設備畫面沒有螢幕，不用點角")
@@ -295,8 +313,12 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     truth = updated["ground_truth"]
     updated["file_path"] = photo_relative
     updated["file_status"] = "ready"
-    corners_int = [[round(x), round(y)] for x, y in corners] if corners else None
+    corners_int = [[round(x), round(y)] for x, y in corners] if corners and not no_full_corners else None
     truth["screen_region"] = corners_int
+    if no_full_corners:
+        truth["screen_region_status"] = NOT_FULLY_VISIBLE
+    else:
+        truth.pop("screen_region_status", None)
 
     if row["kind"] == "phone_recapture":
         # 1. 先用透視轉換，把拍攝目標上每段字的位置換算成照片裡的框
