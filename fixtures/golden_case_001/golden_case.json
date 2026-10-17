@@ -1,20 +1,15 @@
 {
   "golden_case_id": "golden_case_001",
-  "status": "draft",
-  "version": "draft-2",
+  "status": "final",
+  "version": "final-1",
   "contract": "docs/06 第 9 節；docs/08 第 2 週（G3）定稿",
   "story": "桃園辦公室三樓的空調不冷，屋頂 RTU-02 的面板出現警報 E23；故障分析判斷外氣風門卡住，主管核准工單、指派技師修好後，驗證結案。",
   "notes": [
-    "草稿：M3 的感測片段、M4 的手冊頁碼都補上了；還差 pending 裡要負責人確認的事，都確認後由組長定稿（status 改成 final）。",
+    "定稿（final-1，2026-10-17）：M1（10/8）、M4（10/11）、M2（10/16，#105）負責人都確認過，pending 清空，由組長定稿。",
     "內容只用公開資料或為展示自製的合成資料；不使用任何模組的鎖定測試（holdout）。",
     "定稿後不得為了配合新模型臨時替換；真的要換，另開 golden_case_002 並記在決策紀錄。"
   ],
-  "pending": [
-    {
-      "owner": "M2",
-      "item": "確認步驟 3 分三類核對的寫法：上傳關聯的設備 RTU-02（不是 OCR 讀的）、辨識的警報 E23 和 SAT 13.9／OAD 100／RAT 20.2、辨識全文有 STATUS FAULT（2026-10-16 正式 Mac 用 Tesseract 和 Paddle 讀固定素材，三類都符合）"
-    }
-  ],
+  "pending": [],
   "steps": [
     {
       "step": 1,
@@ -88,13 +83,18 @@
           "OAD": 100,
           "RAT": 20.2
         },
+        "reading_units": {
+          "SAT": "C",
+          "OAD": "%",
+          "RAT": "C"
+        },
         "full_text_contains": [
           "STATUS FAULT"
         ],
         "sources": {
           "asset_id": "上傳時帶的關聯資料（報修者選的設備），不是 OCR 讀出來的；M2 的辨識結果沒有設備編號欄位",
-          "alarm_code_and_readings": "M2 辨識的結構化輸出 alarm_code、readings；沒把握的值不輸出、交人工確認，對照原圖確認或修正後才給 M5",
-          "full_text": "M2 辨識全文 recognized_text（正規化後比對：轉大寫、空白合併）要包含這段；M2 沒有 status 這個結構化欄位"
+          "alarm_code_and_readings": "M2 辨識的結構化輸出 alarm_code、readings（讀數連單位一起核對，單位見 reading_units）；沒把握的值不輸出、交人工確認，對照原圖確認或修正後才給 M5",
+          "full_text": "M2 辨識全文 recognized_text（正規化後比對：轉大寫、空白合併）要包含這段；M2 沒有面板狀態這個結構化欄位（API 回應的 status 是處理狀態 success／needs_review／error，不是面板上的 STATUS FAULT）"
         },
         "must_see": [
           "上傳時選的設備 RTU-02 跟著照片存下來（關聯資料）",

@@ -50,7 +50,6 @@ DEMO_DATABASE = "rtu_platform"
 TAIPEI = ZoneInfo("Asia/Taipei")
 ANSWER_LABELS = {"site_code": "地點", "asset_id": "設備", "symptom_summary": "症狀", "observed_at": "什麼時候開始",
                  "impact_level": "影響", "safety_concern": "安全"}
-UNITS = {"SAT": "C", "RAT": "C", "OAD": "%"}
 COMPLETION = {"work_summary": "調整外氣風門致動器連桿並測試開關", "checklist_results": [{"item": "隔離電源後才施工", "passed": True}],
               "attachments": [], "technician_note": "風門可以正常開到 100%"}
 
@@ -91,17 +90,25 @@ def _normalize(text: str) -> str:
 def photo_checks(expected: dict[str, Any], ocr: dict[str, Any]) -> list[tuple[str, bool, Any]]:
     """
     步驟 3 辨識結果分兩項檢查（組長 10/16：設備、警報與讀數、STATUS FAULT 分開核對）：
-    ① 警報碼和三個讀數：M2 辨識的結構化欄位；② 全文要包含 full_text_contains（STATUS FAULT 只在全文，M2 沒有 status 欄位）。
+    ① 警報碼和三個讀數（連單位，閔暄 10/16 在 #105 的建議）：M2 辨識的結構化欄位；
+    ② 全文要包含 full_text_contains（STATUS FAULT 只在全文，M2 沒有面板狀態欄位）。
     設備 RTU-02 是上傳時帶的關聯資料，在上傳那一項檢查。回傳 [(檢查名稱, 有沒有過, 細節)]。
     """
+    units = expected["reading_units"]
     got = {"alarm_code": ocr.get("alarm_code"),
-           "readings": sorted((item["name"], item["value"]) for item in ocr.get("readings") or [])}
-    want = {"alarm_code": expected["alarm_code"], "readings": sorted(expected["readings"].items())}
+           "readings": sorted((item["name"], item["value"], item.get("unit")) for item in ocr.get("readings") or [])}
+    want = {"alarm_code": expected["alarm_code"],
+            "readings": sorted((name, value, units[name]) for name, value in expected["readings"].items())}
     text = _normalize(ocr.get("recognized_text"))
     missing = [phrase for phrase in expected.get("full_text_contains", []) if _normalize(phrase) not in text]
-    return [("辨識讀對警報碼和三個讀數（不用人工修正）", got == want, {"讀到": got}),
+    return [("辨識讀對警報碼和三個讀數（連單位，不用人工修正）", got == want, {"讀到": got}),
             ("辨識全文有 " + "、".join(expected.get("full_text_contains", [])) + "（全文比對，不是結構化欄位）",
              not missing, {"沒找到": missing, "全文": ocr.get("recognized_text")})]
+
+
+def ocr_detail(values_detail: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    """步驟 3 辨識那一項的細節：API 回應的 status 是「處理狀態」（success／needs_review／error），不是面板上的 STATUS FAULT。"""
+    return {**values_detail, "處理狀態": body.get("status"), "model_version": body.get("model_version")}
 
 
 def _key() -> dict[str, str]:
@@ -165,13 +172,13 @@ def walk(run: Run, app) -> str | None:
     recognized = run.timed(3, "M2 辨識", lambda: reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=_key()))
     ocr = recognized.json().get("data", {}) if recognized.status_code == 200 else {}
     (values_name, values_ok, values_detail), (text_name, text_ok, text_detail) = photo_checks(photo_expected, ocr)
-    run.check(3, values_name, values_ok, {**values_detail, "status": recognized.json().get("status"),
-                                          "model_version": recognized.json().get("model_version")})
+    run.check(3, values_name, values_ok, ocr_detail(values_detail, recognized.json()))
     run.check(3, text_name, text_ok, text_detail)
     review = {"reviewer_id": "reporter_a", "reason": "對照原圖確認警報碼和讀數", "decision": "confirm"} if values_ok else {
         "reviewer_id": "reporter_a", "reason": "對照原圖修正", "decision": "correct",
         "corrections": {"alarm_code": photo_expected["alarm_code"],
-                        "readings": [{"name": n, "value": v, "unit": UNITS[n]} for n, v in photo_expected["readings"].items()]}}
+                        "readings": [{"name": n, "value": v, "unit": photo_expected["reading_units"][n]}
+                                     for n, v in photo_expected["readings"].items()]}}
     reviewed = run.timed(3, "M2 人工確認", lambda: reporter.patch(f"/api/v1/evidence/{evidence_id}/review",
                                                                headers=_key(), json=review))
     run.check(3, "人工覆核存好", reviewed.status_code == 200, review["decision"])

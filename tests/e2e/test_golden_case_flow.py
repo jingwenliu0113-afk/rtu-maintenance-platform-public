@@ -143,9 +143,11 @@ def test_golden_case_walks_to_closed(tmp_path):
     recognized = reporter.post(f"/api/v1/evidence/{evidence_id}/ocr", headers=key())
     assert recognized.status_code == 200, recognized.text
     ocr = recognized.json()["data"]
-    want = {"alarm_code": expected_photo["alarm_code"], "readings": sorted(expected_photo["readings"].items())}
-    got = {"alarm_code": ocr["alarm_code"], "readings": sorted((item["name"], item["value"]) for item in ocr["readings"])}
-    units = {"SAT": "C", "RAT": "C", "OAD": "%"}
+    units = expected_photo["reading_units"]                     # 讀數連單位一起比（閔暄 10/16，#105）
+    want = {"alarm_code": expected_photo["alarm_code"],
+            "readings": sorted((name, value, units[name]) for name, value in expected_photo["readings"].items())}
+    got = {"alarm_code": ocr["alarm_code"],
+           "readings": sorted((item["name"], item["value"], item.get("unit")) for item in ocr["readings"])}
     # 辨識結果跟劇本一樣就確認；不一樣（例如自動檢查的 Tesseract 版本不同）就照原圖修正：這裡測的是流程，辨識準確率看 M2 的評估
     review = {"reviewer_id": "reporter_a", "reason": "對照原圖確認警報碼和讀數", "decision": "confirm"}
     if got != want:

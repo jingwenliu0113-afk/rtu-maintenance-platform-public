@@ -89,7 +89,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 ### G3｜分工後第 2 週：AI v1 與真實串接
 
 - [x] M4、M5 透過同一 internal adapter 使用 `11` 第 8 節選定的 active model（`gemma4:12b-it-q4_K_M`），共用 timeout、schema 驗證與 deterministic fallback；M1 依 `11` 第 8 節走 deterministic fallback，不載入 LLM（`app/common/llm.py` 只准 m4、m5、web；10/10 核對）。同一時間最多載入一個生成式 LLM。
-- [ ] 組長將 `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果定稿並記錄雜湊；之後不得為配合新模型臨時替換。
+- [x] 組長將 `golden_case_001` 的文字、圖片、LBNL 片段、RAG 文件及預期結果定稿並記錄雜湊；之後不得為配合新模型臨時替換。（→ 10/17：M2 負責人 10/16 在 #105 確認步驟 3 後定稿 `final-1`，`golden_case.json` SHA-256 `bd2aaf457fc34e7e3dfb8b72ef9302794938a0f16715e766b6676c5a4f6fb954`；素材雜湊在它的 `assets`）
 - [x] M1 完成欄位抽取、完整性判斷與追問，和 baseline 比較。（#57、#62 已合併；REPORT 表 1、表 2；鎖定測試 10/10 跑過：三項未達門檻、照實報告，見 M1 REPORT 最後一節）
 - [x] M2 完成影像前處理、OCR、品質拒辨與人工確認，和 baseline 比較。（#63 10/11 已合併：品質檢查 quality-v4、找螢幕與轉正增強、信心門檻 thr-v3、警報衝突 gate-v2，沒把握回 needs_review、照片不好回 needs_recapture；人工覆核頁 #34、#61；REPORT §2 跟 baseline 用同一批 development／validation 比較。警報碼、CER、讀值三項未達門檻，holdout 還沒跑）
 - [x] M3 完成三類故障＋正常／無法判定、資料分組切分、信心與解釋，和 baseline 比較。（#53 已合併；正式 test 10/7：規則版 0.423／AI 0.365 都未達 0.70，組長核定照實報告、規則版正式、AI 第二意見）
