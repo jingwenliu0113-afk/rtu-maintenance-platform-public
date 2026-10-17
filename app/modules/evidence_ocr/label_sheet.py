@@ -280,7 +280,8 @@ def apply_sheet_row(row: dict[str, Any], sheet: dict[str, str], module_dir: Path
         if not reviewer:
             problems.append("已確認的要填核對者")
         progress = _progress(row, module_dir, repeated)
-        if progress != "可以核對":
+        # 「可以核對（沒有完整四角…）」也算可以核對（acceptance-v002 的截斷負例，見檔案開頭）
+        if not progress.startswith("可以核對"):
             problems.append(f"這張{progress}，還不能確認")
         if status not in QUALITY_STATUSES:
             problems.append("品質狀態還沒填，不能確認")

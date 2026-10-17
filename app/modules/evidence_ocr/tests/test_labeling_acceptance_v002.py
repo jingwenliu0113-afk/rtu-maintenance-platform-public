@@ -186,3 +186,18 @@ def test_batch_with_the_cropped_photo_can_be_sealed(batch):
     sealed = acceptance.seal("組長", dataset_dir=batch)
     assert CROPPED_PHOTO in sealed["files"] and len(sealed["files"]) == 30
     assert json.loads((batch / acceptance.SEAL_NAME).read_text(encoding="utf-8"))["digest"] == sealed["digest"]
+
+
+def test_cropped_photo_can_be_confirmed_in_the_review_sheet(batch):
+    """
+    截斷那張勾了「沒有完整四角」之後，在核對表選已確認、轉回要能存（10/17 閔暄實際核對 NEG-24 時被擋：
+    標註進度顯示「可以核對（沒有完整四角…）」，轉回卻只認一字不差的「可以核對」）。
+    """
+    client = TestClient(label_app.create_app(batch / "labels.jsonl"))
+    form = {"corners": "null", "width": str(PHOTO_SIZE[0]), "height": str(PHOTO_SIZE[1]), "no_full_corners": "1"}
+    assert client.post(f"/photo/{CROPPED}", data=form, follow_redirects=False).status_code == 303
+    labeled = saved_row(batch, CROPPED)
+    sheet = {**label_sheet.to_sheet_row(labeled, batch, {}), "核對者": "MSC", "已確認": "V"}
+    updated, problems = label_sheet.apply_sheet_row(labeled, sheet, batch, {})
+    assert problems == []
+    assert updated["manual_review"]["status"] == "approved" and updated["manual_review"]["reviewer"] == "MSC"
