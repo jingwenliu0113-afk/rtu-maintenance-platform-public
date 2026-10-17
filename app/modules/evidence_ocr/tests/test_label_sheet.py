@@ -31,13 +31,14 @@ def read(path: Path) -> list[dict]:
     return label_sheet.read_sheet(path)[0]
 
 
-def write(path: Path, rows: list[dict], encoding: str = "utf-8-sig") -> None:
-    """改完存回去：.xlsx 照 Excel 的格式寫，.csv 用指定的編碼（模擬舊版核對表）。"""
+def write(path: Path, rows: list[dict], encoding: str = "utf-8-sig",
+          columns: tuple[str, ...] = label_sheet.COLUMNS + (label_sheet.LABEL_VERSION_COLUMN,)) -> None:
+    """改完存回去：.xlsx 照 Excel 的格式寫，.csv 用指定的編碼和欄位（模擬舊版核對表）。"""
     if path.suffix == ".xlsx":
         xlsx.write_workbook(path, tuple(rows[0]) if rows else label_sheet.COLUMNS, rows)
         return
     with path.open("w", encoding=encoding, newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=label_sheet.COLUMNS, extrasaction="ignore")   # 舊版沒有版本欄
+        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")   # 舊版沒有「核對表版本」欄
         writer.writeheader()
         writer.writerows(rows)
 
@@ -153,8 +154,13 @@ def test_cannot_confirm_unlabeled_or_duplicate_images(labels):
 
 
 def test_labeled_phone_photo_can_be_confirmed(labels):
-    path = export(labels)          # 先轉出、後標照片：轉回時用 labels.jsonl 當下的狀態判斷
+    stale = export(labels)          # 先轉出、後標照片：舊表的 V 不能核准標過之後的新版本
     label_phone(labels)
+    edit(stale, "M2-PHONE-001", 品質狀態="readable", 核對者="測試者", 已確認="V")
+    _, _, problems, _ = label_sheet.import_sheets([stale], labels)
+    assert any("M2-PHONE-001" in p and "轉出核對表後" in p for p in problems), problems
+    path = labels.parent.parent / "sheet_after_labeling.xlsx"      # 標好後重新轉出再核對
+    label_sheet.export_sheet(labels, "development", path)
     edit(path, "M2-PHONE-001", 品質狀態="readable", 核對者="測試者", 已確認="V")
     _, approved, problems, _ = label_sheet.import_sheets([path], labels)
     assert problems == [] and approved == 1
@@ -172,6 +178,18 @@ def test_reads_old_big5_csv(labels):
     write(path, rows, encoding="cp950")
     _, approved, problems, _ = label_sheet.import_sheets([path], labels)
     assert problems == [] and approved == 1
+
+
+def test_sheet_without_label_version_cannot_confirm(labels):
+    """沒有「標註版本」欄的核對表（這個功能之前轉出的）不知道核對的是哪一版，不能用來確認；其他欄位照樣可以改。"""
+    rows = read(export(labels))
+    for row in rows:
+        if row["圖片編號"] == "M2-CLEAN-001":
+            row.update(核對者="測試者", 已確認="V")
+    path = labels.parent.parent / "old_no_version.csv"
+    write(path, rows, columns=label_sheet.COLUMNS)
+    _, _, problems, _ = label_sheet.import_sheets([path], labels)
+    assert any("M2-CLEAN-001" in problem and "標註版本" in problem for problem in problems), problems
 
 
 def test_text_change_gives_notice(labels):

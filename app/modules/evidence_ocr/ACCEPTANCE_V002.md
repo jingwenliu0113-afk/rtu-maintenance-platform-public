@@ -1,6 +1,7 @@
 # M2 第二次獨立驗收（acceptance-v002）：定案方案與執行方式
 
-> 組長 2026-10-16 定案。本文件是方案本身與執行工具的說明，**不代表**照片已拍、驗收已跑，或 Paddle 已改成預設。
+> 組長 2026-10-16 定案。本文件是方案本身與執行工具的說明，**不代表**驗收已跑，或 Paddle 已改成預設。
+> **照片已在 2026-10-17 先拍好、標好，早於方法固定（METHOD_LOCK）**；組長同意保留這批並如實揭露，見第 8 節「順序偏差與版本追溯」。
 > 原 2026-10-13 Tesseract／holdout 首次正式結果（REPORT 第 9 節、`reports/holdout/`）保留，不重跑、不替換；
 > 這次另建一批新照片，在同一批上比較兩個引擎。開發實測（`reports/paddle_mac_2026-10-16/`）也分開保留。
 
@@ -18,6 +19,9 @@
   `screen_region_status` 記 `not_fully_visible`），不捏造或猜角點。只有負例種類固定的截斷負例能這樣標；可讀照片、其他拍到螢幕的負例照舊要點滿 4 個角，點在照片外、順序錯照舊擋下。
 - 用 `source_scene_id` 記拍攝目標／場景；同一畫面的連拍與拍壞的負例標同一個來源，不冒充不同設備的獨立證據。
   不拿既有照片做模糊、旋轉後充當新照片；不先跑 OCR 挑容易成功的照片，也不拿新照片調參。
+- 核對確認要對應版本（照片內容 SHA-256＋評分用的標註：品質、四角或「沒有完整四角」、文字、警報碼、讀值與框）：
+  核對表填 V 轉回時記下版本；確認後照片或這些標註改了就退回待核對（舊確認留在歷史、不沿用舊時間），要用新轉出的核對表重新確認；
+  舊核對表（轉出後改過，或沒有「標註版本」欄）的 V 不能核准；內容完全沒變的再次存檔、只改備註，保留確認。封存時核對後又改過的擋下。
 - 拍攝目標、乾淨圖、標註骨架只用提交的檔案（組長另外打包 ZIP 給閔暄，附 SHA-256 清單），不重畫。
   `generate_m2_acceptance.py` 只能輸出到新的空資料夾：已有任何資料（照片、人工標註、固定或封存紀錄）或在 acceptance-v002 裡面就拒絕，原檔不動。
 
@@ -82,12 +86,17 @@
 
 | 步驟 | 誰 | 指令／動作 |
 |---|---|---|
-| 1. 方案、工具、拍攝目標 PR | AI 助手 | 本 PR；合成測試驗證中斷、互斥、指紋、逐筆保存、失敗分母（`tests/test_acceptance_v002.py`），不試跑正式新照片 |
-| 2. 審查、合併、固定方法 | 組長審查、合併 | 正式 Mac、Paddle 伺服器環境：`python -m app.modules.evidence_ocr.acceptance freeze-method --by 組長`，把 `METHOD_LOCK.json` 提交 |
-| 3. 拍攝、標註、核對 | 閔暄 | 照 `data_factory/releases/acceptance-v002/m2/README.md` 拍 20 張、核對 10 張乾淨圖；label_app／label_sheet 加 `--labels` |
-| 4. 封存 | 組長確認後 AI 助手執行 | `python -m app.modules.evidence_ocr.acceptance seal --by 組長`，把照片、標註和 `SEALED.json` 提交 |
-| 5. 正式驗收（只跑一次） | AI 助手 | `python -m app.modules.evidence_ocr.acceptance run --batch acceptance-v002-run1` |
-| 6. 報告與預設決定 | AI 助手整理、組長決定 | `python -m app.modules.evidence_ocr.acceptance report --batch acceptance-v002-run1`；REPORT 同時列原首次正式結果與「新批次獨立驗收」 |
+原定順序是「工具 PR 合併 → 固定方法 → 拍攝 → 核對 → 封存 → 正式驗收」；實際上拍攝與核對（下表第 2 步）已先完成，見第 8 節。
+
+| 步驟 | 誰 | 指令／動作 |
+|---|---|---|
+| 1. 方案、工具、拍攝目標 PR | AI 助手 | 本 PR（#107）；合成測試驗證中斷、互斥、指紋、逐筆保存、失敗分母、報告前核對、核對版本，不試跑正式新照片 |
+| 2. 拍攝、標註、核對（**已先完成，早於固定**） | 閔暄 | 10/17 02:04～03:21 拍 20 張、30 張核對，在照片分支 `m2-acc2-labeling`；NEG-24 完整文字欄的操作註記移到備註、用新版核對表重新確認 |
+| 3. 審查、合併 | 組長審查、合併 | #107 合併；照片分支照 main 更新後另開 PR 合併 |
+| 4. 固定方法（實際時間，不倒填） | AI 助手（正式 Mac） | Paddle 伺服器環境：`python -m app.modules.evidence_ocr.acceptance freeze-method --by 組長`；會記下已經在的照片雜湊（`data_present_at_freeze`），`METHOD_LOCK.json` 提交 |
+| 5. 封存 | 組長確認後 AI 助手執行 | `python -m app.modules.evidence_ocr.acceptance seal --by 組長`；`SEALED.json` 會列固定後換過的照片、沒有版本紀錄的確認 |
+| 6. 正式驗收（只跑一次） | AI 助手 | `python -m app.modules.evidence_ocr.acceptance run --batch acceptance-v002-run1` |
+| 7. 報告與預設決定 | AI 助手整理、組長決定 | `python -m app.modules.evidence_ocr.acceptance report --batch acceptance-v002-run1`；REPORT 同時列原首次正式結果與「新批次獨立驗收」，寫明第 8 節的順序偏差 |
 
 批次紀錄（`journal.jsonl`、`results/`、`report.json`、`report.md`）在 `runtime/m2_acceptance/`，只留本機；報告確認後再另外提交彙總。
 
@@ -96,3 +105,21 @@
 交付：固定方案／方法及環境清單、資料及標註清單、三方法逐張結果、失敗／中斷／備援清單、完整指標表、預設決定與限制。
 這是設備面板自製畫面／螢幕重拍的小批次產品驗收，不宣稱已證明真實工業現場或所有字型都適用。
 原開發實測、原 holdout 正式結果與這次新驗收分開保留。
+
+## 8. 順序偏差與版本追溯（2026-10-17，組長同意保留這批並如實揭露）
+
+- **偏差**：原定先合併工具、在正式 Mac 固定方法，再拍照。實際上閔暄在 2026-10-17 02:04～03:21 先拍好 20 張
+  （組長 13:51 查 EXIF：Apple iPhone 12 Pro、沒有 GPS），04:06 提交到照片分支 `m2-acc2-labeling`（1e50740），30 張人工核對；
+  當時還沒有 `METHOD_LOCK.json`、`SEALED.json`。組長 10/17 13:51 決定保留這批、如實揭露，不重拍、不挑圖。
+- **固定時間不倒填**：`METHOD_LOCK.json` 在 #107 合併後於正式 Mac 實際執行時寫入，`locked_at` 是當時的時間，會晚於拍攝。
+  `freeze-method` 照實記下固定時已經在的照片 SHA-256（`data_present_at_freeze`，只算雜湊、不解碼、不辨識）；
+  `seal` 列出固定之後換過的照片（`photos_changed_since_freeze`）和沒有版本紀錄的確認（`approved_without_version`）。
+- **程式追溯**：辨識核心與門檻跟 main 58bff6d 相同（組長查既有 M2 程式／門檻 26 個 Git blob 相同）；
+  照片分支與 main 不同的 M2 檔案只有本 PR 的標註／驗收工具與文件（`acceptance.py`、`labeling.py`、`label_app.py`、`label_sheet.py`、
+  標註頁模板、README、本文件）。照片分支合併 #107 2b75fed 後，M2 程式跟 2b75fed 相同。所以不能說「整個 M2 資料夾的雜湊都沒變」，
+  要分開寫：辨識核心與門檻沒變、標註與驗收工具有改。
+- **模型與環境追溯**：拍攝當時沒有固定紀錄。固定時照 release manifest 的算法記模型資料夾雜湊與套件版本，
+  再跟 #104 的安裝紀錄（`requirements-paddle-server.txt`、`reports/paddle_mac_2026-10-16/`）比對，不同的地方照實寫。
+- **聲明與限制**：「拍攝與核對時沒有跑辨識、沒有挑照片」是閔暄的聲明；Git 和 EXIF 不能證明本機從來沒跑過，報告照實寫成聲明。
+- **核對**：舊工具確認、沒有版本紀錄的確認，沒改過就保留，封存紀錄會列出來；改過的（目前已知 NEG-24 完整文字欄誤填操作註記）
+  由閔暄移到備註、用新轉出的核對表重新確認。

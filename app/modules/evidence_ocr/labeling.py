@@ -9,9 +9,13 @@ label_app.py（在照片上點螢幕的 4 個角）和 label_sheet.py（轉成 E
 - 負例換成實拍（M2-NEG-0xx）：照片放在 images/negative/m2_negative_010.jpg（原本的 PNG 是合成圖，
   所以實拍一定要用 JPEG／WebP，才分得出來）。空白螢幕要點 4 個角，非設備畫面沒有螢幕。
 - 存檔只改位置和品質，**不會**把 manual_review 改成 approved；確認要在 Excel 核對表自己填。
+- 確認要對應版本（review_fingerprint：照片內容＋評分用的標註）：核對表匯回確認時記下版本；之後照片或標註改了，
+  這一筆退回待核對（舊確認留在 manual_review.history），不能沿用舊確認；內容完全沒變的再次存檔保留確認。
 """
 
+import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +44,11 @@ REPLACEMENT_KINDS = {"blur": "失焦或晃動（模糊）", "glare": "嚴重反�
 SUGGESTED_REPLACEMENT = {"blur": "blur", "overexposed": "glare", "glare": "glare", "cropped": "skew", "skew": "skew"}
 
 
+# 核對確認對應的內容：照片（檔案路徑＋SHA-256）和評分用的標註（品質、負例種類、四角、文字、警報碼、讀值與框）。
+# manual_review（核對者、備註、時間）不算：只改備註不用重新核對
+REVIEWED_FIELDS = ("image_id", "file_path", "quality_status", "quality_issues", "negative_kind", "ground_truth")
+
+
 def load_rows(labels: Path = LABELS) -> list[dict[str, Any]]:
     return read_jsonl(labels)
 
@@ -50,6 +59,51 @@ def save_rows(labels: Path, rows: list[dict[str, Any]]) -> None:
 
 def copy_row(row: dict[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(row, ensure_ascii=False))
+
+
+# ---------- 核對版本 ----------
+
+def review_fingerprint(row: dict[str, Any], module_dir: Path) -> str:
+    """這一筆現在的版本：照片內容的 SHA-256＋評分用的標註。核對確認時記下來，之後不一樣就要重新核對。"""
+    photo = module_dir / row["file_path"]
+    content = {field: row.get(field) for field in REVIEWED_FIELDS}
+    content["photo_sha256"] = sha256_file(photo) if photo.is_file() else None
+    return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def review_is_stale(row: dict[str, Any], module_dir: Path) -> bool:
+    """已確認、有記版本，但照片或標註跟確認時不一樣了（要重新核對）。"""
+    review = row.get("manual_review") or {}
+    return (review.get("status") == "approved" and bool(review.get("fingerprint"))
+            and review["fingerprint"] != review_fingerprint(row, module_dir))
+
+
+def reset_review(row: dict[str, Any], reason: str) -> dict[str, Any]:
+    """退回待核對：舊確認（核對者、時間、版本）移到 history，不沿用舊時間。備註保留。"""
+    updated = copy_row(row)
+    review = updated["manual_review"]
+    history = list(review.get("history") or [])
+    history.append({"status": review.get("status"), "reviewer": review.get("reviewer"),
+                    "reviewed_at": review.get("reviewed_at"), "fingerprint": review.get("fingerprint"),
+                    "reset_at": datetime.now().astimezone().isoformat(timespec="seconds"), "reason": reason})
+    review.update(status="pending", reviewer=None, reviewed_at=None, history=history)
+    review.pop("fingerprint", None)
+    return updated
+
+
+def keep_or_reset_review(before: dict[str, Any], after: dict[str, Any], module_dir: Path) -> dict[str, Any]:
+    """
+    標註頁存檔後：已確認的這一筆，照片或評分標註跟確認時不一樣就退回待核對；完全一樣就保留確認。
+    有記版本的跟確認時的版本比（照片換了也抓得到）；這個功能之前確認、沒有版本的，跟存檔前比。
+    """
+    review = after.get("manual_review") or {}
+    if review.get("status") != "approved":
+        return after
+    current = review_fingerprint(after, module_dir)
+    confirmed = review.get("fingerprint") or review_fingerprint(before, module_dir)
+    if current == confirmed:
+        return after
+    return reset_review(after, "確認後在標註頁改了照片或標註（四角、品質等），要重新核對")
 
 
 # ---------- 找照片 ----------
