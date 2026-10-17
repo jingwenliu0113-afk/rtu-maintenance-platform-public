@@ -9,9 +9,13 @@ label_app.py（在照片上點螢幕的 4 個角）和 label_sheet.py（轉成 E
 - 負例換成實拍（M2-NEG-0xx）：照片放在 images/negative/m2_negative_010.jpg（原本的 PNG 是合成圖，
   所以實拍一定要用 JPEG／WebP，才分得出來）。空白螢幕要點 4 個角，非設備畫面沒有螢幕。
 - 存檔只改位置和品質，**不會**把 manual_review 改成 approved；確認要在 Excel 核對表自己填。
+- 確認要對應版本（review_fingerprint：照片內容＋評分用的標註）：核對表匯回確認時記下版本；之後照片或標註改了，
+  這一筆退回待核對（舊確認留在 manual_review.history），不能沿用舊確認；內容完全沒變的再次存檔保留確認。
 """
 
+import hashlib
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +44,11 @@ REPLACEMENT_KINDS = {"blur": "失焦或晃動（模糊）", "glare": "嚴重反�
 SUGGESTED_REPLACEMENT = {"blur": "blur", "overexposed": "glare", "glare": "glare", "cropped": "skew", "skew": "skew"}
 
 
+# 核對確認對應的內容：照片（檔案路徑＋SHA-256）和評分用的標註（品質、負例種類、四角、文字、警報碼、讀值與框）。
+# manual_review（核對者、備註、時間）不算：只改備註不用重新核對
+REVIEWED_FIELDS = ("image_id", "file_path", "quality_status", "quality_issues", "negative_kind", "ground_truth")
+
+
 def load_rows(labels: Path = LABELS) -> list[dict[str, Any]]:
     return read_jsonl(labels)
 
@@ -50,6 +59,51 @@ def save_rows(labels: Path, rows: list[dict[str, Any]]) -> None:
 
 def copy_row(row: dict[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(row, ensure_ascii=False))
+
+
+# ---------- 核對版本 ----------
+
+def review_fingerprint(row: dict[str, Any], module_dir: Path) -> str:
+    """這一筆現在的版本：照片內容的 SHA-256＋評分用的標註。核對確認時記下來，之後不一樣就要重新核對。"""
+    photo = module_dir / row["file_path"]
+    content = {field: row.get(field) for field in REVIEWED_FIELDS}
+    content["photo_sha256"] = sha256_file(photo) if photo.is_file() else None
+    return hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def review_is_stale(row: dict[str, Any], module_dir: Path) -> bool:
+    """已確認、有記版本，但照片或標註跟確認時不一樣了（要重新核對）。"""
+    review = row.get("manual_review") or {}
+    return (review.get("status") == "approved" and bool(review.get("fingerprint"))
+            and review["fingerprint"] != review_fingerprint(row, module_dir))
+
+
+def reset_review(row: dict[str, Any], reason: str) -> dict[str, Any]:
+    """退回待核對：舊確認（核對者、時間、版本）移到 history，不沿用舊時間。備註保留。"""
+    updated = copy_row(row)
+    review = updated["manual_review"]
+    history = list(review.get("history") or [])
+    history.append({"status": review.get("status"), "reviewer": review.get("reviewer"),
+                    "reviewed_at": review.get("reviewed_at"), "fingerprint": review.get("fingerprint"),
+                    "reset_at": datetime.now().astimezone().isoformat(timespec="seconds"), "reason": reason})
+    review.update(status="pending", reviewer=None, reviewed_at=None, history=history)
+    review.pop("fingerprint", None)
+    return updated
+
+
+def keep_or_reset_review(before: dict[str, Any], after: dict[str, Any], module_dir: Path) -> dict[str, Any]:
+    """
+    標註頁存檔後：已確認的這一筆，照片或評分標註跟確認時不一樣就退回待核對；完全一樣就保留確認。
+    有記版本的跟確認時的版本比（照片換了也抓得到）；這個功能之前確認、沒有版本的，跟存檔前比。
+    """
+    review = after.get("manual_review") or {}
+    if review.get("status") != "approved":
+        return after
+    current = review_fingerprint(after, module_dir)
+    confirmed = review.get("fingerprint") or review_fingerprint(before, module_dir)
+    if current == confirmed:
+        return after
+    return reset_review(after, "確認後在標註頁改了照片或標註（四角、品質等），要重新核對")
 
 
 # ---------- 找照片 ----------
@@ -127,18 +181,32 @@ def is_labeled(row: dict[str, Any]) -> bool:
 
 
 def chooses_replacement_kind(row: dict[str, Any]) -> bool:
-    """這一筆負例要不要在標註頁選「模糊／反光／傾斜」：空白螢幕、非設備畫面不用，其他負例都要。"""
-    return row["kind"] == "negative" and row.get("negative_kind") not in ("blank", "unrelated")
+    """
+    這一筆負例要不要在標註頁選「模糊／反光／傾斜」：空白螢幕、非設備畫面不用，其他負例都要。
+    第二次獨立驗收（acceptance-v002）的負例種類照拍攝清單固定（negative_kind_fixed），也不用選。
+    """
+    return (row["kind"] == "negative" and row.get("negative_kind") not in ("blank", "unrelated")
+            and not row.get("negative_kind_fixed"))
 
 
 def needs_corners(row: dict[str, Any]) -> bool:
-    """非設備畫面沒有螢幕（screen_region=null），其他都要點 4 個角。"""
+    """非設備畫面沒有螢幕（screen_region=null），其他都要點 4 個角（截斷負例另外可以選沒有完整四角，見下面）。"""
     return not (row["kind"] == "negative" and row.get("negative_kind") == "unrelated")
 
 
+# 截斷負例照清單只拍到螢幕一角：螢幕沒有完整拍進照片，點不出真的 4 個角。
+# 存成 screen_region=null，另外記 screen_region_status，看得出是「沒有完整四角」而不是忘了標
+NOT_FULLY_VISIBLE = "not_fully_visible"
+
+
+def allows_missing_corners(row: dict[str, Any]) -> bool:
+    """可以選「沒有完整四角」的：負例種類照拍攝清單固定（acceptance-v002）的截斷負例。其他照片照舊要點 4 個角。"""
+    return row["kind"] == "negative" and row.get("negative_kind") == "cropped" and bool(row.get("negative_kind_fixed"))
+
+
 def display_target(module_dir: Path, row: dict[str, Any]) -> Path | None:
-    """拍攝時要全螢幕顯示的圖：手機實拍是拍攝目標；空白螢幕負例是原本那張合成 PNG。"""
-    if row["kind"] == "phone_recapture":
+    """拍攝時要全螢幕顯示的圖：手機實拍是拍攝目標；拍某個目標畫面的負例（acceptance-v002）是那個目標；空白螢幕負例是原本那張合成 PNG。"""
+    if row["kind"] == "phone_recapture" or row.get("capture_target_path"):
         return module_dir / row["capture_target_path"]
     if row.get("negative_kind") == "blank":
         path = module_dir / f"{photo_stem(row)}.png"
@@ -249,7 +317,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
                       width: int, height: int, quality_status: str | None = None,
                       quality_issues: list[str] | None = None,
                       box_overrides: dict[str, list[float]] | None = None,
-                      negative_kind: str | None = None) -> tuple[dict[str, Any], list[str]]:
+                      negative_kind: str | None = None,
+                      no_full_corners: bool = False) -> tuple[dict[str, Any], list[str]]:
     """
     把網頁上點的 4 個角存回這一筆。回傳 (更新後的資料, 問題)；有問題就不套用。
 
@@ -258,6 +327,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     兩種都不動 manual_review：確認要在 Excel 核對表自己填。
 
     negative_kind：替換成實拍的負例是哪一種（blur／glare／skew，組長 10/5 定案）；空白螢幕、非設備畫面不用給。
+    no_full_corners：截斷負例的螢幕沒有完整拍進照片（allows_missing_corners）：不點角，screen_region 存 null、
+    screen_region_status 記 not_fully_visible。之後又點了 4 個角，這個註記就拿掉。
     box_overrides：使用者在網頁上手動拖過的文字框（只有手機實拍有）。
     透視轉換假設螢幕是平的，對著曲面螢幕拍、或鏡頭有廣角變形時，自動算出的框會偏，所以允許逐個調整。
     調整過的那一段會多一個 "bbox_adjusted": true，看得出哪些框是人調的、哪些是自動算的。
@@ -265,7 +336,12 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     problems: list[str] = []
     if width <= 0 or height <= 0:
         problems.append("讀不到照片的寬高，請重新整理頁面")
-    if needs_corners(row):
+    if no_full_corners:
+        if not allows_missing_corners(row):
+            problems.append("只有截斷的負例可以選「沒有完整四角」；其他照片請點螢幕的 4 個角")
+        elif corners:
+            problems.append("選了「沒有完整四角」就不用點角；要點角請先取消勾選")
+    elif needs_corners(row):
         problems += check_corners(corners, width, height) if not problems else []
     elif corners:
         problems.append("非設備畫面沒有螢幕，不用點角")
@@ -291,8 +367,12 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
     truth = updated["ground_truth"]
     updated["file_path"] = photo_relative
     updated["file_status"] = "ready"
-    corners_int = [[round(x), round(y)] for x, y in corners] if corners else None
+    corners_int = [[round(x), round(y)] for x, y in corners] if corners and not no_full_corners else None
     truth["screen_region"] = corners_int
+    if no_full_corners:
+        truth["screen_region_status"] = NOT_FULLY_VISIBLE
+    else:
+        truth.pop("screen_region_status", None)
 
     if row["kind"] == "phone_recapture":
         # 1. 先用透視轉換，把拍攝目標上每段字的位置換算成照片裡的框
@@ -320,7 +400,8 @@ def apply_photo_label(row: dict[str, Any], photo_relative: str, corners: list[li
         updated["synthetic"] = False
         updated["origin"] = REAL_NEGATIVE_ORIGIN
         updated["augmentation"] = None
-        updated["capture_batch"] = "holdout" if row["split"] == "holdout" else "development"
+        # 拍攝批次：draft-v001 照 split（holdout 是另一批）；新批次（acceptance-v002）本來就寫好，保留
+        updated["capture_batch"] = row.get("capture_batch") or ("holdout" if row["split"] == "holdout" else "development")
         if chooses_replacement_kind(row):
             # 模糊／反光／傾斜：種類和品質問題都照選的改；都是人也讀不出關鍵文字，所以要重拍
             updated["negative_kind"] = negative_kind
