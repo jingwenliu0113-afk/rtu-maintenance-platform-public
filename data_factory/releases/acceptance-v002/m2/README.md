@@ -89,6 +89,9 @@ python -m app.modules.evidence_ocr.label_app --labels data_factory/releases/acce
 
 ## 封存（組長確認後，AI 助手執行）
 
+> **2026-10-17 17:00:19 已封存**（`SEALED.json`），之後照片、標註都不能改；正式批次 `acceptance-v002-run1` 已跑完，
+> 結果在 `app/modules/evidence_ocr/reports/acceptance_v002_run1/`。
+
 ```
 python -m app.modules.evidence_ocr.acceptance seal --by 組長
 ```

@@ -1,0 +1,485 @@
+{
+ "batch": "acceptance-v002-run1",
+ "contract": {
+  "baseline_tesseract": {
+   "alarm_accuracy": {
+    "met": false,
+    "target": "≥ 90%"
+   },
+   "cer_whole": {
+    "met": false,
+    "target": "≤ 12%"
+   },
+   "high_confidence_error_rate": {
+    "met": true,
+    "target": "≤ 5%"
+   },
+   "latency_p95": {
+    "met": true,
+    "target": "≤ 5 秒"
+   },
+   "reading_accuracy": {
+    "met": false,
+    "target": "≥ 85%"
+   },
+   "unreadable_precision": {
+    "met": null,
+    "target": "≥ 80%"
+   },
+   "unreadable_recall": {
+    "met": false,
+    "target": "≥ 90%"
+   }
+  },
+  "improved_paddle": {
+   "alarm_accuracy": {
+    "met": true,
+    "target": "≥ 90%"
+   },
+   "cer_whole": {
+    "met": true,
+    "target": "≤ 12%"
+   },
+   "high_confidence_error_rate": {
+    "met": true,
+    "target": "≤ 5%"
+   },
+   "latency_p95": {
+    "met": true,
+    "target": "≤ 5 秒"
+   },
+   "reading_accuracy": {
+    "met": true,
+    "target": "≥ 85%"
+   },
+   "unreadable_precision": {
+    "met": true,
+    "target": "≥ 80%"
+   },
+   "unreadable_recall": {
+    "met": true,
+    "target": "≥ 90%"
+   }
+  },
+  "improved_tesseract": {
+   "alarm_accuracy": {
+    "met": true,
+    "target": "≥ 90%"
+   },
+   "cer_whole": {
+    "met": false,
+    "target": "≤ 12%"
+   },
+   "high_confidence_error_rate": {
+    "met": true,
+    "target": "≤ 5%"
+   },
+   "latency_p95": {
+    "met": true,
+    "target": "≤ 5 秒"
+   },
+   "reading_accuracy": {
+    "met": true,
+    "target": "≥ 85%"
+   },
+   "unreadable_precision": {
+    "met": true,
+    "target": "≥ 80%"
+   },
+   "unreadable_recall": {
+    "met": true,
+    "target": "≥ 90%"
+   }
+  }
+ },
+ "data_digest": "7a7705fc606dc953f32598e2a8ef9494b848a49aea3d89eeceedf811345a22dd",
+ "dataset_id": "acceptance-v002",
+ "decision": {
+  "conditions": {
+   "high_confidence_error_rate": {
+    "met": true,
+    "rule": "高信心錯誤率 ≤ 5%"
+   },
+   "latency_p95": {
+    "met": true,
+    "rule": "正式 Mac 暖機後單張 p95 ≤ 5 秒"
+   },
+   "not_worse_than_tesseract": {
+    "met": true,
+    "rule": "警報碼正確率、完整文字 CER、數值＋單位正確率都不比同批 Tesseract 改良版差"
+   },
+   "unreadable_precision": {
+    "met": true,
+    "rule": "不可讀／拒收精確率 ≥ 80%"
+   },
+   "unreadable_recall": {
+    "met": true,
+    "rule": "不可讀照片召回率 ≥ 90%"
+   }
+  },
+  "reasons": [],
+  "result": "預設改 Paddle（Tesseract 留作故障備援）",
+  "switch_to_paddle": true
+ },
+ "finished": true,
+ "journal_sha256": "446ebc622d7946778b2e06b005a0cf17b28d32841c4619adc6c11aae324220a9",
+ "labels_sha256": "aaccadc8f55599b4836f9981edbf804907bc8f04d047478a592c264827b62568",
+ "manual_frame_unavailable": {
+  "M2-ACC2-NEG-24": "螢幕沒有完整拍進照片，沒有完整四角，無法框選",
+  "M2-ACC2-NEG-28": "標註沒有螢幕四角（非設備畫面沒有螢幕），無法框選",
+  "M2-ACC2-NEG-29": "標註沒有螢幕四角（非設備畫面沒有螢幕），無法框選",
+  "M2-ACC2-NEG-30": "標註沒有螢幕四角（非設備畫面沒有螢幕），無法框選"
+ },
+ "method_lock_sha256": "3a00b2eebc22518d03bb5c06a4f15c7247b29b8278c9484ed90e68aede6d9d02",
+ "reference": {
+  "improved_paddle_manual": {
+   "alarm_accuracy": {
+    "exact": "16/16",
+    "rate": 1.0,
+    "successes": 16,
+    "total": 16
+   },
+   "alarm_wrong_outputs": 0,
+   "cer_whole": {
+    "chars": 1554,
+    "errors": 0,
+    "exact": "0/1554",
+    "rate": 0.0
+   },
+   "failures": {
+    "failed": [],
+    "interrupted": [],
+    "not_started": []
+   },
+   "high_confidence_error_rate": {
+    "exact": "0/30",
+    "image_ids": [],
+    "rate": 0.0,
+    "successes": 0,
+    "total": 30
+   },
+   "images": 30,
+   "latency_ms": {
+    "complete": true,
+    "definition": "工具量的整個方法呼叫（含重讀、Paddle 失敗後退回 Tesseract），暖機後；nearest-rank",
+    "max": 3050.7,
+    "median": 399.2,
+    "missing": [],
+    "p95": 1773.5
+   },
+   "paddle_fallbacks": [],
+   "readable_false_reject_rate": {
+    "exact": "0/20",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 20
+   },
+   "readable_images": 20,
+   "reading_accuracy": {
+    "exact": "60/60",
+    "rate": 1.0,
+    "successes": 60,
+    "total": 60
+   },
+   "reading_outcomes": {
+    "correct": 60,
+    "missed": 0,
+    "wrong": 0
+   },
+   "unreadable_images": 10,
+   "unreadable_precision": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "unreadable_recall": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "valid_outputs": 30
+  },
+  "improved_tesseract_manual": {
+   "alarm_accuracy": {
+    "exact": "16/16",
+    "rate": 1.0,
+    "successes": 16,
+    "total": 16
+   },
+   "alarm_wrong_outputs": 0,
+   "cer_whole": {
+    "chars": 1554,
+    "errors": 82,
+    "exact": "82/1554",
+    "rate": 0.0528
+   },
+   "failures": {
+    "failed": [],
+    "interrupted": [],
+    "not_started": []
+   },
+   "high_confidence_error_rate": {
+    "exact": "0/30",
+    "image_ids": [],
+    "rate": 0.0,
+    "successes": 0,
+    "total": 30
+   },
+   "images": 30,
+   "latency_ms": {
+    "complete": true,
+    "definition": "工具量的整個方法呼叫（含重讀、Paddle 失敗後退回 Tesseract），暖機後；nearest-rank",
+    "max": 1493.3,
+    "median": 518.6,
+    "missing": [],
+    "p95": 1402.8
+   },
+   "paddle_fallbacks": [],
+   "readable_false_reject_rate": {
+    "exact": "0/20",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 20
+   },
+   "readable_images": 20,
+   "reading_accuracy": {
+    "exact": "50/60",
+    "rate": 0.8333,
+    "successes": 50,
+    "total": 60
+   },
+   "reading_outcomes": {
+    "correct": 50,
+    "missed": 6,
+    "wrong": 4
+   },
+   "unreadable_images": 10,
+   "unreadable_precision": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "unreadable_recall": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "valid_outputs": 30
+  }
+ },
+ "scored": {
+  "baseline_tesseract": {
+   "alarm_accuracy": {
+    "exact": "5/16",
+    "rate": 0.3125,
+    "successes": 5,
+    "total": 16
+   },
+   "alarm_wrong_outputs": 0,
+   "cer_whole": {
+    "chars": 1554,
+    "errors": 682,
+    "exact": "682/1554",
+    "rate": 0.4389
+   },
+   "failures": {
+    "failed": [],
+    "interrupted": [],
+    "not_started": []
+   },
+   "high_confidence_error_rate": {
+    "exact": "0/30",
+    "image_ids": [],
+    "rate": 0.0,
+    "successes": 0,
+    "total": 30
+   },
+   "images": 30,
+   "latency_ms": {
+    "complete": true,
+    "definition": "工具量的整個方法呼叫（含重讀、Paddle 失敗後退回 Tesseract），暖機後；nearest-rank",
+    "max": 2364.6,
+    "median": 947.7,
+    "missing": [],
+    "p95": 1451.3
+   },
+   "paddle_fallbacks": [],
+   "readable_false_reject_rate": {
+    "exact": "0/20",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 20
+   },
+   "readable_images": 20,
+   "reading_accuracy": {
+    "exact": "14/60",
+    "rate": 0.2333,
+    "successes": 14,
+    "total": 60
+   },
+   "reading_outcomes": {
+    "correct": 14,
+    "missed": 42,
+    "wrong": 4
+   },
+   "unreadable_images": 10,
+   "unreadable_precision": {
+    "exact": "0/0",
+    "rate": null,
+    "successes": 0,
+    "total": 0
+   },
+   "unreadable_recall": {
+    "exact": "0/10",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 10
+   },
+   "valid_outputs": 30
+  },
+  "improved_paddle": {
+   "alarm_accuracy": {
+    "exact": "16/16",
+    "rate": 1.0,
+    "successes": 16,
+    "total": 16
+   },
+   "alarm_wrong_outputs": 0,
+   "cer_whole": {
+    "chars": 1554,
+    "errors": 22,
+    "exact": "22/1554",
+    "rate": 0.0142
+   },
+   "failures": {
+    "failed": [],
+    "interrupted": [],
+    "not_started": []
+   },
+   "high_confidence_error_rate": {
+    "exact": "0/30",
+    "image_ids": [],
+    "rate": 0.0,
+    "successes": 0,
+    "total": 30
+   },
+   "images": 30,
+   "latency_ms": {
+    "complete": true,
+    "definition": "工具量的整個方法呼叫（含重讀、Paddle 失敗後退回 Tesseract），暖機後；nearest-rank",
+    "max": 3059.0,
+    "median": 816.5,
+    "missing": [],
+    "p95": 2862.7
+   },
+   "paddle_fallbacks": [],
+   "readable_false_reject_rate": {
+    "exact": "0/20",
+    "rate": 0.0,
+    "successes": 0,
+    "total": 20
+   },
+   "readable_images": 20,
+   "reading_accuracy": {
+    "exact": "58/60",
+    "rate": 0.9667,
+    "successes": 58,
+    "total": 60
+   },
+   "reading_outcomes": {
+    "correct": 58,
+    "missed": 2,
+    "wrong": 0
+   },
+   "unreadable_images": 10,
+   "unreadable_precision": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "unreadable_recall": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "valid_outputs": 30
+  },
+  "improved_tesseract": {
+   "alarm_accuracy": {
+    "exact": "15/16",
+    "rate": 0.9375,
+    "successes": 15,
+    "total": 16
+   },
+   "alarm_wrong_outputs": 1,
+   "cer_whole": {
+    "chars": 1554,
+    "errors": 200,
+    "exact": "200/1554",
+    "rate": 0.1287
+   },
+   "failures": {
+    "failed": [],
+    "interrupted": [],
+    "not_started": []
+   },
+   "high_confidence_error_rate": {
+    "exact": "1/30",
+    "image_ids": [
+     "M2-ACC2-CLEAN-09"
+    ],
+    "rate": 0.0333,
+    "successes": 1,
+    "total": 30
+   },
+   "images": 30,
+   "latency_ms": {
+    "complete": true,
+    "definition": "工具量的整個方法呼叫（含重讀、Paddle 失敗後退回 Tesseract），暖機後；nearest-rank",
+    "max": 2239.4,
+    "median": 496.3,
+    "missing": [],
+    "p95": 2120.0
+   },
+   "paddle_fallbacks": [],
+   "readable_false_reject_rate": {
+    "exact": "1/20",
+    "rate": 0.05,
+    "successes": 1,
+    "total": 20
+   },
+   "readable_images": 20,
+   "reading_accuracy": {
+    "exact": "52/60",
+    "rate": 0.8667,
+    "successes": 52,
+    "total": 60
+   },
+   "reading_outcomes": {
+    "correct": 52,
+    "missed": 8,
+    "wrong": 0
+   },
+   "unreadable_images": 10,
+   "unreadable_precision": {
+    "exact": "10/11",
+    "rate": 0.9091,
+    "successes": 10,
+    "total": 11
+   },
+   "unreadable_recall": {
+    "exact": "10/10",
+    "rate": 1.0,
+    "successes": 10,
+    "total": 10
+   },
+   "valid_outputs": 30
+  }
+ }
+}
