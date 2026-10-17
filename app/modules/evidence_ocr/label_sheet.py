@@ -21,8 +21,9 @@ M2 的 120 張核心影像：轉成 Excel 能開的核對表、逐張核對完�
 欄位怎麼填：
 - 開圖：在 Excel 點「開圖」就會用電腦的看圖程式打開這張圖（Excel 可能先問一次「是否要開啟」，選「是」）。
   手機照片還沒拍的是空白。
-- 標註進度：只是提醒，改了也不會寫回。「螢幕範圍還沒標」「還沒拍」「重複圖」的不能確認。
+- 標註進度：只是提醒，改了也不會寫回。「螢幕範圍還沒標」「照片還沒標」「還沒拍」「重複圖」的不能確認。
   「可以核對（沒有完整四角…）」是 acceptance-v002 的截斷負例：標註頁勾了沒有完整四角，照樣可以確認。
+  能不能確認是轉回時用 labels.jsonl 當下的狀態判斷，不是看這一欄的文字。
 - 品質狀態：readable、needs_recapture、unrelated（有下拉選單）。
 - 品質問題：blur、glare、overexposed、skew、cropped、too_small、blank，多個用「、」隔開；沒有就留空白。
 - 完整文字：照片上看得到的字，由上而下、由左而右，用一個空白隔開。
@@ -91,14 +92,22 @@ def _kind_label(row: dict[str, Any]) -> str:
     return label
 
 
-def _progress(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> str:
-    """這張能不能確認。只是提醒，轉回時以 labels.jsonl 當下的狀態重新判斷。"""
+def _not_ready(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> str | None:
+    """這張為什麼還不能確認；可以確認回 None。轉回時以 labels.jsonl 當下的狀態判斷（不看核對表上的文字）。"""
     if row["kind"] == "phone_recapture" and not is_labeled(row):
         return "螢幕範圍還沒標" if find_photo(module_dir, row) else "還沒拍"
     if row.get("file_status") != "ready":
-        return "還沒拍"
+        return "照片還沒標" if find_photo(module_dir, row) else "還沒拍"
     if row["image_id"] in repeated:
         return f"重複圖（跟 {repeated[row['image_id']]} 一樣），要換實拍"
+    return None
+
+
+def _progress(row: dict[str, Any], module_dir: Path, repeated: dict[str, str]) -> str:
+    """核對表「標註進度」欄的提示文字（只是顯示；能不能確認由 _not_ready 判斷）。"""
+    reason = _not_ready(row, module_dir, repeated)
+    if reason:
+        return reason
     if row["ground_truth"].get("screen_region_status") == NOT_FULLY_VISIBLE:
         return "可以核對（沒有完整四角：螢幕沒有完整拍進照片，人工框選不能用）"
     return "可以核對"
@@ -279,9 +288,9 @@ def apply_sheet_row(row: dict[str, Any], sheet: dict[str, str], module_dir: Path
     if confirmed:
         if not reviewer:
             problems.append("已確認的要填核對者")
-        progress = _progress(row, module_dir, repeated)
-        if progress != "可以核對":
-            problems.append(f"這張{progress}，還不能確認")
+        reason = _not_ready(row, module_dir, repeated)
+        if reason:
+            problems.append(f"這張{reason}，還不能確認")
         if status not in QUALITY_STATUSES:
             problems.append("品質狀態還沒填，不能確認")
     if problems:

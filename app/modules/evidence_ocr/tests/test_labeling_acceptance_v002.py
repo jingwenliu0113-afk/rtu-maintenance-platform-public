@@ -6,6 +6,8 @@
 - label_app、label_sheet 可以用 --labels 指定新批次的 labels.jsonl
 - 截斷負例（NEG-24，照清單只拍到螢幕一角）可以如實標「沒有完整四角」，完成標註、核對、封存，不用捏造角點；
   其他照片點角的規定（要點滿 4 個、要在照片裡、順序對）照舊
+- 完整流程不跳步：合成照片在標註頁標好 → 匯出 Excel 核對表 → 填核對者與 V → 用指令匯回成 approved → 整批封存。
+  「能不能確認」跟「標註進度」的顯示文字分開判斷；沒拍、沒標、重複的照片照樣擋下
 標註骨架用產生器在暫存區新畫一份（提交的 labels.jsonl 之後會被人工標註改掉，測試不跟著變），照片用假檔，不碰真的資料夾。
 
     pytest app/modules/evidence_ocr/tests/test_labeling_acceptance_v002.py -q
@@ -21,7 +23,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.modules.evidence_ocr import acceptance, label_app, label_sheet, labeling
+from app.modules.evidence_ocr import acceptance, label_app, label_sheet, labeling, xlsx
 from app.modules.evidence_ocr.tests.m2_fixtures import PHOTO_SIZE, jpeg
 from data_factory.generators import generate_m2_acceptance
 
@@ -164,25 +166,87 @@ def test_label_page_flow_for_the_cropped_photo(batch):
     assert progress.startswith("可以核對") and "沒有完整四角" in progress, "核對表看得出這張沒有螢幕四角"
 
 
-def test_batch_with_the_cropped_photo_can_be_sealed(batch):
-    """30 張照清單拍好、標好、核對過（合成小檔）：截斷那張沒有四角也能封存。"""
-    rows = labeling.load_rows(batch / "labels.jsonl")
-    labeled = []
+# ---------------------------------------------------------------------------
+# 完整流程：標註頁 → 匯出核對表 → 填核對者與 V → 匯回 → 封存（組長 2026-10-17 複查 90f338e）
+# ---------------------------------------------------------------------------
+
+def put_photo(folder: Path, row: dict, content: bytes | None = None) -> None:
+    path = folder / row["file_path"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content or jpeg(filler=row["image_id"].encode()))
+
+
+def label_on_page(client: TestClient, row: dict) -> None:
+    """照標註頁的操作存一張：手機照點 4 個角；非設備畫面不用點；截斷的勾「沒有完整四角」；其他負例點 4 個角。"""
+    form = {"width": str(PHOTO_SIZE[0]), "height": str(PHOTO_SIZE[1]), "corners": json.dumps(CORNERS)}
+    if row["kind"] == "phone_recapture":
+        form["quality_status"] = "readable"
+    elif row.get("negative_kind") == "unrelated":
+        form["corners"] = "null"
+    elif row.get("negative_kind") == "cropped":
+        form.update(corners="null", no_full_corners="1")
+    response = client.post(f"/photo/{row['image_id']}", data=form, follow_redirects=False)
+    assert response.status_code == 303, (row["image_id"], response.text[:500])
+
+
+def run_sheet(monkeypatch, *argv: str) -> int:
+    monkeypatch.setattr(sys, "argv", ["label_sheet", *map(str, argv)])
+    return label_sheet.main()
+
+
+def confirm_in_excel(path: Path, image_ids: set[str] | None = None) -> list[dict]:
+    """模擬在 Excel 填「核對者」、選「已確認 V」後存檔。"""
+    rows = label_sheet.read_sheet(path)[0]
     for item in rows:
+        if image_ids is None or item["圖片編號"] in image_ids:
+            item.update(核對者="閔暄（測試）", 已確認="V")
+    xlsx.write_workbook(path, tuple(rows[0]), rows)
+    return rows
+
+
+def test_full_flow_label_export_confirm_import_and_seal(batch, monkeypatch):
+    labels = batch / "labels.jsonl"
+    client = TestClient(label_app.create_app(labels))
+    for item in labeling.load_rows(labels):
         if item["kind"] != "clean_generated":
-            (batch / item["file_path"]).parent.mkdir(parents=True, exist_ok=True)
-            (batch / item["file_path"]).write_bytes(jpeg(filler=item["image_id"].encode()))
-            corners = None if item.get("negative_kind") in ("unrelated", "cropped") else CORNERS
-            item, problems = labeling.apply_photo_label(
-                item, item["file_path"], corners, *PHOTO_SIZE,
-                quality_status="readable" if item["kind"] == "phone_recapture" else None,
-                no_full_corners=item.get("negative_kind") == "cropped")
-            assert problems == [], (item["image_id"], problems)
-        item["manual_review"] = {**item["manual_review"], "status": "approved", "reviewer": "測試"}
-        labeled.append(item)
-    labeling.save_rows(batch / "labels.jsonl", labeled)
+            if item["image_id"] != CROPPED:
+                put_photo(batch, item)
+            label_on_page(client, item)
+    assert run_sheet(monkeypatch, "export", "--labels", labels, "--out", batch / "review") == 0
+    sheet = batch / "review" / "影像標註_acceptance-v002.xlsx"
+    shown = confirm_in_excel(sheet)
+    assert len(shown) == 30
+    assert "沒有完整四角" in next(item for item in shown if item["圖片編號"] == CROPPED)["標註進度"]
+    assert run_sheet(monkeypatch, "import", "--labels", labels, sheet) == 0, "合法標註的 30 張都要能匯回成已確認"
+    rows = labeling.load_rows(labels)
+    assert all(item["manual_review"]["status"] == "approved" for item in rows)
+    cropped = next(item for item in rows if item["image_id"] == CROPPED)
+    assert cropped["ground_truth"]["screen_region"] is None and cropped["ground_truth"]["screen_region_status"] == "not_fully_visible"
     acceptance.freeze_method("組長", dataset_dir=batch, collect=lambda: {"code": {"dirty": []}, "model": {}, "environment": {}},
                              warm_up=lambda runners: {"method_versions": {}, "paddle": {"status": "ok"}}, runners={})
     sealed = acceptance.seal("組長", dataset_dir=batch)
     assert CROPPED_PHOTO in sealed["files"] and len(sealed["files"]) == 30
-    assert json.loads((batch / acceptance.SEAL_NAME).read_text(encoding="utf-8"))["digest"] == sealed["digest"]
+
+
+def test_unready_photos_still_cannot_be_confirmed(batch, monkeypatch):
+    """沒拍、沒標、重複的照樣不能確認；同一份核對表裡合法的「沒有完整四角」那張不在問題裡。整批都不寫入。"""
+    labels = batch / "labels.jsonl"
+    client = TestClient(label_app.create_app(labels))
+    rows = {item["image_id"]: item for item in labeling.load_rows(labels)}
+    put_photo(batch, rows["M2-ACC2-PHONE-11"])                       # 拍了、還沒標
+    put_photo(batch, rows["M2-ACC2-NEG-21"])                         # 拍了、還沒標
+    put_photo(batch, rows["M2-ACC2-NEG-22"], b"same photo")
+    put_photo(batch, rows["M2-ACC2-NEG-23"], b"same photo")          # 跟 22 一模一樣
+    for image_id in ("M2-ACC2-NEG-22", "M2-ACC2-NEG-23", CROPPED):
+        label_on_page(client, rows[image_id])
+    assert run_sheet(monkeypatch, "export", "--labels", labels, "--out", batch / "review") == 0
+    sheet = batch / "review" / "影像標註_acceptance-v002.xlsx"
+    confirm_in_excel(sheet, {"M2-ACC2-PHONE-11", "M2-ACC2-PHONE-12", "M2-ACC2-NEG-21", "M2-ACC2-NEG-23", CROPPED})
+    before = labels.read_bytes()
+    _, _, problems, _ = label_sheet.import_sheets([sheet], labels)
+    expected = {"M2-ACC2-PHONE-11": "螢幕範圍還沒標", "M2-ACC2-PHONE-12": "還沒拍", "M2-ACC2-NEG-21": "照片還沒標",
+                "M2-ACC2-NEG-23": "重複圖"}
+    for image_id, message in expected.items():
+        assert any(problem.startswith(image_id) and message in problem for problem in problems), (image_id, problems)
+    assert not any(problem.startswith(CROPPED) for problem in problems), "合法的沒有完整四角可以確認"
+    assert labels.read_bytes() == before, "有擋下的就整批不寫入"
