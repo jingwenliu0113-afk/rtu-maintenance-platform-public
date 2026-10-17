@@ -2,7 +2,7 @@
 
 > **正式結果，只跑一次。** 方案：`app/modules/evidence_ocr/ACCEPTANCE_V002.md`。
 > 原 2026-10-13 holdout 的第一次正式結果（REPORT 第 9 節、`reports/holdout/`）**保留、不替換**；這次是在同一批新照片上比較兩個引擎，另外列。
-> **預設引擎還沒改**：工具照五條切換條件判定「可以改 Paddle」，由組長定案；目前維持 Tesseract 預設、Paddle 選用。
+> **預設引擎**：工具照五條切換條件判定「可以改 Paddle」；組長 10/17 已定案 Paddle 預設、Tesseract 備援；預設切換由 #114 提供，合併後生效。
 > 照片早於方法固定（見「偏差與限制」）。REPORT 的正式成績由閔暄整理。
 
 ## 版本與時間
@@ -63,7 +63,7 @@ Paddle 改良版七項全部達標；Tesseract 改良版六項達標、完整文
 | 正式 Mac 暖機後單張 p95 ≤ 5 秒 | 2862.7 毫秒（30 張都有耗時） | 成立 |
 | 三項準確度不比同批 Tesseract 改良版差 | 警報 16/16 vs 15/16、CER 22/1554 vs 200/1554、數值 58/60 vs 52/60 | 成立 |
 
-**工具判定：五條全部成立 → 可以改 Paddle 預設（Tesseract 留作故障備援）。組長還沒定案，這個 PR 沒有改預設。**
+**工具判定：五條全部成立 → 可以改 Paddle 預設（Tesseract 留作故障備援）。組長 10/17 已定案 Paddle 預設、Tesseract 備援；預設切換由 #114 提供，合併後生效（這份結果的 PR #113 本身沒有改預設）。**
 
 ## 人工框選（參考，不混進自動成績、不用來判斷切換）
 
@@ -95,6 +95,7 @@ Paddle 改良版七項全部達標；Tesseract 改良版六項達標、完整文
 ## 檔案
 
 - `report.md`、`report.json`：`python -m app.modules.evidence_ocr.acceptance report --batch acceptance-v002-run1` 產生；`report.json` 記封存、標註、方法固定紀錄、執行紀錄的雜湊，產生前核對過都跟封存一樣。
+- `accuracy.svg`、`latency.svg`：REPORT 第 12 節的圖，`make_charts.py` 從 `report.json` 產生（只讀、不重跑）。
 - `per_image.csv`：逐張結果（150 列：方法、照片、狀態、輸出品質、是否拒收／誤拒、警報碼答案與輸出、讀值對／錯／漏、CER、處理狀態、耗時、版本、是否退回 Tesseract、人工框註明）。
   由 `make_tables.py` 從本機執行紀錄整理（會核對每個結果檔的雜湊），逐張加總跟 `report.json` 的分子分母一致。
 - **完整原始輸出（`results/*.json`，含辨識全文）與 `journal.jsonl` 只留本機**：正式 Mac 的
