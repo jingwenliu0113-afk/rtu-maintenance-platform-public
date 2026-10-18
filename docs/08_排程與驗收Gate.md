@@ -122,21 +122,21 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 ### G5｜10/25：核心全部完成與功能凍結
 
-- [ ] 五個模組各自滿足個人契約及共同 DoD，無缺項。
-- [ ] 最終資料集／測試集、baseline、AI 方法、量化結果與誤差分析齊全。
-- [ ] 每題至少三個真實失敗案例及可展示 fallback。
-- [ ] unit、contract、integration、E2E、Mac smoke 全數通過。
-- [ ] OpenAPI、migration、seed、README、角色權限、audit log 均與 release 一致。
-- [ ] release manifest 的 Git、資料、模型、文件、索引、容器與環境版本完整。
-- [ ] M4、M5 的 active model full digest 已鎖定且兩模組一致（G4 確認時若改用備用模型或 fallback，以最終結果為準）；M1 的 deterministic fallback 版本已寫入 manifest；10/25 後禁止換模。
-- [ ] 真實 LINE 與本機備援均驗收；LINE 中沒有公司機密。（10/18：真 LINE 與斷網備援都實測過、LINE 只送案件代碼／狀態／內部連結，見 G4 與 docs/09「LINE 備援」「LINE 隱私」；G5 整體到 10/25 再一起勾）
-- [ ] Mac 有完整離線資產、可回復 tag 與第二份受控備份。
-- [ ] P0＝0、P1＝0；所有已知 P2 有 owner 與是否修復的決定。
+- [ ] 五個模組各自滿足個人契約及共同 DoD，無缺項。（10/18：五個模組都已交付、REPORT 齊；但 M1 三項、M3 指標未達，M2 首次正式四項未達，M5 正式成績的版本沒做到 docs/05 第 10.2 節——組長決定照實報告，見 docs/09 第 2、6 節；照實不勾）
+- [x] 最終資料集／測試集、baseline、AI 方法、量化結果與誤差分析齊全。（10/18：五個模組 REPORT；資料集與版本見 `releases/v1.0-rc1/manifest.yaml` 的 datasets、models）
+- [x] 每題至少三個真實失敗案例及可展示 fallback。（G3 已核對：M1 `FAILURE_CASES.md`、M2 REPORT §4、M3 REPORT §4、M4 REPORT §7、M5 REPORT §6；fallback 見 docs/09「低信心／缺資料時會轉人工」）
+- [x] unit、contract、integration、E2E、Mac smoke 全數通過。（v1.0-rc1：GitHub Actions `ad4c3a4` 2586 passed／0 failed；Golden 25／25（#127）；斷網完整流程 19／19（#125）；10/18 Mac smoke 全過）
+- [ ] OpenAPI、migration、seed、README、角色權限、audit log 均與 release 一致。（10/18：契約測試核對 OpenAPI、清單記 migration／seed／OpenAPI 雜湊、角色權限有測試；但 M1 的安全事件沒進 audit_logs，是已知限制，照實不勾）
+- [ ] release manifest 的 Git、資料、模型、文件、索引、容器與環境版本完整。（`releases/v1.0-rc1/manifest.yaml` 待補 0、待填 0，但**還缺 LLM 欄位**：M4 提示詞／schema、M5 schema 雜湊（docs/09「LLM 放行」）；產生器補欄位（#129）合併後產生新清單並核對，才勾）
+- [x] M4、M5 的 active model full digest 已鎖定且兩模組一致（G4 確認時若改用備用模型或 fallback，以最終結果為準）；M1 的 deterministic fallback 版本已寫入 manifest；10/25 後禁止換模。（v1.0-rc1 清單 `models.llm.digest` 完整 64 碼、M4／M5 同一個；M1 rule／baseline／LINE 規則版本已寫入）
+- [x] 真實 LINE 與本機備援均驗收；LINE 中沒有公司機密。（10/18：真 LINE 與斷網備援都實測過、LINE 只送案件代碼／狀態／內部連結，見 G4 與 docs/09「LINE 備援」「LINE 隱私」）
+- [ ] Mac 有完整離線資產、可回復 tag 與第二份受控備份。（10/18：離線資產齊、tag `v1.0-rc1` 已建；第二份備份在本機做好並核對（逐檔雜湊、三個資料庫試還原），**Google Drive 待上傳／待核對**，核對完才勾）
+- [x] P0＝0、P1＝0；所有已知 P2 有 owner 與是否修復的決定。（v1.0-rc1 清單 `p1_p2`：P0 0、P1 0、P2 0；共用 llm.py 網址錯誤 #124 已修）
 - [ ] 建立 `feature-freeze-2026-10-25` tag。
 
 10/25 之後不得新增核心功能、替換整套架構或擴充第二產業 demo。工作不因此減少；未完成核心項目代表 Gate 失敗，owner 仍須完成並接受恢復管理。
 
-證據連結／備註：____________________________________________________________
+證據連結／備註：10/18 以 `v1.0-rc1` 核對——已勾 6 項；未勾 5 項：五個模組的指標未達（照實報告）、audit log 已知限制、manifest 缺 LLM 欄位（等新清單產生並核對）、第二份備份 Google Drive 待上傳／待核對、`feature-freeze-2026-10-25` tag（10/25 建）。總表與最終驗收紀錄見 docs/09 第 3、6 節。
 
 ### G6｜11/1：穩定、敘事與第一次全長彩排
 
@@ -145,9 +145,9 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 組長完成開場、跨模組串場、整合價值、結論與時間控制。
 - [ ] 第一次 36 分鐘全長彩排完成；記錄每段實際時間。
 - [ ] live local demo 失敗時的切換語句、本機 LINE 模擬器與預錄備援均演練。
-- [ ] Release Candidate 1 通過 Mac smoke 與完整 E2E。
+- [x] Release Candidate 1 通過 Mac smoke 與完整 E2E。（10/18 `v1.0-rc1`：Mac smoke 全過、Golden 25／25（#127）、斷網完整流程 19／19（#125）、GitHub Actions 2586 passed）
 
-證據連結／備註：____________________________________________________________
+證據連結／備註：10/18 `v1.0-rc1` 已建並通過 Mac smoke 與完整 E2E；講稿、全長彩排、備援演練還沒做（建議 10/31 第一次全長彩排，日期待組長定）。
 
 ### G7｜11/8：最終放行
 
@@ -158,7 +158,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] 關閉自動更新、通知與可能搶資源的程式；Demo 帳號與資料重置流程驗證。
 - [ ] P0＝0、P1＝0；簡報聲明與量化結果相符，不誇稱真實企業 ROI 或現場驗證。
 
-證據連結／備註：____________________________________________________________
+證據連結／備註：10/18 還沒到。`v1.0-rc1` 可當 `v1.0-demo` 的 rollback；正式 Mac 三次乾淨啟動 Golden、兩次全員彩排、備援錄影、`v1.0-demo` tag 與清單、第二份備份上傳 Google Drive 並核對都待做。
 
 ### 11/9｜展前封存
 
