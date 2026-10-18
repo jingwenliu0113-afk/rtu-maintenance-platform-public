@@ -5,7 +5,8 @@ Golden Case 完整流程｜正式 Mac 用真的素材跑一次（docs/08 G4：�
     DATABASE_URL=… python -m app.common.golden_run --repeat 10 --start-delay 180 --require-offline   # 斷網連跑 10 次
 
 跟 tests/e2e/test_golden_case_flow.py 走同一條路、同一個 case_id，但全部用真的：
-- M2 用改良版辨識（本機 Tesseract）；M3 規則版正式判斷＋AI 第二意見；
+- M2 用改良版辨識（跟產品一樣看 RTU_OCR_ENGINE：預設 PaddleOCR，Paddle 出錯整張改走 Tesseract；明確設 tesseract 才用 Tesseract）；
+  M3 規則版正式判斷＋AI 第二意見；
 - M4 用正式索引（真的手冊）＋Gemma 整理答案，問題帶 M3 的分析（跟主管頁一樣）；
 - M5 用 Gemma 產生建議（AI 版，不能用時自動改模板，會記下來），再照建議建草稿、核准、指派、作業、送驗、結案。
 每一步記處理時間，結果寫進 reports/golden_case/<電腦>-<時間>.json；全部通過回 0，有沒過的回 1。
