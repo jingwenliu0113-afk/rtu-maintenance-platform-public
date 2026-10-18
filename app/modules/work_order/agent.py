@@ -13,6 +13,9 @@ M5 工單流程 — 受限 Agent：AI 版的工單建議（docs/05 第 7、10 �
 5. 優先級不能比規則版低（規則版是安全下限）；規則版的警告和安全提醒一定保留；
    沒有可用的處置時，建議處置維持空白並加警告：不拿整段回答補、不改列規則版的通用檢查項目、模型也不能自己寫
    （組長 10/07 決定，取代 9/26「改列規則版通用檢查項目」的做法；固定模板 fallback 仍照規則版）
+6. 低信心措辭防護（WORDING_GUARD_VERSION，docs/05 第 10 節第 2 點；組長 10/18）：上游低信心、缺資料、手冊證據不足時，
+   標題一律是「設備 報修症狀，原因待確認」（不寫故障原因）；安全提醒一律用固定範本（規則版 SOP＋依報修人有沒有回報安全疑慮的固定一句），
+   不用模型寫的。模型原始輸出照存在 agent_trace
 
 Agent 能做的事只有 TOOL_ALLOWLIST 裡的：唯讀的查詢，加上 create_draft（建立待主管核准的草稿）。
 核准、拒絕、指派、開始作業、送驗、退回、結案都不在清單裡；模型就算輸出這些字，也只是不受信任的文字。
@@ -32,6 +35,27 @@ from app.modules.work_order.state_machine import RULES
 # 給模型的 JSON 不縮排（開發試跑 AI 版 p95 48.8 秒超過契約 25 秒；量測發現寫答案佔七成、答案有 68% 是照抄的 ID）
 PROMPT_VERSION = "m5-agent-prompt-v2"
 TIMEOUT_SECONDS = 40  # 每一次呼叫；選型時 M5 最慢約 21.5 秒
+
+# 低信心措辭防護（docs/05 第 10 節第 2 點「不得把推測寫成已確認故障」；組長 10/18 重審 #118、複查 #122）。
+# v2 開發組審核（AI 協助、由組長確認）看到：上游低信心時 AI 把推測寫成標題裡的確定原因（「感測器偏差導致……」），
+# 也把「報修沒回報安全疑慮」寫成「無特定安全風險」。提示詞不改；這是模型輸出合格之後的固定組法，原始輸出照存在 agent_trace。
+# v1（沒合併）用關鍵字找原因字眼和「沒有風險」，換個說法（「溫度探頭失準使……」「未發現任何安全風險」）就漏掉；
+# v2 不看模型寫了什麼：低信心時標題一律固定組法，安全提醒一律固定範本，可以逐字核對。
+WORDING_GUARD_VERSION = "m5-wording-guard-v2"
+# 規則版的這三個警告＝第 10.2 節的「上游低信心／缺證據／RAG 拒答」（M3 判斷不出來時也會帶 missing_upstream_data）
+UNCERTAIN_CODES = frozenset({"low_confidence", "missing_upstream_data", "knowledge_insufficient"})
+CAUSE_PENDING = "原因待確認"
+TITLE_MAX_LENGTH = 80   # 跟 OUTPUT_SCHEMA 的 suggested_title 一樣
+# 安全提醒的固定一句：照 M1 報修的 safety_concern（報修人說的，不是現場確認）。建議當下沒有現場查核資料，所以都不說沒有風險；
+# 報修人有回報安全疑慮就照實寫，不能寫成「未回報」
+SAFETY_CONCERN_NOTES = {
+    True: "報修人回報有安全疑慮：請先依現場核准 SOP 隔離設備、確認現場風險後再檢查。",
+    False: "報修資料未回報特定安全疑慮；現場風險仍待確認，請依現場核准 SOP 處理。",
+    None: "報修資料沒有說明是否有安全疑慮；現場風險仍待確認，請依現場核准 SOP 處理。",
+}
+# 報修症狀接成標題時，去掉句尾的標點和語助詞（「……降不下來啦」）
+_TRAILING = re.compile(r"[\s。.!！?？~～…]+$")
+_PARTICLES = re.compile(r"(啦|喔|耶|啊|呀|囉|唷|哦|嘛|吧|呢)+$")
 
 # Agent 的工具清單：只有唯讀的查詢和 create_draft（docs/05 第 7 節）
 TOOL_ALLOWLIST = ("get_case", "get_intake", "get_evidence", "get_fault_analysis", "get_knowledge_answer",
@@ -290,7 +314,7 @@ def suggest(intake: dict[str, Any], fault_analysis: dict[str, Any], knowledge_an
         attempts.append({"error": None, "raw_output": result.raw_output, "repaired": result.repaired,
                          "problems": found, "processing_ms": result.processing_ms})
         if not found:
-            return _from_model(rule, result.data, attempts, knowledge_actions(knowledge_answer["data"]))
+            return _from_model(rule, result.data, attempts, knowledge_actions(knowledge_answer["data"]), intake["data"])
         failure, problems = "llm_output_invalid", found
 
     # 改用規則版的固定模板：內容跟規則版一樣，加上「AI 沒有用上」的警告
@@ -299,31 +323,67 @@ def suggest(intake: dict[str, Any], fault_analysis: dict[str, Any], knowledge_an
     return _with_messages(fallback, rule["warning_codes"] + [failure])
 
 
+def _symptom_title(intake: dict[str, Any]) -> str:
+    """
+    「設備 報修症狀，原因待確認」：只用 M1 報修的設備和症狀，不寫故障原因；沒有設備就只寫症狀（不自己補）。
+    80 字以內：「原因待確認」和症狀優先（症狀太長就截症狀、不放設備）；設備描述太長就截設備描述，不擠掉症狀。
+    """
+    suffix = f"，{CAUSE_PENDING}"
+    budget = TITLE_MAX_LENGTH - len(suffix)
+    symptom = _TRAILING.sub("", _PARTICLES.sub("", _TRAILING.sub("", (intake.get("symptom_summary") or "").strip())))
+    symptom = (symptom or "設備異常")[:budget]
+    asset = (intake.get("asset_id") or intake.get("asset_description") or "").strip()
+    room = budget - len(symptom) - 1          # 設備和症狀中間空一格
+    if not asset or asset in symptom or room < 1:
+        return f"{symptom}{suffix}"
+    if len(asset) > room:
+        asset = asset[:room - 1] + "…" if room > 1 else asset[:room]
+    return f"{asset} {symptom}{suffix}"
+
+
+def guard_title(title: str, intake: dict[str, Any], warning_codes: list[str]) -> str:
+    """上游低信心、缺資料、手冊證據不足（UNCERTAIN_CODES）時，標題一律是固定組法（不看模型寫了什麼）；上游有把握就照模型寫的。"""
+    return _symptom_title(intake) if UNCERTAIN_CODES & set(warning_codes) else title
+
+
+def guard_safety_notes(intake: dict[str, Any]) -> list[str]:
+    """AI 版建議裡，模型寫的安全提醒一律換成固定範本的一句（照報修人有沒有回報安全疑慮）；規則版的 SOP 另外放在前面。"""
+    return [SAFETY_CONCERN_NOTES.get(intake.get("safety_concern"), SAFETY_CONCERN_NOTES[None])]
+
+
 def _from_model(rule: dict[str, Any], output: dict[str, Any], attempts: list[dict[str, Any]],
-                actions: list[dict[str, Any]]) -> dict[str, Any]:
+                actions: list[dict[str, Any]], intake: dict[str, Any]) -> dict[str, Any]:
     """
     用合格的模型輸出組成建議：規則版的警告、安全提醒、說明、要補的欄位都保留；優先級不低於規則版。
     處置照模型寫的（check_output 已確認每一項都照抄手冊支持的處置），每一項記下出自 M4 答案的哪幾個引用。
     模型的處置是空的：維持空白並加警告，不改列規則版的通用檢查項目（組長 10/07 決定）。
-    actions：knowledge_actions 挑出的手冊支持的處置。
+    標題、安全提醒過低信心措辭防護（guard_title、guard_safety_notes）：安全提醒＝規則版 SOP＋固定範本的一句，
+    不用模型寫的；wording_guard 記版本和改了哪些欄位，模型原始的寫法在 agent_trace。
+    actions：knowledge_actions 挑出的手冊支持的處置。intake：M1 報修的 data（標題、安全提醒範本用）。
     """
+    title = guard_title(output["suggested_title"], intake, rule["warning_codes"])
+    model_notes = guard_safety_notes(intake)
+    changed = [field for field, guarded in (("suggested_title", title != output["suggested_title"]),
+                                             ("safety_notes", list(dict.fromkeys(output["safety_notes"])) != model_notes))
+               if guarded]
     priority = baseline.at_least(output["suggested_priority"], rule["suggested_priority"])
     codes = list(rule["warning_codes"]) + (["priority_raised"] if priority != output["suggested_priority"] else [])
     if not output["suggested_actions"] and "knowledge_insufficient" not in codes:
         codes.append("model_listed_no_actions" if actions else "no_supported_actions")
     suggestion = {
         **rule,
-        "suggested_title": output["suggested_title"],
+        "suggested_title": title,
         "suggested_priority": priority,
         "suggested_actions": output["suggested_actions"],
         "action_citations": [{"action": action, "citation_ids": _citations_of(action, actions)}
                              for action in output["suggested_actions"]],
-        "safety_notes": list(dict.fromkeys(rule["safety_notes"] + output["safety_notes"])),
+        "safety_notes": list(dict.fromkeys(rule["safety_notes"] + model_notes)),
         "model_warnings": output["warnings"],
         "method": "llm",
         "fallback_used": False,
         "model_version": llm.MODEL_VERSION,
         "prompt_version": PROMPT_VERSION,
+        "wording_guard": {"version": WORDING_GUARD_VERSION, "changed_fields": changed},
         "agent_trace": attempts,
     }
     return _with_messages(suggestion, codes, _AI_MESSAGES)

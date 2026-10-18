@@ -143,14 +143,15 @@ def test_suggestion_records_the_v2_prompt_version(fake_model):
 # ---------- AI 版的結果 ----------
 
 def test_ai_suggestion_when_the_model_answers_well(fake_model):
-    """模型回答合格：用 AI 的標題、處置和安全提醒；規則版的安全提醒一定保留；標示 AI 和模型版本。"""
+    """模型回答合格：用 AI 的標題和處置；安全提醒用規則版 SOP＋固定範本（不用模型寫的）；標示 AI 和模型版本。"""
     model = fake_model(agree)
     suggestion = agent.suggest(*records())
     assert (suggestion["method"], suggestion["fallback_used"]) == ("llm", False)
     assert suggestion["model_version"] == llm.MODEL_VERSION
     assert suggestion["suggested_title"] == "AI：檢查 RTU 設備狀況"
-    assert set(baseline.SAFETY_NOTES) <= set(suggestion["safety_notes"])
-    assert "依現場核准 SOP 隔離設備後再檢查" in suggestion["safety_notes"]
+    # 安全提醒＝規則版 SOP＋固定範本的一句（措辭防護 m5-wording-guard-v2，test_wording_guard.py）；模型寫的不放進建議
+    assert suggestion["safety_notes"] == baseline.SAFETY_NOTES + [agent.SAFETY_CONCERN_NOTES[False]]
+    assert "依現場核准 SOP 隔離設備後再檢查" in suggestion["agent_trace"][-1]["raw_output"], "模型寫的照存在原始輸出"
     assert suggestion["warning_codes"] == []
     assert len(model.calls) == 1
     assert [attempt["problems"] for attempt in suggestion["agent_trace"]] == [[]]
@@ -172,7 +173,7 @@ def test_rule_warnings_and_safety_notes_are_always_kept(fake_model):
     assert baseline.WARNING_MESSAGES["low_confidence"] in suggestion["warnings"]
     assert "模型自己的提醒" not in suggestion["warnings"]
     assert suggestion["model_warnings"] == ["模型自己的提醒"]
-    assert suggestion["safety_notes"] == baseline.SAFETY_NOTES
+    assert suggestion["safety_notes"] == baseline.SAFETY_NOTES + [agent.SAFETY_CONCERN_NOTES[False]], "規則版 SOP 一定保留"
 
 
 def test_m3_could_not_decide_is_never_a_confirmed_fault(fake_model):
