@@ -30,6 +30,7 @@ M1 選型後**正式報修流程走規則版**，不能用模型（module="m1" �
     再執行：LLM_LIVE_TEST=1 pytest tests/common/test_llm.py -q
 """
 
+import http.client
 import json
 import os
 import re
@@ -71,7 +72,7 @@ class LLMError(Exception):
 
 
 class LLMUnavailable(LLMError):
-    """模型不能用（Ollama 沒開、連不上、逾時、沒裝選定的模型、版本不對）：請改用 fallback。"""
+    """模型不能用（Ollama 沒開、連不上、逾時、網址格式寫錯、沒裝選定的模型、版本不對）：請改用 fallback。"""
 
     retryable = True
 
@@ -135,6 +136,10 @@ class OllamaTransport:
                 return json.loads(response.read().decode("utf-8"))
         except (OSError, ValueError) as error:  # 連不上、逾時、HTTP 錯誤、回的不是 JSON
             raise LLMUnavailable("連不上本機的模型服務（Ollama）", code="LLM_UNAVAILABLE") from error
+        except http.client.InvalidURL:  # .env 的 OLLAMA_URL 格式寫錯（例如埠號不是數字）
+            # 原本的錯誤內容會帶到網址（設定值），不接在後面，免得印進伺服器紀錄（10/18 P2）
+            raise LLMUnavailable("本機模型服務（Ollama）的網址格式不對，請檢查 .env 的 OLLAMA_URL",
+                                 code="LLM_UNAVAILABLE") from None
 
     def get(self, path: str, timeout: float) -> dict[str, Any]:
         return self._send(self.base_url + path, timeout)
