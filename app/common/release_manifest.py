@@ -12,6 +12,7 @@ Release manifest（docs/06 第 10 節；docs/08 G4、G5；共用，組長）
 - 要人判斷的寫「待填」：已知限制、P1／P2、rollback 對應的版本、測試報告位置、CI 的實際執行連結（受測版本）
 - 正式版本記「預定 tag」：git.commit 是產生清單時的來源版本，tag 在清單合併到 main 之後建在合併的 commit 上
 - 不放任何密鑰：不讀 .env 的值
+- LLM 放行（docs/09）：exact tag、digest、量化、有沒有換模，和 M4、M5 送給模型的提示詞與 JSON Schema 雜湊
 - 模組的模型、索引定好之後，在 _models()、_rag() 補上（要先跟組長說）
 """
 
@@ -41,6 +42,9 @@ M3_ARTIFACTS = ROOT / "app" / "modules" / "fault_analysis" / "artifacts"
 M2_DIR = "app/modules/evidence_ocr"
 M1_EXPERIMENTS = ROOT / "app" / "modules" / "intake" / "experiments"
 PADDLE_LOCK = "requirements-paddle-server.txt"   # M2 Paddle 伺服器環境的完整版本清單（組長 10/16）
+M4_RAG = "app/modules/knowledge/rag.py"
+M5_AGENT = "app/modules/work_order/agent.py"
+LLM_SELECTION = "docs/11_本機LLM比較與選型.md"   # 第 8.1 節：選型定案的唯一 active model 和 digest
 TODO = "待填"
 TAIPEI = ZoneInfo("Asia/Taipei")
 _RELEASE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -110,6 +114,93 @@ def _constant(relpath: str, name: str) -> str | int | float | None:
                 and not isinstance(node.value.value, bool)):
             return node.value.value
     return None
+
+
+class _NotLiteral(Exception):
+    pass
+
+
+def _top_level(relpath: str) -> tuple[ast.Module, dict[str, ast.expr], dict[str, str]]:
+    """程式檔最上層的名稱（名稱 → 運算式），和 `from 套件 import 模組` 進來的模組（名稱 → 檔案路徑）。"""
+    tree = ast.parse((ROOT / relpath).read_text(encoding="utf-8"))
+    values: dict[str, ast.expr] = {}
+    modules: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            values.update((target.id, node.value) for target in node.targets if isinstance(target, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            values[node.target.id] = node.value
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                path = f"{node.module.replace('.', '/')}/{alias.name}.py"
+                if (ROOT / path).is_file():
+                    modules[alias.asname or alias.name] = path
+    return tree, values, modules
+
+
+def _evaluate(relpath: str, name: str, seen: frozenset[tuple[str, str]] = frozenset()) -> Any:
+    _, values, modules = _top_level(relpath)
+    if name not in values or (relpath, name) in seen:
+        raise _NotLiteral
+    seen = seen | {(relpath, name)}
+
+    def value(node: ast.expr) -> Any:
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, (ast.List, ast.Tuple)):
+            items = [value(item) for item in node.elts]
+            return items if isinstance(node, ast.List) else tuple(items)
+        if isinstance(node, ast.Dict) and None not in node.keys:
+            return {value(key): value(item) for key, item in zip(node.keys, node.values)}
+        if isinstance(node, ast.Name):
+            return _evaluate(relpath, node.id, seen)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in modules:
+            return _evaluate(modules[node.value.id], node.attr, seen)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("list", "tuple")
+                and len(node.args) == 1 and not node.keywords):
+            return (list if node.func.id == "list" else tuple)(value(node.args[0]))
+        raise _NotLiteral
+
+    return value(values[name])
+
+
+def _literal(relpath: str, name: str) -> Any:
+    """
+    讀程式檔裡用字面值寫的常數（字串、數字、list、dict……，例如 JSON Schema、提示詞規則），不用 import 那個模組：
+    裡面用到同一個檔案的其他常數、import 進來的 `模組.常數`、list()／tuple() 也照讀。不是字面值、找不到就回 None。
+    """
+    try:
+        return _evaluate(relpath, name)
+    except _NotLiteral:
+        return None
+
+
+def _dataclass_fields(relpath: str, name: str) -> dict[str, Any] | None:
+    """
+    程式檔裡 `名稱 = 某個 dataclass(欄位=值, …)` 的全部欄位，沒寫的用類別裡的預設值（跟 dataclasses.asdict 一樣），
+    不用 import 那個模組。不是這種寫法就回 None。
+    """
+    tree, values, _ = _top_level(relpath)
+    call = values.get(name)
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.args:
+        return None
+    cls = next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == call.func.id), None)
+    if cls is None:
+        return None
+    fields = [node for node in cls.body if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)]
+    given = {keyword.arg: keyword.value for keyword in call.keywords}
+    if None in given or set(given) - {field.target.id for field in fields}:
+        return None
+    try:
+        return {field.target.id: ast.literal_eval(given.get(field.target.id, field.value)) for field in fields}
+    except ValueError:   # 沒有預設值又沒給、或不是字面值
+        return None
+
+
+def _text_sha256(value: Any) -> str:
+    """提示詞、schema 的雜湊：跟 M5 比較／驗收開始時封存方法設定的算法一樣（work_order/real_compare._text_sha256），可以直接對照。"""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _version_line(output: str | None) -> str | None:
@@ -315,9 +406,82 @@ def _m2(run: Run, engine_choice: str | None = None) -> dict[str, Any]:
             "mock_model_version": f"{mock}（只給 Golden Case 固定假資料用，不是辨識流程的版本）"}
 
 
+def _m4_system_prompt(settings: dict[str, Any]) -> str | None:
+    """
+    M4 送給模型的系統提示詞：照 rag.system_prompt 的組法，用 rag.py 的規則常數自己組，不 import M4
+    （跟 M2 方案 A 一樣；tests/common/test_release_manifest.py 核對兩邊一樣）。不認得的提示詞版本回 None，不猜。
+    """
+    names = ("_RULES_V1", "_RULE4_V2", "_RULE_ZH_V2", "_RULE_NAMES_V3", "_RULES_V4")
+    rules_v1, rule4_v2, rule_zh, rule_names, rules_v4 = (_literal(M4_RAG, name) for name in names)
+    version = settings.get("prompt")
+    if version not in ("v1", "v2", "v3", "v4") or None in (rules_v1, rule4_v2, rule_zh, rule_names, rules_v4):
+        return None
+    rules = list(rules_v1)
+    if version in ("v2", "v3", "v4"):
+        rules[3] = rule4_v2
+        rules.append(rule_zh)
+    if version in ("v3", "v4"):
+        rules.append(rule_names)
+    if version == "v4":
+        rules += rules_v4
+    if settings.get("max_answer_chars"):
+        rules.append(f"答案要精簡：answer 最多 {settings['max_answer_chars']} 個字（不含引用標記），"
+                     "只寫回答問題需要的重點與必要的安全前置條件，不要重述問題。")
+    numbered = "\n".join(f"{number}. {rule}" for number, rule in enumerate(rules, start=1))
+    return f"你是企業內部維修知識查證模組，只能根據本次 evidence pack 中的核准文件片段回答。\n\n規則：\n{numbered}"
+
+
+def _m4_output_schema(settings: dict[str, Any]) -> dict[str, Any] | None:
+    """M4 送給模型的 JSON Schema：照 rag.answer_schema 的組法（ANSWER_SCHEMA 加上長度上限、寫成一段），不 import M4。"""
+    schema, pattern = _literal(M4_RAG, "ANSWER_SCHEMA"), _constant(M4_RAG, "SINGLE_PARAGRAPH_PATTERN")
+    if not isinstance(schema, dict) or not isinstance(pattern, str):
+        return None
+    answer, limit = schema["properties"]["answer"], settings.get("answer_max_length")
+    if limit:
+        answer["maxLength"] = limit
+    if settings.get("single_paragraph"):
+        if settings.get("length_in_pattern") and limit:
+            pattern = pattern.removesuffix("*$") + f"{{0,{limit}}}$"
+        answer["pattern"] = pattern
+    return schema
+
+
+def _m4_llm() -> dict[str, Any]:
+    """M4 交給模型的方式：正式設定 rag.DEFAULT_LLM_SETTINGS，和照這個設定送出的提示詞、JSON Schema 的雜湊。"""
+    settings = _dataclass_fields(M4_RAG, "DEFAULT_LLM_SETTINGS")
+    prompt = _m4_system_prompt(settings) if settings else None
+    schema = _m4_output_schema(settings) if settings else None
+    missing = "待補（rag.py 的{}讀不到，可能改名或改了組法；對照 rag.{} 更新這裡）"
+    return {"prompt_version": settings.get("prompt") if settings else missing.format("正式設定", "DEFAULT_LLM_SETTINGS"),
+            "prompt_sha256": _text_sha256(prompt) if prompt else missing.format("提示詞", "system_prompt"),
+            "output_schema_sha256": _text_sha256(schema) if schema else missing.format(" JSON Schema ", "answer_schema"),
+            "llm_settings": settings or missing.format("正式設定", "DEFAULT_LLM_SETTINGS")}
+
+
+def _quantization(model: str) -> str | None:
+    """exact tag 裡的量化（gemma4:12b-it-q4_K_M → Q4_K_M），寫成 ollama show 顯示的樣子；看不出來回 None。"""
+    match = re.search(r"[:-](q\d+(?:_[0-9a-z]+)*|fp16|bf16|f16|fp32|f32)$", model, re.IGNORECASE)
+    return match.group(1).upper() if match else None
+
+
+def _switch_log() -> dict[str, Any]:
+    """
+    有沒有換模（docs/09「LLM 放行」的 switch log）：llm.py 的模型和 digest 跟 docs/11 第 8.1 節選型定案的一樣就是沒換模、
+    沒有 switch log；不一樣（或讀不到選型紀錄）就要人填換模紀錄。
+    """
+    text = (ROOT / LLM_SELECTION).read_text(encoding="utf-8")
+    match = re.search(r"\*\*唯一 active model\*\*\s*\|\s*`([^`]+)`，digest `([0-9a-f]{64})`", text)
+    selection = f"{LLM_SELECTION} 第 8.1 節"
+    if match and match.groups() == (llm.ACTIVE_MODEL, llm.ACTIVE_DIGEST):
+        return {"switched": False, "selection": selection,
+                "log": "沒有換模：llm.py 的模型和 digest 跟選型定案的一樣，所以沒有 switch log"}
+    return {"switched": True if match else None, "selection": selection, "log": TODO}
+
+
 def _models(run: Run, ocr_engine: str | None = None) -> dict[str, Any]:
     m3 = json.loads((M3_ARTIFACTS / "model_manifest.json").read_text(encoding="utf-8"))
-    prompt = _constant("app/modules/work_order/agent.py", "SYSTEM_PROMPT")
+    prompt = _constant(M5_AGENT, "SYSTEM_PROMPT")
+    schema = _literal(M5_AGENT, "OUTPUT_SCHEMA")
     return {
         "m1": {"method": "規則（M1 不用 LLM，docs/11 第 8 節）",
                "rule_version": _constant("app/modules/intake/draft.py", "RULE_VERSION"),
@@ -336,14 +500,21 @@ def _models(run: Run, ocr_engine: str | None = None) -> dict[str, Any]:
         "m4": {"baseline_version": _constant("app/modules/knowledge/router.py", "BASELINE_VERSION"),
                "chunker_version": _constant("app/modules/knowledge/ingest/chunker.py", "CHUNKER_VERSION"),
                "glossary_version": _constant("app/modules/knowledge/glossary.py", "GLOSSARY_VERSION"),
-               "retrieval": "看 rag 這一節"},
+               "retrieval": "看 rag 這一節",
+               **_m4_llm()},
         "m5": {"rules_version": _constant("app/modules/work_order/baseline.py", "RULES_VERSION"),
                "state_machine_version": _constant("app/modules/work_order/router.py", "RULES_VERSION"),
-               "prompt_version": _constant("app/modules/work_order/agent.py", "PROMPT_VERSION"),
-               "wording_guard_version": _constant("app/modules/work_order/agent.py", "WORDING_GUARD_VERSION"),
-               "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else "待補"},
-        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST, "used_by": list(llm.NUM_PREDICT),   # 共用介面准用模型的地方
-                "runtime": "Ollama（版本看 environment.runtimes.ollama）"},
+               "prompt_version": _constant(M5_AGENT, "PROMPT_VERSION"),
+               "wording_guard_version": _constant(M5_AGENT, "WORDING_GUARD_VERSION"),
+               "prompt_sha256": _text_sha256(prompt) if prompt else "待補",
+               "output_schema_sha256": _text_sha256(schema) if schema else "待補（agent.py 的 OUTPUT_SCHEMA 讀不到，可能改名或不是字面值）"},
+        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST,   # model 是 exact tag
+                "quantization": _quantization(llm.ACTIVE_MODEL) or "待補（exact tag 看不出量化，用 ollama show 查）",
+                "used_by": list(llm.NUM_PREDICT),   # 共用介面准用模型的地方
+                "runtime": "Ollama（版本看 environment.runtimes.ollama）",
+                "switch_log": _switch_log(),
+                "prompt_schema_hashes": "M4、M5 的 prompt_sha256、output_schema_sha256 跟 M5 比較／驗收封存的方法設定同一套算法"
+                                        "（work_order/real_compare.method_settings），可以直接對照"},
     }
 
 

@@ -5,6 +5,7 @@ Release manifest｜測試（docs/06 第 10 節：每個可展示版本建立 rel
 - 檔案的 SHA-256 跟檔案本身一樣；資料集任何一個檔案改了，雜湊就會變
 - 這台電腦沒裝或沒開的工具（Docker、Ollama、Tesseract…）寫「待補」，不會當掉；要人判斷的寫「待填」
 - M2 的版本照 M2 同一批版本常數組出來，跟改良版實際組的一樣；mock-v0 只是 Golden Case 假資料的版本（組長 2026-10-11 選方案 A：不 import M2，另加測試防兩邊不一致）
+- LLM 放行（docs/09）：exact tag、digest、量化、有沒有換模；M4、M5 送給模型的提示詞和 JSON Schema 雜湊跟程式實際用的一樣（同樣不 import 模組）
 - 不放任何密鑰：.env 裡的值不會出現在清單裡
 - 正式版本的清單寫好就不能覆蓋；draft- 開頭的可以重新產生
 
@@ -12,7 +13,9 @@ Release manifest｜測試（docs/06 第 10 節：每個可展示版本建立 rel
     pytest tests/common/test_release_manifest.py -q
 """
 
+import dataclasses
 import hashlib
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -95,6 +98,90 @@ def test_m1_ai_demo_page_is_recorded_apart_from_the_formal_flow(manifest):
     # 用模型的地方照共用介面的名單（M4、M5、整合頁摘要、M1 對照頁）；清單不另外寫死 m1_demo（test_ai_demo 守著只有展示頁用）
     assert manifest["models"]["llm"]["used_by"] == list(llm.NUM_PREDICT)
     assert {"m4", "m5", "web", "m1_demo"} == set(manifest["models"]["llm"]["used_by"])
+
+
+# ---------- LLM 放行（docs/09：exact tag、digest、量化、prompt、schema 與 switch log 寫進清單） ----------
+
+def text_sha256(value):
+    """提示詞、schema 的雜湊，跟 M5 比較／驗收封存方法設定的算法一樣（work_order/real_compare._text_sha256）。"""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_m4_records_the_prompt_and_schema_it_sends(manifest):
+    """M4 送給模型的系統提示詞和 JSON Schema（正式設定 DEFAULT_LLM_SETTINGS）：版本、雜湊跟程式實際用的一樣。"""
+    from app.modules.knowledge import rag
+    m4 = manifest["models"]["m4"]
+    assert m4["prompt_version"] == rag.DEFAULT_LLM_SETTINGS.prompt
+    assert m4["prompt_sha256"] == text_sha256(rag.system_prompt(rag.DEFAULT_LLM_SETTINGS)) == text_sha256(rag.SYSTEM_PROMPT)
+    assert m4["output_schema_sha256"] == text_sha256(rag.answer_schema(rag.DEFAULT_LLM_SETTINGS))
+    assert m4["llm_settings"] == dataclasses.asdict(rag.DEFAULT_LLM_SETTINGS)
+
+
+def test_m5_records_the_output_schema_hash(manifest):
+    """M5 送給模型的 JSON Schema（agent.OUTPUT_SCHEMA）雜湊跟程式實際用的一樣；提示詞的雜湊照舊。"""
+    from app.modules.work_order import agent
+    m5 = manifest["models"]["m5"]
+    assert m5["prompt_sha256"] == text_sha256(agent.SYSTEM_PROMPT)
+    assert m5["output_schema_sha256"] == text_sha256(agent.OUTPUT_SCHEMA)
+
+
+def test_prompt_and_schema_hashes_can_be_checked_against_sealed_runs(manifest):
+    """跟 M5 比較、鎖定驗收開始時封存的方法設定（real_compare.method_settings）同一套算法，清單的值可以直接對照。"""
+    from app.modules.work_order import real_compare
+    sealed = real_compare.method_settings(None)
+    assert manifest["models"]["m5"]["prompt_sha256"] == sealed["m5_system_prompt_sha256"]
+    assert manifest["models"]["m5"]["output_schema_sha256"] == sealed["m5_output_schema_sha256"]
+    assert manifest["models"]["m4"]["prompt_sha256"] == sealed["m4_system_prompt_sha256"]
+    assert manifest["models"]["m4"]["llm_settings"] == sealed["m4_llm_settings"]
+
+
+def test_prompt_and_schema_hashes_follow_the_source(monkeypatch):
+    """雜湊是從程式檔讀出來算的，不是寫死的：規則改一個字就變；讀不到就寫「待補」，不當掉、不猜。"""
+    before = release_manifest.build("draft-test", "組長", run=only_git)["models"]
+    real = release_manifest._literal
+
+    def edited(relpath, name):
+        value = real(relpath, name)
+        if name == "_RULES_V4":
+            return [*value[:-1], value[-1] + "（改過）"]
+        if name == "OUTPUT_SCHEMA":
+            value["properties"]["suggested_title"]["maxLength"] = 81
+        return value
+
+    monkeypatch.setattr(release_manifest, "_literal", edited)
+    after = release_manifest.build("draft-test", "組長", run=only_git)["models"]
+    assert after["m4"]["prompt_sha256"] != before["m4"]["prompt_sha256"]
+    assert after["m4"]["output_schema_sha256"] == before["m4"]["output_schema_sha256"]
+    assert after["m5"]["output_schema_sha256"] != before["m5"]["output_schema_sha256"]
+
+    monkeypatch.setattr(release_manifest, "_literal", lambda relpath, name: None)
+    missing = release_manifest.build("draft-test", "組長", run=only_git)["models"]
+    assert missing["m4"]["prompt_sha256"].startswith("待補")
+    assert missing["m4"]["output_schema_sha256"].startswith("待補")
+    assert missing["m5"]["output_schema_sha256"].startswith("待補")
+
+
+def test_llm_records_the_quantization_of_the_exact_tag(manifest):
+    """量化寫成 Ollama 顯示的樣子（ollama show 的 quantization：Q4_K_M），從 exact tag 讀；看不出來就寫「待補」。"""
+    assert manifest["models"]["llm"]["quantization"] == "Q4_K_M"
+    assert release_manifest._quantization("qwen3.5:9b-q4_K_M") == "Q4_K_M"
+    assert release_manifest._quantization("llama3:8b-instruct-q8_0") == "Q8_0"
+    assert release_manifest._quantization("gemma4:12b") is None
+
+
+def test_llm_states_there_was_no_model_switch(manifest):
+    """llm.py 的模型和 digest 跟 docs/11 第 8.1 節選型定案的一樣：清單寫明沒換模、所以沒有 switch log。"""
+    switch = manifest["models"]["llm"]["switch_log"]
+    assert switch["switched"] is False
+    assert "沒有換模" in switch["log"] and "docs/11" in switch["selection"]
+
+
+def test_llm_switch_needs_a_log_when_the_model_differs_from_the_selection(monkeypatch):
+    """模型跟選型定案的不一樣（換過模）：要人填 switch log，不能寫成沒換模。"""
+    monkeypatch.setattr(llm, "ACTIVE_DIGEST", "0" * 64)
+    switch = release_manifest.build("draft-test", "組長", run=only_git)["models"]["llm"]["switch_log"]
+    assert switch["switched"] is True and switch["log"] == release_manifest.TODO
 
 
 def test_every_module_dataset_is_listed_with_a_hash(manifest):
