@@ -130,7 +130,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [x] release manifest 的 Git、資料、模型、文件、索引、容器與環境版本完整。（10/18 `releases/v1.0-rc2/manifest.yaml`：產生器補 LLM 欄位（#129）後在 main `db842c2` 產生，待補 0、待填 0；M4 提示詞版本／雜湊、M4 與 M5 的 schema 雜湊、量化、換模紀錄都有，用真模組重算、跟 Ollama 實際 digest／量化、10/17 M5 鎖定驗收封存的方法設定比對全部一致；32 個檔案雜湊重算一致。`v1.0-rc1` 清單缺這些欄位，照留不改）
 - [x] M4、M5 的 active model full digest 已鎖定且兩模組一致（G4 確認時若改用備用模型或 fallback，以最終結果為準）；M1 的 deterministic fallback 版本已寫入 manifest；10/25 後禁止換模。（v1.0-rc1、v1.0-rc2 清單 `models.llm.digest` 完整 64 碼、M4／M5 同一個；M1 rule／baseline／LINE 規則版本已寫入）
 - [x] 真實 LINE 與本機備援均驗收；LINE 中沒有公司機密。（10/18：真 LINE 與斷網備援都實測過、LINE 只送案件代碼／狀態／內部連結，見 G4 與 docs/09「LINE 備援」「LINE 隱私」）
-- [ ] Mac 有完整離線資產、可回復 tag 與第二份受控備份。（10/18：離線資產齊、tag `v1.0-rc1` 已建；第二份備份在本機做好並核對（逐檔雜湊、三個資料庫試還原），**Google Drive 待上傳／待核對**，核對完才勾）
+- [ ] Mac 有完整離線資產、可回復 tag 與第二份受控備份。（10/18：離線資產齊、tag `v1.0-rc1`、`v1.0-rc2` 已建；第二份備份在本機做好並核對（逐檔雜湊、三個資料庫試還原；含兩個 tag 的 git bundle），**Google Drive 待上傳／待核對**，核對完才勾）
 - [x] P0＝0、P1＝0；所有已知 P2 有 owner 與是否修復的決定。（v1.0-rc1 清單 `p1_p2`：P0 0、P1 0、P2 0；共用 llm.py 網址錯誤 #124 已修）
 - [ ] 建立 `feature-freeze-2026-10-25` tag。
 
