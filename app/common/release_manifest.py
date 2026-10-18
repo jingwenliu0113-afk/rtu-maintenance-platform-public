@@ -9,7 +9,8 @@ Release manifest（docs/06 第 10 節；docs/08 G4、G5；共用，組長）
 
 - 能自動算的由程式算：Git、檔案的 SHA-256、資料集、模型、這台電腦和工具的版本
 - 產生時沒裝或沒開的工具（Docker、Ollama…）寫「待補（…）」，在正式 Mac 開好後重新產生
-- 要人判斷的寫「待填」：已知限制、P1／P2、rollback 對應的版本、測試報告位置
+- 要人判斷的寫「待填」：已知限制、P1／P2、rollback 對應的版本、測試報告位置、CI 的實際執行連結（受測版本）
+- 正式版本記「預定 tag」：git.commit 是產生清單時的來源版本，tag 在清單合併到 main 之後建在合併的 commit 上
 - 不放任何密鑰：不讀 .env 的值
 - 模組的模型、索引定好之後，在 _models()、_rag() 補上（要先跟組長說）
 """
@@ -44,7 +45,7 @@ TODO = "待填"
 TAIPEI = ZoneInfo("Asia/Taipei")
 _RELEASE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 HEADER = ("# Release manifest（docs/06 第 10 節），由 python -m app.common.release_manifest 產生；算出來的雜湊不要手改。\n"
-          "# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置）；"
+          "# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置、CI 執行連結）；"
           "「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。\n"
           "# 不放任何密鑰。\n")
 
@@ -384,6 +385,10 @@ def build(release_id: str, created_by: str, run: Run = run_command, now: datetim
     """ocr_engine：M2 用哪個讀字引擎（tesseract／paddle）；沒給就看環境變數 RTU_OCR_ENGINE（跟伺服器啟動時一樣）。"""
     check_release_id(release_id)
     git = _git(run)
+    if not release_id.startswith("draft-"):
+        git = {**git, "planned_tag": release_id,
+               "tag_note": f"{str(git['commit'])[:7]} 是產生清單時的來源版本；tag {release_id} 在這份清單合併到 main 之後，"
+                           f"建在合併的 commit 上（還沒建之前 tag 是 null）"}
     return {
         "release": {"release_id": release_id, "status": "draft" if release_id.startswith("draft-") else "release",
                     "created_at": (now or datetime.now(TAIPEI)).isoformat(timespec="seconds"),
@@ -395,7 +400,8 @@ def build(release_id: str, created_by: str, run: Run = run_command, now: datetim
         "models": _models(run, ocr_engine),
         "rag": _rag(),
         "environment": _environment(run),
-        "tests": {"ci": f"GitHub Actions「契約測試」：看 commit {str(git['commit'])[:7]} 的自動檢查",
+        # 產生清單的 commit 不一定跑過 GitHub 檢查：填實際的執行連結和受測版本（組長複查 #127）
+        "tests": {"ci": TODO,
                   "reports": {"golden_case": TODO, "contract": TODO, "integration": TODO, "e2e": TODO}},
         "known_limitations": TODO,
         "p1_p2": TODO,
