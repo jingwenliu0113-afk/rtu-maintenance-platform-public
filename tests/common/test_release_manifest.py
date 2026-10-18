@@ -92,7 +92,9 @@ def test_m1_ai_demo_page_is_recorded_apart_from_the_formal_flow(manifest):
         name: prompt.sha256 for name, prompt in gemma_offline.PROMPTS.items()}
     assert demo["schema"]["sha256"] == sha256(gemma_offline.SCHEMA_FILE.relative_to(ROOT))
     assert manifest["models"]["m1"]["method"].startswith("規則")
-    assert manifest["models"]["llm"]["used_by"] == ["m4", "m5", "m1_demo"]
+    # 用模型的地方照共用介面的名單（M4、M5、整合頁摘要、M1 對照頁）；清單不另外寫死 m1_demo（test_ai_demo 守著只有展示頁用）
+    assert manifest["models"]["llm"]["used_by"] == list(llm.NUM_PREDICT)
+    assert {"m4", "m5", "web", "m1_demo"} == set(manifest["models"]["llm"]["used_by"])
 
 
 def test_every_module_dataset_is_listed_with_a_hash(manifest):

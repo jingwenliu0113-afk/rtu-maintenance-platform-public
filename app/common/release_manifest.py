@@ -341,7 +341,7 @@ def _models(run: Run, ocr_engine: str | None = None) -> dict[str, Any]:
                "prompt_version": _constant("app/modules/work_order/agent.py", "PROMPT_VERSION"),
                "wording_guard_version": _constant("app/modules/work_order/agent.py", "WORDING_GUARD_VERSION"),
                "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else "待補"},
-        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST, "used_by": ["m4", "m5", "m1_demo"],
+        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST, "used_by": list(llm.NUM_PREDICT),   # 共用介面准用模型的地方
                 "runtime": "Ollama（版本看 environment.runtimes.ollama）"},
     }
 
