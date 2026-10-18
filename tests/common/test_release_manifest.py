@@ -225,6 +225,23 @@ def test_items_people_decide_start_as_todo(manifest):
     assert all(value == release_manifest.TODO for value in manifest["tests"]["reports"].values())
 
 
+
+def test_ci_evidence_is_left_for_real_run_links(manifest):
+    """產生清單的 commit 不一定有 GitHub 檢查（例如只多一個結果檔）：CI 要人填實際的執行連結和受測版本，
+    不能寫「看這個 commit 的自動檢查」（組長複查 #127）。"""
+    assert manifest["tests"]["ci"] == release_manifest.TODO
+
+
+def test_release_records_planned_tag_and_source_commit():
+    """正式版本：tag 是合併之後才建，清單記「預定 tag」，並說明 git.commit 是產生清單時的來源版本（組長複查 #127）。"""
+    release = release_manifest.build("v9.9-test", "組長", run=only_git)
+    assert release["git"]["planned_tag"] == "v9.9-test"
+    assert release["git"]["commit"][:7] in release["git"]["tag_note"] and "來源版本" in release["git"]["tag_note"]
+
+
+def test_draft_has_no_planned_tag(manifest):
+    assert "planned_tag" not in manifest["git"] and "tag_note" not in manifest["git"]
+
 # ---------- 不放密鑰 ----------
 
 def test_no_secret_values_end_up_in_the_manifest(monkeypatch):
