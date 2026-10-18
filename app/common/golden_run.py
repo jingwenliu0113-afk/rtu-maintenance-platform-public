@@ -77,7 +77,7 @@ class Run:
         except ValueError:  # 整合頁是網頁，不是 JSON
             body = None
         body = body if isinstance(body, dict) else {}
-        # docs/08 G4 E2E 報告要列 trace ID：成功回應有 request_id（稽核紀錄記的也是它），錯誤回應另有 trace_id
+        # docs/08 G4 E2E 報告要列 trace ID：成功回應有 request_id，錯誤回應另有 trace_id
         self.steps.append({"step": step, "name": name, "seconds": seconds, "status_code": response.status_code,
                            "request_id": body.get("request_id"), "trace_id": body.get("trace_id")})
         return response

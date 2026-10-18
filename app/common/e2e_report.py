@@ -4,7 +4,8 @@ E2E 測試報告（docs/08 G4「第一次完整 E2E 測試報告列出耗時、�
 把 golden_run 的結果檔（reports/golden_case/<電腦>-<時間>.json）整理成 Markdown：
 - 每一步：負責模組與負責人（照 tasks/README.md 的分工）、耗時、HTTP 狀態、trace ID
 - 各模組耗時加總；失敗點：沒過的檢查、在哪一步、誰負責、那一步的 trace ID
-trace ID：錯誤回應有 trace_id 就用它；成功回應用 request_id（稽核紀錄 audit_logs 記的也是 request_id，可以回頭查）。
+trace ID：錯誤回應有 trace_id 就用它；成功回應用 request_id（建立案件、工單狀態轉移等步驟，稽核紀錄 audit_logs 存的是同一個；
+有些步驟的回應另外產生新的 request_id，不一定查得到稽核紀錄）。
 整合頁是網頁，沒有 ID。10/18 以前的結果檔沒記 ID，照實寫「舊結果沒有記」。
 
     python -m app.common.e2e_report reports/golden_case/<結果>.json --out reports/e2e/<報告>.md
@@ -43,7 +44,7 @@ def render(report: dict[str, Any]) -> str:
     llm = report.get("llm") or {}
     lines = [f"# E2E 測試報告：Golden Case（{str(report.get('run_at', ''))[:10]}）", "",
              "> 由 `python -m app.common.e2e_report` 從 golden_run 結果檔產生（docs/08 G4）。trace ID：錯誤回應用 `trace_id`，"
-             "成功回應用 `request_id`（稽核紀錄 audit_logs 記的也是它）；整合頁是網頁，沒有 ID。", "",
+             "成功回應用 `request_id`；整合頁是網頁，沒有 ID。", "",
              f"- 結果：**{'通過' if ok else '沒過'}（{passed}／{len(checks)} 項檢查）**",
              f"- 時間：{report.get('run_at')}；總耗時 {report.get('total_seconds')} 秒",
              f"- 受測 commit：`{str(report.get('git_commit', ''))[:7]}`；案件 `{report.get('case_id')}`",
