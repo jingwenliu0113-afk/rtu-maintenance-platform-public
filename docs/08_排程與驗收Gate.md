@@ -111,7 +111,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [x] `reporter`、`supervisor`、`technician` 的權限與畫面正確。（各模組 tests 的角色測試、`tests/e2e` 的 403／401 檢查、整合頁只給主管與稽核；10/10 Mac 瀏覽器走 Golden 第 2 步）
 - [x] 低品質圖片、缺欄位、低信心／未知故障、RAG 無證據皆安全 fallback。（10/11：M1 缺欄位 NEEDS_INFORMATION、M3 低信心 needs_human_review、M4 無證據拒答（10/11 Golden Q-041）、M2 低品質 needs_recapture（#63；10/11 Mac 讀 Golden 模糊照片要求重拍）；M2 寫進 evidence 表後，e2e 的反例要再跑一次）
 - [x] 未授權核准、非法狀態轉移、重複 request 被拒絕並留下 audit log。（M5 `tests/test_state_machine.py`、`test_router.py`；`app/common/audit.py`＋資料庫 trigger 禁改刪）
-- [ ] 模型、索引、文件、seed 與 migration 可由 release manifest 定位。
+- [x] 模型、索引、文件、seed 與 migration 可由 release manifest 定位。（10/18 `releases/v1.0-rc1/manifest.yaml`：commit、migration 001～010 與 seed 雜湊、資料集、M1～M5 模型與版本、M4 索引 rtu-kb-v2-8b27bab2、OpenAPI、環境與工具版本；待補 0、待填 0）
 - [x] 整合頁顯示單一 `case_id`、時間線、各模組證據、人工核准與結案結果。（`/demo/cases/{case_id}`，`tests/common/test_integration_page.py`；10/10 加案件 AI 摘要 #67、#70）
 - [ ] 第一次完整 E2E 測試報告列出耗時、失敗點、trace ID 與 owner。
 - [x] 依 `11` 第 7 節，用 M4、M5 各自不重疊的 locked test 與完整 endpoint 完成模型確認（M1 不使用 LLM），且正式 Mac 連跑 10 次 Golden Case；模型切換只可依預先排名與 switch log 執行。（10/11：M4 locked test 10/10 跑完、六項達標（#76）；M5 locked test、正式 Mac 連跑 10 次 Golden 還沒做）（10/11 23:18：正式 Mac 斷網連跑 Golden 10 次，10／10 通過，M4、M5 每次都用 Gemma；剩 M5 的 locked test）（→ 10/17：M5 鎖定組 9 案比較、完整 20 案鎖定驗收各只跑一次，Gemma 第一次合格 9／9、改用模板 0、量測項目通過，沒有換模（`app/modules/work_order/REPORT.md` 4.1、5.3，#118）。正式成績的版本沒做到 docs/05 第 10.2 節低信心措辭，10/18 #122 已合併防護 `m5-wording-guard-v2`，只用 development／合成資料驗證，沒有新的鎖定組成績。M1 正式流程仍不用 LLM；#121 的 AI 對照頁是獨立展示頁）
