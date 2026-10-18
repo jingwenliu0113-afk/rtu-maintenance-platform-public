@@ -27,6 +27,7 @@ docker compose up -d --wait
 | 用案件代碼打開 | http://127.0.0.1:8000/demo/intake?case_code=案件代碼 | LINE 回覆和狀態通知裡的連結。案件「需要補充資料」時，報修者本人直接在這頁補 |
 | LINE 模擬器 | http://127.0.0.1:8000/demo/intake/line-simulator | 模擬 LINE 的「開始報修」「查詢」；看收到的狀態通知、按「送出待送通知」（主管或 Demo 管理） |
 | 評估頁 | http://127.0.0.1:8000/demo/intake/evaluation | 規則版的指標（只算 development＋validation） |
+| AI 對照展示 | http://127.0.0.1:8000/demo/intake/ai-demo | 展示用：同一段文字規則版和 Gemma 並排（見下面「AI 對照展示」）；不寫入正式資料 |
 
 API 在 http://127.0.0.1:8000/docs 的「M1 報修受理」。
 
@@ -73,7 +74,7 @@ M5 改案件狀態時，會在共用的 `notifications` 表放一筆待送的通
 
 ## AI 對照展示（獨立頁，不是正式流程；組長 2026-10-10 定案）
 
-同一段報修文字，**規則版**（正式流程用的 rule-v1）和 **Gemma 4** 各抽一次欄位，並排給人看。頁面（士軒）只呼叫這一個函式：
+同一段報修文字，**規則版**（正式流程用的 rule-v1）和 **Gemma 4** 各抽一次欄位，並排給人看。頁面在 `/demo/intake/ai-demo`（任何 Demo 帳號；例子都是自己編的句子），只呼叫這一個函式：
 
 ```python
 from app.modules.intake.experiments import ai_demo

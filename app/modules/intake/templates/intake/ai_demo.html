@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}M1 AI 對照展示｜RTU 維運平台{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-baseline gap-2 mb-3">
+  <h1 class="h4 mb-0">M1 AI 對照展示</h1>
+  <span class="small text-body-secondary">同一段報修文字，規則版和 Gemma 各抽一次欄位並排。</span>
+  <a class="small ms-auto" href="/demo/intake">回到報修頁</a>
+</div>
+
+<div class="alert alert-warning small" role="note">
+  <strong>展示用，不寫入正式資料。</strong>{{ notice }}
+  Gemma 的結果只是候選，不會回填報修草稿、不會送進 M5；評估成績請看 REPORT 的離線比較。
+</div>
+
+<form method="post" action="/demo/intake/ai-demo" id="ai-demo-form" class="border rounded p-3 mb-3">
+  <label class="form-label" for="ai-demo-text">報修文字（一段，最多 {{ max_chars }} 字）</label>
+  <textarea class="form-control mb-2" id="ai-demo-text" name="text" rows="3" maxlength="{{ max_chars }}"
+            placeholder="例如：桃園一廠的 RTU-03 從昨天晚上開始送風不冷。">{{ text }}</textarea>
+  <div class="small text-body-secondary mb-1">自己編的例子（不是資料集的內容），按一下填進上面：</div>
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    {% for sample in samples %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-sample="{{ sample.text }}">{{ sample.label }}</button>
+    {% endfor %}
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-3">
+    <div class="btn-group" role="group" aria-label="提示詞版本">
+      {% for key, label in prompts.items() %}
+      <input type="radio" class="btn-check" name="prompt" id="prompt-{{ key }}" value="{{ key }}"{% if key == prompt %} checked{% endif %}>
+      <label class="btn btn-sm btn-outline-primary" for="prompt-{{ key }}">{{ label }}</label>
+      {% endfor %}
+    </div>
+    <button type="submit" class="btn btn-primary" id="ai-demo-submit">兩邊各抽一次</button>
+    <span class="small text-body-secondary d-none" id="ai-demo-waiting" role="status">Gemma 處理中，大約要 20 秒，請稍等…</span>
+  </div>
+</form>
+
+{% if error %}
+<div class="alert alert-danger" role="alert">{{ error }}</div>
+{% endif %}
+
+{% if result %}
+{% set ai = result.ai %}
+<section id="ai-demo-result" class="mb-4">
+  <h2 class="h6">結果</h2>
+  <p class="small text-body-secondary mb-2">報修文字：<span class="pre-wrap">{{ result.text }}</span>（訊息時間 {{ sent_at }}，換算「今天、昨天」用）</p>
+  {% if ai.status == "unavailable" %}
+  <div class="alert alert-secondary small" role="status">
+    <strong>AI 未啟動</strong>：{{ ai.error.message }}。下面只有規則版的結果；要看 Gemma，先在這台電腦開本機模型（Ollama）再按一次。
+  </div>
+  {% elif ai.status == "invalid" %}
+  <div class="alert alert-secondary small" role="status">
+    <strong>Gemma 這次的輸出不合格，沒有採用</strong>：{{ ai.error.message }}
+    {% if ai.error.details %}<ul class="mb-0">{% for item in ai.error.details[:5] %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+    {% if ai.raw_output %}<details class="mt-1"><summary>模型原始輸出</summary><pre class="small mb-0 pre-wrap">{{ ai.raw_output }}</pre></details>{% endif %}
+  </div>
+  {% endif %}
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead>
+        <tr>
+          <th>欄位</th>
+          <th>規則版（正式流程，{{ result.rule.version }}）</th>
+          <th>Gemma 候選（展示，提示詞 {{ ai.prompt }}）</th>
+        </tr>
+      </thead>
+      <tbody{% if ai.status == "ok" %} data-ai-fields="true"{% endif %}>
+        {% for row in rows %}
+        <tr{% if row.different %} data-different="true" class="table-warning"{% endif %}>
+          <th scope="row" class="fw-normal">{{ row.label }}{% if row.different %} <span class="badge text-bg-warning">不一樣</span>{% endif %}</th>
+          <td>{{ row.rule }}</td>
+          <td>{% if ai.status == "ok" %}{{ row.ai }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <th scope="row" class="fw-normal">下一個追問</th>
+          <td>{{ result.rule.next_question or "（不用再問）" }}</td>
+          <td>{% if ai.status == "ok" %}{{ ai.next_question or "（不用再問）" }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+        </tr>
+        <tr>
+          <th scope="row" class="fw-normal">花多久</th>
+          <td>{{ "%.2f"|format(result.rule.processing_ms) }} 毫秒</td>
+          <td>{% if ai.processing_ms is not none %}{{ "%.1f"|format(ai.processing_ms / 1000) }} 秒{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="row g-3 small">
+    <div class="col-md-6">
+      <div class="fw-semibold">規則版還缺的欄位</div>
+      {% if missing %}<div>{{ missing|join("、") }}</div>{% else %}<div class="text-body-secondary">沒有</div>{% endif %}
+    </div>
+    <div class="col-md-6">
+      <div class="fw-semibold">Gemma 被檢查擋下、改成沒填的值</div>
+      {% if ai.rejected %}<ul class="mb-1">{% for item in ai.rejected %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% else %}<div class="text-body-secondary">{% if ai.status == "ok" %}沒有{% else %}—{% endif %}</div>{% endif %}
+      <div class="text-body-secondary">模型 {{ model_name }}；檢查跟離線比較一樣（名冊、時間格式、原文依據）</div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<script>
+/* 範例按鈕填進文字框；送出後按鈕停用、顯示等待（Gemma 一次大約 20 秒）。內容都用 value / textContent，不當成 HTML。 */
+(() => {
+  'use strict';
+  const form = document.getElementById('ai-demo-form');
+  const text = document.getElementById('ai-demo-text');
+  for (const button of form.querySelectorAll('[data-sample]')) {
+    button.addEventListener('click', () => { text.value = button.dataset.sample; text.focus(); });
+  }
+  form.addEventListener('submit', () => {
+    document.getElementById('ai-demo-submit').disabled = true;
+    document.getElementById('ai-demo-waiting').classList.remove('d-none');
+  });
+})();
+</script>
+{% endblock %}
