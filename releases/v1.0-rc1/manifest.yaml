@@ -1,0 +1,268 @@
+# Release manifest（docs/06 第 10 節），由 python -m app.common.release_manifest 產生；算出來的雜湊不要手改。
+# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置）；「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。
+# 不放任何密鑰。
+release:
+  release_id: v1.0-rc1
+  status: release
+  created_at: '2026-10-18T14:32:44+08:00'
+  created_by: 組長
+git:
+  commit: 86e215f3028bd98ba60356bec73f570b9d7828ed
+  tag: null
+  uncommitted_changes: false
+api:
+  openapi:
+    path: docs/openapi.json
+    sha256: 72f825ec55a32aaf564c72635d7b8831f7bfb61b1855c9fdeee1c974afc4a689
+database:
+  migration_revision: 010_m5_suggestion_reviews.sql
+  migrations:
+  - path: db/migrations/001_core_tables.sql
+    sha256: 367c65a8bae5ee8183646a99e898fd58366526ed2aa33bc6998acde30cb0ec86
+  - path: db/migrations/002_audit_order_and_idempotency.sql
+    sha256: ac2a6874b913aea3ef1b33058b7d0e7beed0f9f097a76e9f606cb94a907b6222
+  - path: db/migrations/003_m5_decision_suggestions.sql
+    sha256: a85076170f9f41c954e7814baf1a48936f5624ca5c56df0ae50889a56718d3c4
+  - path: db/migrations/004_case_code_masters_answers_notifications.sql
+    sha256: b7f921e1148f305927a47a95aad7e5a3cb3aa61ebbc2b7942d76f51b285b7da5
+  - path: db/migrations/005_m4_knowledge_index.sql
+    sha256: 4705d89057e86fa474b4d893d7dfb4e86f8dd28423939caed3972b7cdebe6472
+  - path: db/migrations/006_m4_chunk_embeddings.sql
+    sha256: 909ff27afc3ac35dd0c5334fc0c90bb38302d9deca4336de86a12e2d5153ff68
+  - path: db/migrations/007_m1_intake.sql
+    sha256: b84f8b85434a6853855b74443ce0412691cd7db20b272a0a68c2deb5af6eae25
+  - path: db/migrations/008_m2_evidence_reviews.sql
+    sha256: 94b4f3b4fdd7f7edbcadba032881eaa2a8afb1abe62c70d7e1bd9b8fe3ca9e05
+  - path: db/migrations/009_m2_evidence_current_recapture.sql
+    sha256: 019394b4abb30022a3d5c0d7c037bb1fcd3c189e96ead98675864406720b7a7f
+  - path: db/migrations/010_m5_suggestion_reviews.sql
+    sha256: abe632b754c9c2a9ff750ed93d0b3717f079b6747836247f817886d2e4ff458b
+  seed:
+    path: db/seed.sql
+    sha256: c7617e21915ba72424fb57a8c8ff9b60829213a9a79072a85035b601d8762b84
+  image: pgvector/pgvector:pg17
+  image_digest: pgvector/pgvector@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
+datasets:
+  release:
+    release_id: draft-v001
+    status: draft
+    path: data_factory/releases/draft-v001/release_manifest.json
+    sha256: af6a2c5372393148bc669cb636c645f4ee6f556ac0511dc1ea33936fb1cbc19c
+  modules:
+    m1:
+      path: data_factory/releases/draft-v001/m1
+      files: 1
+      sha256: 08bb83f0b0a727f2e9c6a684bc13dd2c30e72ecd3cc00571f49130f657513154
+    m2:
+      path: data_factory/releases/draft-v001/m2
+      files: 156
+      sha256: ea9e748f22a6f76782d693f623175bc55a33454f88c9766a40690a8f8681a03c
+    m3:
+      path: data_factory/releases/draft-v001/m3
+      files: 6
+      sha256: 88e76a9c4febdce379427251ddaa7d2536b4223f8be1a63889eb536b50ac899d
+    m4:
+      path: data_factory/releases/draft-v001/m4
+      files: 4
+      sha256: 93e2bfa14b26b4aa469e368b652083a139af952b7884cc3d456a193340e35ac8
+    m5:
+      path: data_factory/releases/draft-v001/m5
+      files: 1
+      sha256: c8329c59369925b29f006410574bfd2b7444f9b6e19077f9e3c0055988fe38d7
+  sources_and_licenses:
+  - path: data_factory/configs/dataset_plan.json
+    sha256: 5b5816442f287740ad27b8bee2a8f8f2da84bde303efd4f0d68585f9410b368a
+  - path: data_factory/sources/lbnl_manifest.json
+    sha256: 8defb34b6ac81759ee407e19c8a86db34636f3d975fea95f11a82967c67d2563
+  - path: data_factory/sources/trane_manifest.json
+    sha256: 21927b855f539bf71ee698ae6865c02de447b608b7df5496ac0e7836e2850d0b
+  - path: data_factory/releases/draft-v001/m3/source_request.json
+    sha256: 5e9b877f4b684cf6babbb09dd1b28dd6cb43ef1cafb02be5b96b50f9bc3c8f08
+  - path: data_factory/releases/draft-v001/m4/document_manifest.csv
+    sha256: 4300142fea54d54e8f16e44c340e1ef6d04707c144dd8430d9ed57b9d22b11fc
+  downloaded_data: M3 的 LBNL CSV、M4 的手冊 PDF 不進 git，各檔雜湊記在 m3/data_manifest.jsonl、m4/document_manifest.csv
+  golden_case:
+    path: fixtures/golden_case_001/golden_case.json
+    sha256: bd2aaf457fc34e7e3dfb8b72ef9302794938a0f16715e766b6676c5a4f6fb954
+models:
+  m1:
+    method: 規則（M1 不用 LLM，docs/11 第 8 節）
+    rule_version: rule-v1
+    baseline_version: fixed-order-baseline-v1
+    line_rules_version: line-rules-v1
+    ai_demo_page:
+      path: /demo/intake/ai-demo
+      note: 展示用，不是正式報修流程；用下面 llm 的同一個模型（module=m1_demo）
+      prompts:
+        v1:
+          path: evaluation/llm_bakeoff/prompts/m1.txt
+          sha256: 47f00c02b04cf70a8c994c09749b48503e3f3f9b9a855b81f93475182a311e93
+        v2:
+          path: app/modules/intake/experiments/prompts/m1_v2.txt
+          sha256: a5c0ee6ae7af87b1023b9780159c80d88a34622d50f18a194dc342cdb1f38e1e
+      schema:
+        path: evaluation/llm_bakeoff/schemas/m1.json
+        sha256: 5e6f2b07d4d2ecee01a7e3d993292c7808848eb460adc46d2fc44d582a750c13
+  m2:
+    ocr_method: improved
+    ocr_engine_selected: paddle
+    model_version: improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1
+    components:
+      screen: screen-v2
+      screen_fallback: screen-text-v1
+      quality: quality-v5p
+      preprocess: pre-v5
+      ocr_engine: paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1
+      reread: reread-none
+      text: text-v1
+      parser: regex-v2
+      gate: gate-v3
+      thresholds:
+        version: thr-e9b-1
+        selected_on: validation
+        file:
+          path: app/modules/evidence_ocr/improved_thresholds_paddle.json
+          sha256: e41ebb95cfe84a851bc9cc2db1da2c53c66a83152e2d05689604129a5b807cf1
+    paddle:
+      packages:
+        paddlepaddle: 3.3.1
+        paddleocr: 3.7.0
+        paddlex: 3.7.2
+      models:
+        detection:
+          name: PP-OCRv6_small_det
+          folder: ~/.paddlex/official_models/PP-OCRv6_small_det
+          files: 18
+          sha256: 310ae536bc553a5def3158d9b6c7dacf103f1c4550047d9017de549f8df19681
+        recognition:
+          name: PP-OCRv6_small_rec
+          folder: ~/.paddlex/official_models/PP-OCRv6_small_rec
+          files: 18
+          sha256: 45ff0a3c271315126b08ed7b8f2dfdbd04a0aef90d1137e526a6890e36e64a36
+      warmup: 伺服器啟動時兩個讀字器各讀兩次（paddle_engine.warm_up），結果在 /api/v1/health 的 data.ocr
+      environment_lock:
+        path: requirements-paddle-server.txt
+        sha256: 0f4e8c5a23926dc63355bd2c13dbd45065ca9d5f30ec703a93aca21b29b82ea9
+    fallback:
+      when: Paddle 出任何錯：整張照片改走 Tesseract 完整管線（點陣重辨識、Tesseract 的門檻）
+      model_version: improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+fallback+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5
+      thresholds:
+        version: thr-v5
+        selected_on: validation
+        file:
+          path: app/modules/evidence_ocr/improved_thresholds.json
+          sha256: ef4552ecf20c17b6690102f639da47c88d0eb393df6b35d5e82575d613a0a025
+    mock_model_version: mock-v0（只給 Golden Case 固定假資料用，不是辨識流程的版本）
+  m3:
+    model_version: rtu-fault-rf-v1.0.0
+    model:
+      path: app/modules/fault_analysis/artifacts/rf_model.pkl
+      sha256: 11f251b7c1a42c04c2fdcf53a61c6f059bbeb88d8701b432dec72a6a04e07943
+    rules:
+      path: app/modules/fault_analysis/artifacts/baseline_rules.json
+      sha256: 489e3b72a1363228aea7fdafaa5085df628bec2a7721480376be850aa937c2b4
+    model_manifest:
+      path: app/modules/fault_analysis/artifacts/model_manifest.json
+      sha256: 983ad464dce253ca5d0e30fe27ad8ee4d1a1ffd2da5b0bd66f39b18efb161d15
+  m4:
+    baseline_version: keyword-baseline-v1
+    chunker_version: chunker-v2
+    glossary_version: glossary-v1
+    retrieval: 看 rag 這一節
+  m5:
+    rules_version: rule-baseline-v1
+    state_machine_version: state-machine-v1
+    prompt_version: m5-agent-prompt-v2
+    wording_guard_version: m5-wording-guard-v2
+    prompt_sha256: 46224784aa3db3b0fddd07862f43ba5d84e91fdd9d3f32cf45a3c3c1d6419e40
+  llm:
+    model: gemma4:12b-it-q4_K_M
+    digest: 4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c
+    used_by:
+    - m4
+    - m5
+    - web
+    - m1_demo
+    runtime: Ollama（版本看 environment.runtimes.ollama）
+rag:
+  rag_manifest:
+    path: data_factory/releases/draft-v001/m4/rag_manifest.yaml
+    sha256: 7ca35aaf4a4fea9ffadc4789209e466832ba4c5e8edcfc5002d3c3511ce456da
+  corpus:
+    path: data_factory/releases/draft-v001/m4/document_manifest.csv
+    sha256: 4300142fea54d54e8f16e44c340e1ef6d04707c144dd8430d9ed57b9d22b11fc
+  documents:
+  - LBNL-RTU-DATASET-GUIDE-2022
+  - TRANE-PRECEDENT-OWNER-RT-SVU03L-EN
+  - TRANE-RELIATEL-SERVICE-RT-SVD03N-EN
+  index_version: rtu-kb-v2-8b27bab2
+  chunk_set_sha256: 4da87f59d2fb4c5bbd54268b1316b4a18101eb5fe2ad97bb9f5a02e62816ea05
+  extractor: poppler pdftotext 26.09.0
+  embedding:
+    model: BAAI/bge-m3
+    revision: 5617a9f61b028005a4858fdac845db406aefb181
+    license: MIT
+    files:
+      1_Pooling/config.json: e54c164a07274f2eb45bb724f54a79d1efcc90c41573887cd9a29aeee0597352
+      config.json: 26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa
+      config_sentence_transformers.json: 1eef72430e7194a1e59680e635aed81ffa083f05668dbc5bb1c56c04c0999c38
+      modules.json: 84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf
+      pytorch_model.bin: b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38
+      sentence_bert_config.json: eb9b44b13c0f52a3b3685c3b1cbdea1ba8b04bea123b98f61610048940776eb1
+      sentencepiece.bpe.model: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
+      special_tokens_map.json: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
+      tokenizer.json: 21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08
+      tokenizer_config.json: a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4
+    dim: 1024
+  reranker:
+    model: BAAI/bge-reranker-v2-m3
+    revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+    license: Apache-2.0
+    files:
+      config.json: 13dcd6c31d9fec9d1d8e158702072f62d7fa7d312a64b9fe057bec9a08cfe41a
+      model.safetensors: d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286
+      sentencepiece.bpe.model: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865
+      special_tokens_map.json: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835
+      tokenizer.json: 69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15
+      tokenizer_config.json: 7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4
+environment:
+  python: 3.13.9
+  platform: Darwin 27.0.1 arm64
+  mac_model: Mac16,8
+  requirements:
+    path: requirements.txt
+    sha256: 4f195c1729098c9802eb54c22a89190eb44aae1f176fa607ab2f646982cbf5c9
+  constraints:
+    path: constraints.txt
+    sha256: fa53eb0406f83408670b04c23c860242ee784992bce6a2c2df138b596ca689e0
+  runtimes:
+    docker: 29.8.2
+    ollama: ollama version is 0.40.3
+    tesseract: tesseract 5.5.3
+    pdftotext: pdftotext version 26.09.0
+tests:
+  ci: GitHub Actions「契約測試」：看 commit 86e215f 的自動檢查
+  reports:
+    golden_case: reports/golden_case/liujingwendeMacBook-Pro.local-20261018T142551.json（main 52a5727：#124、#125 合併後；Paddle 預設、本機 Gemma、全新資料庫，25 項全過、41.5 秒）；前一版 20261018T095441.json（#123）；斷網連跑 10 次 20261011T231838-x10.json
+    contract: tests/contract：GitHub Actions「契約測試」看這個 commit 的自動檢查；正式 Mac 完整測試 10/18 2584 passed、27 skipped、0 failed（commit 86e215f）；M5 20 案鎖定驗收另跑契約 137 passed（app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json）
+    integration: app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json（M5 20 案鎖定驗收，修正前版本）；app/modules/evidence_ocr/reports/acceptance_v002_run1/（M2 第二次獨立驗收）；10/18 最新 main 展示確認：M5 防護自編 9／9、M1 對照頁接真 Gemma（組長私人證據，不在 repo）
+    e2e: tests/e2e（自動檢查）；app/modules/evidence_ocr/reports/paddle_default_mac_2026-10-17/（Paddle 預設真流程）；10/18 真 LINE 結案通知與手機查詢通過、實際斷網後 LINE 模擬器→內部 Web→結案 19／19（docs/09「LINE 備援」，#125；證據在組長私人資料夾）
+known_limitations:
+- M1：正式流程是規則版，holdout macro-F1 0.726、亂填率 9.1%、提交完整率 50% 三項未達門檻；#121 的 Gemma 對照頁只是展示，不寫入正式資料
+- M2：首次正式驗收四項未達；第二次獨立驗收（Paddle 預設）七項達標，但只有 30 張小批次、照片早於方法固定；第一次辨識就失敗時不能直接人工輸入
+- M3：規則版 macro-F1 0.423、Random Forest 0.365，未達 0.70（照實報告，不改門檻）
+- M4：只有 3 份公開手冊
+- M5：20 案鎖定驗收量測項目通過，但正式成績屬於沒有措辭防護的版本（提示詞 v2），沒做到 docs/05 第 10.2 節；低信心措辭防護 m5-wording-guard-v2 10/18 合併（#122），只用 development／合成資料驗證，沒有加上防護後的鎖定組成績；AI 版沒有比規則版少改；38 份審核是 AI 協助、由組長確認
+- M1 的安全事件和抽不出欄位的紀錄沒有寫進 audit_logs
+- LINE 只送案件代碼、狀態和內部連結；手機用 4G 打不開內部連結（127.0.0.1）
+- 真 LINE 要用臨時通道（cloudflared）接到只放行 Webhook 的閘道：Mac 重開或通道關掉網址就會變，展示前要重開通道、換 Webhook 並用手機確認
+- 速度只代表正式 Mac（Mac16,8、Ollama 0.40.3）
+p1_p2:
+  checked_at: '2026-10-18'
+  p0: 0
+  p1: 0
+  p2: []
+  fixed:
+  - 共用 llm.py：OLLAMA_URL 寫錯時沒有包成 LLMUnavailable、健康檢查會出錯 → 已修（#124）
+  open_prs: '#126（docs/09 兩格打勾，只改文件）'
+rollback_release: v1.0-rc1 是第一個正式展示版本，沒有前一版 tag；回復＝第二份受控備份 RTU第二份備份_20261018_1424（本機 ~/RTU第二份備份、組長的 Google Drive：git bundle、資料庫 dump、原圖、離線資產、環境；不含 .env）照備份裡的還原說明還原。之後 v1.0-demo 的 rollback 寫 v1.0-rc1
