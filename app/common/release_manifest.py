@@ -38,6 +38,7 @@ RELEASES_DIR = ROOT / "releases"
 DATA_RELEASE = ROOT / "data_factory" / "releases" / "draft-v001"
 M3_ARTIFACTS = ROOT / "app" / "modules" / "fault_analysis" / "artifacts"
 M2_DIR = "app/modules/evidence_ocr"
+M1_EXPERIMENTS = ROOT / "app" / "modules" / "intake" / "experiments"
 PADDLE_LOCK = "requirements-paddle-server.txt"   # M2 Paddle 伺服器環境的完整版本清單（組長 10/16）
 TODO = "待填"
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -320,7 +321,13 @@ def _models(run: Run, ocr_engine: str | None = None) -> dict[str, Any]:
         "m1": {"method": "規則（M1 不用 LLM，docs/11 第 8 節）",
                "rule_version": _constant("app/modules/intake/draft.py", "RULE_VERSION"),
                "baseline_version": _constant("app/modules/intake/baseline.py", "BASELINE_VERSION"),
-               "line_rules_version": _constant("app/modules/intake/router.py", "LINE_VERSION")},
+               "line_rules_version": _constant("app/modules/intake/router.py", "LINE_VERSION"),
+               # 獨立展示頁（#121）：規則版與 Gemma 並排，不寫入正式資料；提示詞、輸出格式的雜湊頁面會再核對
+               "ai_demo_page": {"path": "/demo/intake/ai-demo",
+                                "note": "展示用，不是正式報修流程；用下面 llm 的同一個模型（module=m1_demo）",
+                                "prompts": {"v1": file_entry(ROOT / "evaluation/llm_bakeoff/prompts/m1.txt"),
+                                            "v2": file_entry(M1_EXPERIMENTS / "prompts" / "m1_v2.txt")},
+                                "schema": file_entry(ROOT / "evaluation/llm_bakeoff/schemas/m1.json")}},
         "m2": _m2(run, ocr_engine),
         "m3": {"model_version": m3.get("model_version"), "model": file_entry(M3_ARTIFACTS / "rf_model.pkl"),
                "rules": file_entry(M3_ARTIFACTS / "baseline_rules.json"),
@@ -332,8 +339,9 @@ def _models(run: Run, ocr_engine: str | None = None) -> dict[str, Any]:
         "m5": {"rules_version": _constant("app/modules/work_order/baseline.py", "RULES_VERSION"),
                "state_machine_version": _constant("app/modules/work_order/router.py", "RULES_VERSION"),
                "prompt_version": _constant("app/modules/work_order/agent.py", "PROMPT_VERSION"),
+               "wording_guard_version": _constant("app/modules/work_order/agent.py", "WORDING_GUARD_VERSION"),
                "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest() if prompt else "待補"},
-        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST, "used_by": ["m4", "m5"],
+        "llm": {"model": llm.ACTIVE_MODEL, "digest": llm.ACTIVE_DIGEST, "used_by": list(llm.NUM_PREDICT),   # 共用介面准用模型的地方
                 "runtime": "Ollama（版本看 environment.runtimes.ollama）"},
     }
 

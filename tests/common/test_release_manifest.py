@@ -77,6 +77,26 @@ def test_llm_is_the_selected_model_with_full_digest(manifest):
     assert manifest["models"]["llm"]["digest"] == llm.ACTIVE_DIGEST and len(llm.ACTIVE_DIGEST) == 64
 
 
+def test_m5_records_the_wording_guard_version(manifest):
+    """M5 低信心措辭防護（docs/05 第 10 節第 2 點；#122）的版本要寫進清單，跟程式的常數一樣。"""
+    from app.modules.work_order import agent
+    assert manifest["models"]["m5"]["wording_guard_version"] == agent.WORDING_GUARD_VERSION
+
+
+def test_m1_ai_demo_page_is_recorded_apart_from_the_formal_flow(manifest):
+    """M1 獨立 AI 對照頁（#121）：用同一個選定模型，提示詞和輸出格式的檔案雜湊跟頁面核對的一樣；正式報修流程仍是規則。"""
+    from app.modules.intake.experiments import gemma_offline
+    demo = manifest["models"]["m1"]["ai_demo_page"]
+    assert demo["path"] == "/demo/intake/ai-demo"
+    assert {name: entry["sha256"] for name, entry in demo["prompts"].items()} == {
+        name: prompt.sha256 for name, prompt in gemma_offline.PROMPTS.items()}
+    assert demo["schema"]["sha256"] == sha256(gemma_offline.SCHEMA_FILE.relative_to(ROOT))
+    assert manifest["models"]["m1"]["method"].startswith("規則")
+    # 用模型的地方照共用介面的名單（M4、M5、整合頁摘要、M1 對照頁）；清單不另外寫死 m1_demo（test_ai_demo 守著只有展示頁用）
+    assert manifest["models"]["llm"]["used_by"] == list(llm.NUM_PREDICT)
+    assert {"m4", "m5", "web", "m1_demo"} == set(manifest["models"]["llm"]["used_by"])
+
+
 def test_every_module_dataset_is_listed_with_a_hash(manifest):
     modules = manifest["datasets"]["modules"]
     assert set(modules) == {"m1", "m2", "m3", "m4", "m5"}
