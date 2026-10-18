@@ -4,7 +4,8 @@
 - 只用選型決定的唯一模型 gemma4:12b-it-q4_K_M，digest 要跟選型時一樣；不自動換成別的模型
 - 呼叫設定跟選型時一樣（temperature 0、固定 seed、context 8192、不開 thinking、用 JSON Schema 限制輸出）
 - 只連這台電腦（127.0.0.1），案件內容不會送出去
-- 模型沒開、連不上、沒安裝、版本不對 → LLMUnavailable（模組改用固定規則／模板）
+- 模型沒開、連不上、沒安裝、版本不對、.env 的 OLLAMA_URL 格式寫錯 → LLMUnavailable（模組改用固定規則／模板）；
+  錯誤訊息不帶網址原文
 - 輸出不是 JSON、不符合 schema、想呼叫工具 → LLMOutputInvalid；只做一次「外觀修復」，不補欄位
 - M1 選型後正式流程走規則版，module="m1" 不能用模型；M1 AI 對照展示頁（組長 2026-10-10，獨立頁、不是正式流程）
   用 module="m1_demo"：同一個模型與設定，輸出上限是 M1 選型時的 512
@@ -17,6 +18,8 @@
 import json
 import os
 import socket
+import traceback
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -161,6 +164,88 @@ def test_ollama_url_setting_must_also_be_local(monkeypatch):
     monkeypatch.setenv("OLLAMA_URL", "http://10.0.0.8:11434")
     with pytest.raises(ValueError):
         llm.OllamaTransport()
+
+
+# ---------- .env 的 OLLAMA_URL 寫錯（10/18 P2：#121 觀察）：當成模型不能用，錯誤內容不帶網址 ----------
+
+# (寫錯的網址, 只會出現在網址裡的那一段)：都是假的網址，不會連到真的模型
+BAD_OLLAMA_URLS = [
+    ("http://127.0.0.1:11x34", "11x34"),                         # 埠號不是數字
+    ("http://127.0.0.1:11434 x", "11434 x"),                     # 埠號後面多打了字
+    ("http://127.0.0.1:11434/ollama api", "ollama api"),         # 網址裡有空白
+]
+
+
+def not_in_error(error, marker):
+    """錯誤訊息和整段錯誤紀錄（伺服器紀錄會印的樣子）都不能帶到網址原文。"""
+    assert marker not in str(error) and marker not in error.message
+    assert marker not in "".join(traceback.format_exception(error)), "錯誤紀錄不能帶到 .env 的設定值"
+
+
+@pytest.mark.parametrize("url, marker", BAD_OLLAMA_URLS)
+def test_bad_ollama_url_setting_raises_unavailable(monkeypatch, url, marker):
+    """OLLAMA_URL 格式寫錯：跟連不上一樣丟 LLMUnavailable（模組改用固定規則／模板），不是其他意外的錯誤。"""
+    monkeypatch.setenv("OLLAMA_URL", url)
+    with pytest.raises(llm.LLMUnavailable) as error:
+        generate(None)
+    assert error.value.code == "LLM_UNAVAILABLE"
+    assert error.value.retryable is True
+    not_in_error(error.value, marker)
+
+
+@pytest.mark.parametrize("url, marker", BAD_OLLAMA_URLS)
+def test_bad_ollama_url_setting_health_says_unavailable(monkeypatch, url, marker):
+    """OLLAMA_URL 格式寫錯：健康檢查不出錯，模型狀態是 unavailable，回應也不帶網址。"""
+    from app.main import app
+
+    monkeypatch.setenv("OLLAMA_URL", url)
+    assert llm.status() == "unavailable"
+    response = TestClient(app).get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json()["data"]["model"] == "unavailable"
+    assert marker not in response.text
+
+
+@pytest.mark.parametrize("url, marker", BAD_OLLAMA_URLS)
+def test_bad_ollama_url_setting_m5_uses_the_rule_template(monkeypatch, url, marker):
+    """M5（真的走共用介面，不用假的模型）：改用規則版的固定模板，標示「AI 無法使用」；紀錄裡不帶網址。"""
+    from app.modules.work_order import agent
+
+    def record(record_type, version, data):
+        return {"record_type": record_type, "id": str(uuid4()), "version": version, "data": data}
+
+    monkeypatch.setenv("OLLAMA_URL", url)
+    suggestion = agent.suggest(
+        record("intake", "intake-v1", {"site_code": "TPE-01", "asset_id": "RTU-03", "asset_description": None,
+                                       "symptom_summary": "二樓出風口的風是熱的", "impact_level": "medium",
+                                       "safety_concern": False}),
+        record("fault_analysis", "rtu-fault-v1.0.0", {"label": "oa_damper_stuck", "confidence": 0.87,
+                                                       "low_confidence": False}),
+        record("knowledge_answer", "rtu-kb-v1.0.0", {"answer": None, "answer_status": "insufficient_evidence",
+                                                     "refusal_reason": "找不到核准文件"}))
+    assert (suggestion["method"], suggestion["fallback_used"]) == ("rule_baseline", True)
+    assert suggestion["warning_codes"][-1] == "llm_unavailable"
+    assert [attempt["error"] for attempt in suggestion["agent_trace"]] == ["LLM_UNAVAILABLE"] * 2
+    assert marker not in json.dumps(suggestion, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("url, marker", BAD_OLLAMA_URLS)
+def test_bad_ollama_url_setting_m4_uses_the_template(monkeypatch, url, marker):
+    """M4（真的走共用介面，不用假的模型）：沒有模型整理的答案，改成固定說明＋原文段落；紀錄裡不帶網址。"""
+    from app.modules.knowledge import rag
+    from app.modules.knowledge.retrieval import Hit
+
+    hit = Hit(chunk_id="DOC-p001-c01", document_id="DOC", document_title="測試手冊", document_version="v1",
+              page=1, printed_page=1, section="Damper", excerpt="", score=0.9)
+    retrieved = rag.Retrieved(phrases=[], hint_phrases=[], hits=[hit], texts={hit.chunk_id: "Damper check"},
+                              top_score=0.9, candidates=1)
+    monkeypatch.setenv("OLLAMA_URL", url)
+    result = rag.answer("風門要檢查什麼？", retrieved, "rtu-kb-v2-test")
+    assert (result["answer_status"], result["answer"]) == ("insufficient_evidence", None)
+    assert (result["data"]["fallback_used"], result["data"]["fallback_reason"]) == (True, "llm_unavailable")
+    assert result["data"]["llm"]["error_code"] == "LLM_UNAVAILABLE"
+    assert [item["id"] for item in result["evidence"]] == ["DOC-p001-c01"]
+    assert marker not in json.dumps(result, ensure_ascii=False)
 
 
 # ---------- 輸出不合格 ----------
