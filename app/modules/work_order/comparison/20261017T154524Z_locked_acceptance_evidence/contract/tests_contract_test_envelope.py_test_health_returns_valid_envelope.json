@@ -1,0 +1,42 @@
+{
+  "nodeid": "tests/contract/test_envelope.py::test_health_returns_valid_envelope",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/v1/health",
+      "actor": null,
+      "idempotency_key": null,
+      "body": null,
+      "status": 200,
+      "response": {
+        "request_id": "b3cb23ae-b848-403b-8bd4-5db46b20b844",
+        "case_id": null,
+        "module": "common",
+        "status": "success",
+        "data": {
+          "service": "ok",
+          "database": "ok",
+          "model": "ok",
+          "assets": "ok",
+          "ocr": {
+            "engine": "tesseract"
+          }
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "skeleton-v0",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:33.545857Z"
+      },
+      "ms": 26.708,
+      "states_after": null
+    }
+  ],
+  "final": null,
+  "outcome": "passed"
+}

@@ -1,0 +1,1764 @@
+{
+  "nodeid": "tests/contract/test_review_permissions.py::test_review_without_login_returns_401",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/demo/session",
+      "actor": "supervisor_a",
+      "idempotency_key": null,
+      "body": {
+        "account_id": "supervisor_a"
+      },
+      "status": 200,
+      "response": {
+        "request_id": "50ce9902-ab71-4473-b5be-93a816d1c51f",
+        "case_id": null,
+        "module": "common",
+        "status": "success",
+        "data": {
+          "actor_id": "supervisor_a",
+          "role": "supervisor",
+          "display_name": "主管 A"
+        },
+        "confidence": null,
+        "evidence": [],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "demo-login-v1",
+        "processing_ms": 0,
+        "created_at": "2026-10-17T15:45:34.141175Z"
+      },
+      "ms": 1.274,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d",
+            "state": "PENDING_ANALYSIS",
+            "version": 1
+          }
+        ],
+        "work_orders": []
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cases/5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d/fault-analyses",
+      "actor": "supervisor_a",
+      "idempotency_key": "16aa89d1-5e7b-4b1d-947a-2cb0ecc7d84d",
+      "body": {
+        "telemetry_dataset_id": "lbnl-rtu-experimental-v1",
+        "telemetry_window_id": "review-permission-test",
+        "observations": [
+          {
+            "timestamp": "2021-04-06T12:00:00-04:00",
+            "outdoor_air_temp_c": 22.0,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.9,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:01:00-04:00",
+            "outdoor_air_temp_c": 22.01,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.91,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:02:00-04:00",
+            "outdoor_air_temp_c": 22.02,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.919999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:03:00-04:00",
+            "outdoor_air_temp_c": 22.03,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.93,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:04:00-04:00",
+            "outdoor_air_temp_c": 22.04,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.939999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:05:00-04:00",
+            "outdoor_air_temp_c": 22.05,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.95,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:06:00-04:00",
+            "outdoor_air_temp_c": 22.06,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.959999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:07:00-04:00",
+            "outdoor_air_temp_c": 22.07,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.97,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:08:00-04:00",
+            "outdoor_air_temp_c": 22.08,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.979999999999997,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:09:00-04:00",
+            "outdoor_air_temp_c": 22.09,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 21.99,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:10:00-04:00",
+            "outdoor_air_temp_c": 22.1,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.0,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:11:00-04:00",
+            "outdoor_air_temp_c": 22.11,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.009999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:12:00-04:00",
+            "outdoor_air_temp_c": 22.12,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.02,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:13:00-04:00",
+            "outdoor_air_temp_c": 22.13,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.029999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:14:00-04:00",
+            "outdoor_air_temp_c": 22.14,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.04,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:15:00-04:00",
+            "outdoor_air_temp_c": 22.15,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.049999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:16:00-04:00",
+            "outdoor_air_temp_c": 22.16,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.06,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:17:00-04:00",
+            "outdoor_air_temp_c": 22.17,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.07,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:18:00-04:00",
+            "outdoor_air_temp_c": 22.18,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.08,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:19:00-04:00",
+            "outdoor_air_temp_c": 22.19,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.09,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:20:00-04:00",
+            "outdoor_air_temp_c": 22.2,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.099999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:21:00-04:00",
+            "outdoor_air_temp_c": 22.21,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.11,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:22:00-04:00",
+            "outdoor_air_temp_c": 22.22,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.119999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:23:00-04:00",
+            "outdoor_air_temp_c": 22.23,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.13,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:24:00-04:00",
+            "outdoor_air_temp_c": 22.24,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.139999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:25:00-04:00",
+            "outdoor_air_temp_c": 22.25,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.15,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:26:00-04:00",
+            "outdoor_air_temp_c": 22.26,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.16,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:27:00-04:00",
+            "outdoor_air_temp_c": 22.27,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.169999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:28:00-04:00",
+            "outdoor_air_temp_c": 22.28,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.18,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:29:00-04:00",
+            "outdoor_air_temp_c": 22.29,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.189999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:30:00-04:00",
+            "outdoor_air_temp_c": 22.3,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.2,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:31:00-04:00",
+            "outdoor_air_temp_c": 22.31,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.209999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:32:00-04:00",
+            "outdoor_air_temp_c": 22.32,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.22,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:33:00-04:00",
+            "outdoor_air_temp_c": 22.33,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.229999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:34:00-04:00",
+            "outdoor_air_temp_c": 22.34,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.24,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:35:00-04:00",
+            "outdoor_air_temp_c": 22.35,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.25,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:36:00-04:00",
+            "outdoor_air_temp_c": 22.36,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.259999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:37:00-04:00",
+            "outdoor_air_temp_c": 22.37,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.27,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:38:00-04:00",
+            "outdoor_air_temp_c": 22.38,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.279999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:39:00-04:00",
+            "outdoor_air_temp_c": 22.39,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.29,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:40:00-04:00",
+            "outdoor_air_temp_c": 22.4,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.299999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:41:00-04:00",
+            "outdoor_air_temp_c": 22.41,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.31,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:42:00-04:00",
+            "outdoor_air_temp_c": 22.42,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.32,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:43:00-04:00",
+            "outdoor_air_temp_c": 22.43,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.33,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:44:00-04:00",
+            "outdoor_air_temp_c": 22.44,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.34,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:45:00-04:00",
+            "outdoor_air_temp_c": 22.45,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.349999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:46:00-04:00",
+            "outdoor_air_temp_c": 22.46,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.36,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:47:00-04:00",
+            "outdoor_air_temp_c": 22.47,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.369999999999997,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:48:00-04:00",
+            "outdoor_air_temp_c": 22.48,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.38,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:49:00-04:00",
+            "outdoor_air_temp_c": 22.49,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.389999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:50:00-04:00",
+            "outdoor_air_temp_c": 22.5,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.4,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:51:00-04:00",
+            "outdoor_air_temp_c": 22.51,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.41,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:52:00-04:00",
+            "outdoor_air_temp_c": 22.52,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.419999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:53:00-04:00",
+            "outdoor_air_temp_c": 22.53,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.43,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:54:00-04:00",
+            "outdoor_air_temp_c": 22.54,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.439999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:55:00-04:00",
+            "outdoor_air_temp_c": 22.55,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.45,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:56:00-04:00",
+            "outdoor_air_temp_c": 22.56,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.459999999999997,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:57:00-04:00",
+            "outdoor_air_temp_c": 22.57,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.47,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:58:00-04:00",
+            "outdoor_air_temp_c": 22.58,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.479999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T12:59:00-04:00",
+            "outdoor_air_temp_c": 22.59,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.49,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:00:00-04:00",
+            "outdoor_air_temp_c": 22.6,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.5,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:01:00-04:00",
+            "outdoor_air_temp_c": 22.61,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.509999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:02:00-04:00",
+            "outdoor_air_temp_c": 22.62,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.52,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:03:00-04:00",
+            "outdoor_air_temp_c": 22.63,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.529999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:04:00-04:00",
+            "outdoor_air_temp_c": 22.64,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.54,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:05:00-04:00",
+            "outdoor_air_temp_c": 22.65,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.549999999999997,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:06:00-04:00",
+            "outdoor_air_temp_c": 22.66,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.56,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:07:00-04:00",
+            "outdoor_air_temp_c": 22.67,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.57,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:08:00-04:00",
+            "outdoor_air_temp_c": 22.68,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.58,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:09:00-04:00",
+            "outdoor_air_temp_c": 22.69,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.59,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:10:00-04:00",
+            "outdoor_air_temp_c": 22.7,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.599999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:11:00-04:00",
+            "outdoor_air_temp_c": 22.71,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.61,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:12:00-04:00",
+            "outdoor_air_temp_c": 22.72,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.619999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:13:00-04:00",
+            "outdoor_air_temp_c": 22.73,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.63,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:14:00-04:00",
+            "outdoor_air_temp_c": 22.74,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.639999999999997,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:15:00-04:00",
+            "outdoor_air_temp_c": 22.75,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.65,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:16:00-04:00",
+            "outdoor_air_temp_c": 22.76,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.66,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:17:00-04:00",
+            "outdoor_air_temp_c": 22.77,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.669999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:18:00-04:00",
+            "outdoor_air_temp_c": 22.78,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.68,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:19:00-04:00",
+            "outdoor_air_temp_c": 22.79,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.689999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:20:00-04:00",
+            "outdoor_air_temp_c": 22.8,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.7,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:21:00-04:00",
+            "outdoor_air_temp_c": 22.81,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.709999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:22:00-04:00",
+            "outdoor_air_temp_c": 22.82,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.72,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:23:00-04:00",
+            "outdoor_air_temp_c": 22.83,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.729999999999997,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:24:00-04:00",
+            "outdoor_air_temp_c": 22.84,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.74,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:25:00-04:00",
+            "outdoor_air_temp_c": 22.85,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.75,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:26:00-04:00",
+            "outdoor_air_temp_c": 22.86,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.759999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:27:00-04:00",
+            "outdoor_air_temp_c": 22.87,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.77,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:28:00-04:00",
+            "outdoor_air_temp_c": 22.88,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.779999999999998,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:29:00-04:00",
+            "outdoor_air_temp_c": 22.89,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.79,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:30:00-04:00",
+            "outdoor_air_temp_c": 22.9,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.799999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:31:00-04:00",
+            "outdoor_air_temp_c": 22.91,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.81,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:32:00-04:00",
+            "outdoor_air_temp_c": 22.92,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.82,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:33:00-04:00",
+            "outdoor_air_temp_c": 22.93,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.83,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:34:00-04:00",
+            "outdoor_air_temp_c": 22.94,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.84,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:35:00-04:00",
+            "outdoor_air_temp_c": 22.95,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.849999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:36:00-04:00",
+            "outdoor_air_temp_c": 22.96,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.86,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:37:00-04:00",
+            "outdoor_air_temp_c": 22.97,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.869999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:38:00-04:00",
+            "outdoor_air_temp_c": 22.98,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.88,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:39:00-04:00",
+            "outdoor_air_temp_c": 22.99,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.889999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:40:00-04:00",
+            "outdoor_air_temp_c": 23.0,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.9,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:41:00-04:00",
+            "outdoor_air_temp_c": 23.01,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.91,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:42:00-04:00",
+            "outdoor_air_temp_c": 23.02,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.919999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:43:00-04:00",
+            "outdoor_air_temp_c": 23.03,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.93,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:44:00-04:00",
+            "outdoor_air_temp_c": 23.04,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.939999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:45:00-04:00",
+            "outdoor_air_temp_c": 23.05,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.95,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:46:00-04:00",
+            "outdoor_air_temp_c": 23.06,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.959999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:47:00-04:00",
+            "outdoor_air_temp_c": 23.07,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.97,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:48:00-04:00",
+            "outdoor_air_temp_c": 23.08,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.979999999999997,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:49:00-04:00",
+            "outdoor_air_temp_c": 23.09,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 22.99,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:50:00-04:00",
+            "outdoor_air_temp_c": 23.1,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.0,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:51:00-04:00",
+            "outdoor_air_temp_c": 23.11,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.009999999999998,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:52:00-04:00",
+            "outdoor_air_temp_c": 23.12,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.02,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:53:00-04:00",
+            "outdoor_air_temp_c": 23.13,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.029999999999998,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:54:00-04:00",
+            "outdoor_air_temp_c": 23.14,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.04,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:55:00-04:00",
+            "outdoor_air_temp_c": 23.15,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.049999999999997,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:56:00-04:00",
+            "outdoor_air_temp_c": 23.16,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.06,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:57:00-04:00",
+            "outdoor_air_temp_c": 23.17,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.07,
+            "supply_air_temp_c": 12.4,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:58:00-04:00",
+            "outdoor_air_temp_c": 23.18,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.08,
+            "supply_air_temp_c": 12.5,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          },
+          {
+            "timestamp": "2021-04-06T13:59:00-04:00",
+            "outdoor_air_temp_c": 23.19,
+            "return_air_temp_c": 20.3,
+            "mixed_air_temp_c": 23.09,
+            "supply_air_temp_c": 12.6,
+            "oa_damper_command_pct": 100.0,
+            "fan_status": 1,
+            "cooling_call": 1,
+            "economizer_enabled": 1
+          }
+        ],
+        "source_evidence_ids": []
+      },
+      "status": 201,
+      "response": {
+        "request_id": "552fe532-0a34-46b6-98ea-b57771941200",
+        "case_id": "5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d",
+        "module": "rtu_fault_analysis",
+        "status": "success",
+        "data": {
+          "fault_analysis_id": "e642de7e-d57a-41fd-91a1-c83d690a8f68",
+          "analyzed_at": "2026-10-17T15:45:34.156912+00:00",
+          "telemetry_dataset_id": "lbnl-rtu-experimental-v1",
+          "telemetry_window_id": "review-permission-test",
+          "source_evidence_ids": [],
+          "label": "oa_damper_stuck",
+          "model_label": "oa_damper_stuck",
+          "low_confidence": false,
+          "abstention_reason": null,
+          "method": "rule_based",
+          "data_quality": {
+            "status": "warn",
+            "missing_ratio": 0.0,
+            "row_count": 120,
+            "rules_version": "quality-v4",
+            "issues": [
+              {
+                "code": "FIELD_CONSTANT",
+                "message": "回風溫度 在整個時窗沒有變化",
+                "severity": "warn",
+                "field": "return_air_temp_c"
+              }
+            ]
+          },
+          "class_probabilities": null,
+          "baseline": {
+            "label": "oa_damper_stuck",
+            "rule": "R1",
+            "version": "rule-baseline-v1"
+          },
+          "features": {
+            "damper_mean_pct": 100.0,
+            "damper_std_pct": 0.0,
+            "damper_range_pct": 0.0,
+            "damper_is_constant": 1.0,
+            "damper_at_min_position": 0.0,
+            "oa_minus_ra_c": 2.295,
+            "oa_fraction_measured": 0.9554,
+            "oa_fraction_residual": -0.0446,
+            "mixed_air_model_residual_c": -0.1,
+            "supply_minus_mixed_c": -9.995,
+            "supply_minus_mixed_no_cooling_c": -9.995,
+            "supply_minus_mixed_p10_c": -10.463,
+            "supply_minus_mixed_p90_c": -9.527,
+            "supply_air_std_c": 0.0816,
+            "cooling_ratio": 1.0,
+            "economizer_favorable_ratio": 0.0,
+            "damper_when_favorable_pct": -1.0,
+            "damper_when_unfavorable_pct": 100.0,
+            "damper_mixed_air_corr": 0.0,
+            "econ_should_open_ratio": 0.0,
+            "econ_should_close_ratio": 1.0,
+            "damper_min_when_should_open": -1.0,
+            "damper_open_when_should_close": 1.0
+          },
+          "feature_version": "features-v2",
+          "decision_trail": [],
+          "explanation_note": "以下為模型判斷依據，不是故障的因果證明",
+          "explanation": {
+            "method": "rule_thresholds",
+            "explains": "rule_baseline",
+            "explained_label": "oa_damper_stuck",
+            "rule_version": "rule-baseline-v1",
+            "limitations": [
+              "依據是規則實際比對的特徵與門檻，直接對應規則版的判斷；規則版沒有機率，不顯示信心。"
+            ]
+          },
+          "ai_comparison": {
+            "note": "AI 對照（第二意見）：正式判斷是規則版。locked test 上 AI macro-F1 0.365、規則版 0.423（REPORT 6.2），兩者都未達契約門檻 0.70；依 REPORT 6.1 第 5 條改用規則版；AI 的機率與依據只供主管參考，信心不是正式判斷的信心。",
+            "model_version": "rtu-fault-rf-v1.0.0",
+            "label": "oa_damper_stuck",
+            "confidence": 0.6766,
+            "class_probabilities": {
+              "normal": 0.3234,
+              "oa_damper_stuck": 0.6766,
+              "incorrect_economizer_setpoint": 0.0,
+              "supply_air_temperature_sensor_bias": 0.0
+            },
+            "top2": [
+              {
+                "label": "oa_damper_stuck",
+                "probability": 0.6766
+              },
+              {
+                "label": "normal",
+                "probability": 0.3234
+              }
+            ],
+            "abstained": false,
+            "abstention_kind": null,
+            "abstention_reason": null,
+            "evidence": [
+              {
+                "type": "model_feature",
+                "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:damper_open_when_should_close",
+                "source": "ai_comparison",
+                "feature": "damper_open_when_should_close",
+                "feature_name_zh": "外氣高於切換點時風門仍打開的比例",
+                "value": 1.0,
+                "direction": "supports",
+                "importance": 0.217,
+                "contribution": 0.217,
+                "summary": "外氣高於切換點時風門仍打開的比例 = 1.00，使校準前的模型更傾向判斷為「外氣風門卡住」"
+              },
+              {
+                "type": "model_feature",
+                "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:damper_at_min_position",
+                "source": "ai_comparison",
+                "feature": "damper_at_min_position",
+                "feature_name_zh": "外氣風門停在最小開度（10%）",
+                "value": 0.0,
+                "direction": "supports",
+                "importance": 0.1553,
+                "contribution": 0.1553,
+                "summary": "外氣風門停在最小開度（10%） = 0.00，使校準前的模型更傾向判斷為「外氣風門卡住」"
+              },
+              {
+                "type": "model_feature",
+                "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:damper_mean_pct",
+                "source": "ai_comparison",
+                "feature": "damper_mean_pct",
+                "feature_name_zh": "外氣風門平均開度",
+                "value": 100.0,
+                "direction": "supports",
+                "importance": 0.1243,
+                "contribution": 0.1243,
+                "summary": "外氣風門平均開度 = 100.00，使校準前的模型更傾向判斷為「外氣風門卡住」"
+              },
+              {
+                "type": "model_feature",
+                "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:supply_air_std_c",
+                "source": "ai_comparison",
+                "feature": "supply_air_std_c",
+                "feature_name_zh": "送風溫度變化量",
+                "value": 0.0816,
+                "direction": "opposes",
+                "importance": 0.0174,
+                "contribution": -0.0174,
+                "summary": "送風溫度變化量 = 0.08，使校準前的模型較不傾向判斷為「外氣風門卡住」"
+              }
+            ],
+            "explanation": {
+              "method": "tree_path_contributions",
+              "explains": "uncalibrated_random_forest",
+              "explained_label": "oa_damper_stuck",
+              "bias": 0.2516,
+              "uncalibrated_probability": 0.9671,
+              "calibrated_probability": 0.6766,
+              "uncalibrated_top_label": "oa_damper_stuck",
+              "same_class_before_and_after_calibration": true,
+              "limitations": [
+                "特徵貢獻是對校準前 Random Forest 的機率計算（bias＋各項貢獻＝校準前機率，可驗證），不是對畫面上校準後的機率；",
+                "校準（isotonic）會改變機率大小，也可能改變排第一的類別，所以貢獻加總不等於校準後的信心；",
+                "這些只是模型怎麼算出這個機率，不是故障的因果證明。"
+              ]
+            }
+          },
+          "reviews": [],
+          "audit_events": [
+            {
+              "action": "fault_analysis_create",
+              "actor_id": "supervisor_a",
+              "role": "supervisor",
+              "timestamp": "2026-10-17T15:45:34.173564+00:00",
+              "model_version": "rule-baseline-v1",
+              "fallback_used": false,
+              "label": "oa_damper_stuck",
+              "method": "rule_based",
+              "reason": null,
+              "decision_trail": []
+            }
+          ],
+          "latest_review_label": null
+        },
+        "confidence": null,
+        "evidence": [
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:rule:damper_is_constant",
+            "locator": null,
+            "score": null,
+            "source": "rule_baseline",
+            "rule_version": "rule-baseline-v1",
+            "feature": "damper_is_constant",
+            "feature_name_zh": "外氣風門整段時間完全不動",
+            "value": 1.0,
+            "direction": "supports",
+            "importance": 1.0,
+            "summary": "風門開度整段不動，平均 100.0%"
+          },
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:rule:supply_minus_mixed_no_cooling_c",
+            "locator": null,
+            "score": null,
+            "source": "rule_baseline",
+            "rule_version": "rule-baseline-v1",
+            "feature": "supply_minus_mixed_no_cooling_c",
+            "feature_name_zh": "未冷卻時送風與混合空氣溫差",
+            "value": -9.995,
+            "direction": "supports",
+            "importance": 1.0,
+            "summary": "未冷卻時送風減混合空氣溫度 -9.99°C（規則正常範圍 -5.0～1.5°C）"
+          },
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:rule:economizer_favorable_ratio",
+            "locator": null,
+            "score": null,
+            "source": "rule_baseline",
+            "rule_version": "rule-baseline-v1",
+            "feature": "economizer_favorable_ratio",
+            "feature_name_zh": "外氣比回風冷的時間比例",
+            "value": 0.0,
+            "direction": "opposes",
+            "importance": 1.0,
+            "summary": "外氣比回風冷的時間 0%，其中風門停在最小開度 0%"
+          },
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:damper_open_when_should_close",
+            "locator": null,
+            "score": null,
+            "source": "ai_comparison",
+            "feature": "damper_open_when_should_close",
+            "feature_name_zh": "外氣高於切換點時風門仍打開的比例",
+            "value": 1.0,
+            "direction": "supports",
+            "importance": 0.217,
+            "contribution": 0.217,
+            "summary": "外氣高於切換點時風門仍打開的比例 = 1.00，使校準前的模型更傾向判斷為「外氣風門卡住」"
+          },
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:damper_at_min_position",
+            "locator": null,
+            "score": null,
+            "source": "ai_comparison",
+            "feature": "damper_at_min_position",
+            "feature_name_zh": "外氣風門停在最小開度（10%）",
+            "value": 0.0,
+            "direction": "supports",
+            "importance": 0.1553,
+            "contribution": 0.1553,
+            "summary": "外氣風門停在最小開度（10%） = 0.00，使校準前的模型更傾向判斷為「外氣風門卡住」"
+          },
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:damper_mean_pct",
+            "locator": null,
+            "score": null,
+            "source": "ai_comparison",
+            "feature": "damper_mean_pct",
+            "feature_name_zh": "外氣風門平均開度",
+            "value": 100.0,
+            "direction": "supports",
+            "importance": 0.1243,
+            "contribution": 0.1243,
+            "summary": "外氣風門平均開度 = 100.00，使校準前的模型更傾向判斷為「外氣風門卡住」"
+          },
+          {
+            "type": "model_feature",
+            "id": "e642de7e-d57a-41fd-91a1-c83d690a8f68:supply_air_std_c",
+            "locator": null,
+            "score": null,
+            "source": "ai_comparison",
+            "feature": "supply_air_std_c",
+            "feature_name_zh": "送風溫度變化量",
+            "value": 0.0816,
+            "direction": "opposes",
+            "importance": 0.0174,
+            "contribution": -0.0174,
+            "summary": "送風溫度變化量 = 0.08，使校準前的模型較不傾向判斷為「外氣風門卡住」"
+          },
+          {
+            "type": "sensor_window",
+            "id": "lbnl-rtu-experimental-v1:review-permission-test",
+            "locator": "2021-04-06T12:00:00-04:00/2021-04-06T13:59:00-04:00",
+            "score": null
+          }
+        ],
+        "needs_human_review": false,
+        "warnings": [],
+        "model_version": "rule-baseline-v1",
+        "processing_ms": 15,
+        "created_at": "2026-10-17T15:45:34.174503Z"
+      },
+      "ms": 30.233,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d",
+            "state": "PENDING_ANALYSIS",
+            "version": 1
+          }
+        ],
+        "work_orders": []
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fault-analyses/e642de7e-d57a-41fd-91a1-c83d690a8f68/reviews",
+      "actor": null,
+      "idempotency_key": "6812e8a0-a6d8-4c74-a795-efedf9cabc3c",
+      "body": {
+        "review_label": "oa_damper_stuck",
+        "review_note": "現場確認風門卡在全開",
+        "actor_id": "supervisor_a"
+      },
+      "status": 401,
+      "response": {
+        "request_id": "13b943d9-9bb1-491d-a405-1fab3f4e2103",
+        "case_id": null,
+        "module": "common",
+        "status": "error",
+        "error": {
+          "code": "UNAUTHORIZED",
+          "message": "請先登入 Demo 帳號",
+          "details": {},
+          "retryable": false
+        },
+        "trace_id": "7301af30-c803-401f-9471-f5378d283771",
+        "created_at": "2026-10-17T15:45:34.182243Z"
+      },
+      "ms": 0.983,
+      "states_after": {
+        "cases": [
+          {
+            "case_id": "5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d",
+            "state": "PENDING_ANALYSIS",
+            "version": 1
+          }
+        ],
+        "work_orders": []
+      }
+    }
+  ],
+  "final": {
+    "cases": [
+      {
+        "case_id": "5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d",
+        "state": "PENDING_ANALYSIS",
+        "reporter_id": null,
+        "version": 1
+      }
+    ],
+    "work_orders": [],
+    "decision_suggestions": [],
+    "audit_events": [
+      {
+        "role": "supervisor",
+        "after": {
+          "label": "oa_damper_stuck",
+          "status": "success",
+          "confidence": null
+        },
+        "label": "oa_damper_stuck",
+        "action": "fault_analysis_create",
+        "before": null,
+        "method": "rule_based",
+        "reason": null,
+        "case_id": "5f85beb9-cf47-4d75-bb5b-57dc6d9c2a2d",
+        "actor_id": "supervisor_a",
+        "timestamp": "2026-10-17T15:45:34.173564+00:00",
+        "event_hash": "a981ce428eb8f3b09301c31f14550412096db099f05c690275532a6cf244d9b3",
+        "request_id": "61d397b6-7fd9-427c-ac3d-c43d52db1a8f",
+        "fallback_used": false,
+        "index_version": null,
+        "model_version": "rule-baseline-v1",
+        "previous_hash": null,
+        "audit_event_id": "20dd3e36-a717-4405-ba07-9ce9c53f2d30",
+        "correlation_id": "61d397b6-7fd9-427c-ac3d-c43d52db1a8f",
+        "decision_trail": [],
+        "evidence_versions": [],
+        "fault_analysis_id": "e642de7e-d57a-41fd-91a1-c83d690a8f68"
+      }
+    ]
+  },
+  "outcome": "passed"
+}

@@ -1,0 +1,9 @@
+{
+  "nodeid": "tests/contract/test_envelope.py::test_route_declares_shared_envelope[PATCH /api/v1/evidence/{evidence_id}/review]",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [],
+  "final": null,
+  "outcome": "passed"
+}

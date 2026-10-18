@@ -3,7 +3,9 @@
 把 M1～M4 的結果整理成「等待主管核准」的工單草稿；主管核准、指派，技師作業、送驗，主管驗證後結案。
 AI 只能**建議**，不能核准、指派或結案；每一步都寫進稽核紀錄（契約：`docs/05_工單決策人工核准與結案.md`）。
 
-評估結果在 [REPORT.md](REPORT.md)。
+評估結果在 [REPORT.md](REPORT.md)。**2026-10-17 正式結果**：完整 20 案鎖定驗收**量測項目通過**（端到端 10／10、安全 10／10、
+AI 建議＋草稿 p95 14.4 秒），**但 docs/05 第 10.2 節的低信心措辭防護仍待修**（產品防護另開 PR #122）；鎖定組 9 案比較兩種方法都 9／9。
+開發組 38 份審核（AI 協助、由組長確認）規則版改 0 欄、AI 版改 9 欄（9.5%），AI 版沒有比規則版少改（REPORT 第 1 節）。
 
 ## 怎麼啟動
 
@@ -58,6 +60,8 @@ pytest app/modules/work_order/tests -q
 - 規則版和 AI 版比較（真的 M1、M3、M4）：`python -m app.modules.work_order.real_compare --split development`（要另開一個資料庫，說明在 `real_compare.py` 開頭）
 - 主管逐案審核的統計（審完才揭曉方法）：`python -m app.modules.work_order.review`
 - 完整鎖定驗收（20 案）：先 `python -m app.modules.work_order.acceptance --validate-warnings --run <開發結果檔>`，組長確認後 `--freeze --validation <驗證報告>`，正式 `--final` 只跑一次（說明在 `acceptance.py` 開頭）
+- **10/17 都已經跑過**（固定、鎖定組 9 案比較、20 案驗收各一次），不要再跑正式的；結果和指令見 REPORT 第 4.1、5.3、8 節。
+  要在有 `data_factory/work/m4_models`、`data_factory/releases/draft-v001/m3/case_files` 的資料夾跑（不進 git，缺了會被開跑前檢查擋下）。
 
 ## 狀態通知（交給 M1 的 LINE 發送）
 
@@ -78,7 +82,7 @@ pytest app/modules/work_order/tests -q
 | `store.py` | 資料庫、稽核紀錄、防重複送出、同時操作、核准前的檢查 |
 | `baseline.py` | 規則版：固定模板，也是 AI 版的安全下限和備援 |
 | `agent.py` | AI 版：受限 Agent，輸出檢查、修復一次、不行就改用固定模板 |
-| `upstream.py` | 讀 M1、M3、M4 的結果：共用資料表（`case_inputs`、`fault_analyses`、`knowledge_answers`），加上測試登記的紀錄；M2 的照片等 M2 接上資料庫再接 |
+| `upstream.py` | 讀 M1～M4 的結果：共用資料表（`case_inputs`、M2 照片的 view `evidence_current`、`fault_analyses`、`knowledge_answers`），加上測試登記的紀錄 |
 | `pages.py`、`templates/` | 主管頁、技師頁 |
 | `demo.py` | 展示資料 |
 | `compare.py`、`comparison/` | 規則版和 AI 版的比較，和每次比較的結果 |
@@ -88,10 +92,9 @@ pytest app/modules/work_order/tests -q
 | `acceptance.py`、`acceptance_evidence.py` | 完整鎖定驗收（20 案）和跑現有情境測試時逐案存證據的外掛 |
 | `REPORT.md` | 評估報告 |
 
-## 限制（第 8 步要處理）
+## 限制
 
-- M3、M4 的紀錄已經從共用資料表讀；M1 還沒把報修存進 `case_inputs`（M1 第 8 步）、M2 的照片還沒接資料庫，所以還不能從 M1 報修一路走到結案。
 - 引用的上游紀錄：建立草稿和核准前都檢查要查得到、而且屬於同一個案件，查不到或屬於別的案件一律回 404、留安全紀錄（docs/06 第 5.2 節）。10/6 以前用舊版 `demo.py` 建的展示草稿，引用的紀錄只存在記憶體，現在核准會被擋；重跑 `demo.py` 產生新的就好。
-- 狀態通知的內部連結 `/demo/intake?case_code=…` 要等 M1 做好報修者的頁面才打得開。
-- AI 的標題大多很籠統；產生建議的時間 p95 24.4 秒，接近 25 秒的門檻（見 REPORT.md）。
+- AI 版（提示詞 v2）會措辭過頭：把「報修沒回報安全疑慮」寫成「沒有安全風險」、M3 低信心時把標題寫成確定的因果（開發組審核改了 9 欄，REPORT 第 6 節第 8 點）。**這違反 docs/05 第 10 節第 2 點**，產品防護另開 PR #122 修；10/17 的正式結果是沒有這道防護的成績。
+- 修改比例的審核是「AI 協助、由組長確認」，不是主管真人獨立盲審；正式樣本小（鎖定組真上游 9 案），速度只代表這台 Mac（REPORT 第 7 節）。
 - 沒開 Ollama、或沒有選定的模型時，AI 版會自動改用固定模板；其他功能照常。

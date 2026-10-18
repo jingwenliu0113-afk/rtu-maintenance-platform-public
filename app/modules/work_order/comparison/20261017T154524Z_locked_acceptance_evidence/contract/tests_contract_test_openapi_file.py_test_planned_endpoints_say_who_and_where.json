@@ -1,0 +1,9 @@
+{
+  "nodeid": "tests/contract/test_openapi_file.py::test_planned_endpoints_say_who_and_where",
+  "scenario_id": null,
+  "scenario_type": null,
+  "batch": "e347f6837128",
+  "requests": [],
+  "final": null,
+  "outcome": "passed"
+}
