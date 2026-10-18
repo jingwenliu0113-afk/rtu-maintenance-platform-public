@@ -107,7 +107,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 ### G4｜分工後第 3 週：第一次完整 E2E 與 Mac 驗證
 
 - [x] 正式 Mac 不連 5070 Ti／5080，獨立跑完 Golden Case。（10/11 `python -m app.common.golden_run`：真手冊索引、本機 Gemma、本機 Tesseract，五個模組同一個 case_id 走到 CLOSED，22 項全部通過、53 秒，結果 `reports/golden_case/liujingwendeMacBook-Pro.local-20261011T230030.json`；Golden 還是草稿，M2 第 3 步預期等閔暄確認）（→ 10/12：組長發現草稿漏傳說明和安全提醒、原本的檢查沒抓到；工具修正、新增兩項檢查後再跑一次 24 項全過 `reports/golden_case/liujingwendeMacBook-Pro.local-20261012T002119.json`）
-- [ ] 真實 LINE 入口跑通一次並交棒內部 Web；斷網後由本機 LINE 模擬器完成相同入口交棒，再由內部 Web 跑完整案件。
+- [x] 真實 LINE 入口跑通一次並交棒內部 Web；斷網後由本機 LINE 模擬器完成相同入口交棒，再由內部 Web 跑完整案件。（10/17 真 LINE 手機開始報修→內部 Web 接續；10/18 同一案件結案通知送到手機、手機查詢回已結案；10/18 13:35 斷網後模擬器→內部 Web→結案 19／19。證據見 docs/09「LINE 備援」）
 - [x] `reporter`、`supervisor`、`technician` 的權限與畫面正確。（各模組 tests 的角色測試、`tests/e2e` 的 403／401 檢查、整合頁只給主管與稽核；10/10 Mac 瀏覽器走 Golden 第 2 步）
 - [x] 低品質圖片、缺欄位、低信心／未知故障、RAG 無證據皆安全 fallback。（10/11：M1 缺欄位 NEEDS_INFORMATION、M3 低信心 needs_human_review、M4 無證據拒答（10/11 Golden Q-041）、M2 低品質 needs_recapture（#63；10/11 Mac 讀 Golden 模糊照片要求重拍）；M2 寫進 evidence 表後，e2e 的反例要再跑一次）
 - [x] 未授權核准、非法狀態轉移、重複 request 被拒絕並留下 audit log。（M5 `tests/test_state_machine.py`、`test_router.py`；`app/common/audit.py`＋資料庫 trigger 禁改刪）
@@ -129,7 +129,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 - [ ] OpenAPI、migration、seed、README、角色權限、audit log 均與 release 一致。
 - [ ] release manifest 的 Git、資料、模型、文件、索引、容器與環境版本完整。
 - [ ] M4、M5 的 active model full digest 已鎖定且兩模組一致（G4 確認時若改用備用模型或 fallback，以最終結果為準）；M1 的 deterministic fallback 版本已寫入 manifest；10/25 後禁止換模。
-- [ ] 真實 LINE 與本機備援均驗收；LINE 中沒有公司機密。
+- [ ] 真實 LINE 與本機備援均驗收；LINE 中沒有公司機密。（10/18：真 LINE 與斷網備援都實測過、LINE 只送案件代碼／狀態／內部連結，見 G4 與 docs/09「LINE 備援」「LINE 隱私」；G5 整體到 10/25 再一起勾）
 - [ ] Mac 有完整離線資產、可回復 tag 與第二份受控備份。
 - [ ] P0＝0、P1＝0；所有已知 P2 有 owner 與是否修復的決定。
 - [ ] 建立 `feature-freeze-2026-10-25` tag。
