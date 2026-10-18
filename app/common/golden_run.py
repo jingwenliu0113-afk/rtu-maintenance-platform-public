@@ -9,7 +9,8 @@ Golden Case 完整流程｜正式 Mac 用真的素材跑一次（docs/08 G4：�
   M3 規則版正式判斷＋AI 第二意見；
 - M4 用正式索引（真的手冊）＋Gemma 整理答案，問題帶 M3 的分析（跟主管頁一樣）；
 - M5 用 Gemma 產生建議（AI 版，不能用時自動改模板，會記下來），再照建議建草稿、核准、指派、作業、送驗、結案。
-每一步記處理時間，結果寫進 reports/golden_case/<電腦>-<時間>.json；全部通過回 0，有沒過的回 1。
+每一步記處理時間、HTTP 狀態和 request_id／trace_id，結果寫進 reports/golden_case/<電腦>-<時間>.json；全部通過回 0，有沒過的回 1。
+整理成 E2E 測試報告（docs/08 G4）：python -m app.common.e2e_report reports/golden_case/<結果>.json --out reports/e2e/<報告>.md
 
 斷網連跑（docs/09：正式 Mac 斷網連跑 10 次 Golden Case，無 OOM、crash、外部模型依賴或錯誤證據 ID）：
 - --repeat N 連跑 N 次，每次都是新的案件；中途哪一次出錯（例外）也記下來、接著跑下一次，不會整個停掉。
@@ -71,7 +72,14 @@ class Run:
         started = time.perf_counter()
         response = call()
         seconds = round(time.perf_counter() - started, 3)
-        self.steps.append({"step": step, "name": name, "seconds": seconds, "status_code": response.status_code})
+        try:
+            body = response.json()
+        except ValueError:  # 整合頁是網頁，不是 JSON
+            body = None
+        body = body if isinstance(body, dict) else {}
+        # docs/08 G4 E2E 報告要列 trace ID：成功回應有 request_id，錯誤回應另有 trace_id
+        self.steps.append({"step": step, "name": name, "seconds": seconds, "status_code": response.status_code,
+                           "request_id": body.get("request_id"), "trace_id": body.get("trace_id")})
         return response
 
 

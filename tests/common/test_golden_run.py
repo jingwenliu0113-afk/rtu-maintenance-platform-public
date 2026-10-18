@@ -115,3 +115,25 @@ def test_ocr_detail_calls_the_api_status_processing_status():
     """API 回應的 status 是處理狀態（success／needs_review／error），不是面板上的 STATUS FAULT：檢查細節標成「處理狀態」。"""
     detail = golden_run.ocr_detail({"讀到": {}}, {"status": "needs_review", "model_version": "m-v1"})
     assert detail["處理狀態"] == "needs_review" and detail["model_version"] == "m-v1" and "status" not in detail
+
+
+class _Response:
+    """假的回應：body 是 None 時當成網頁（json() 會失敗），跟 TestClient 拿到 HTML 一樣。"""
+
+    def __init__(self, status_code, body=None):
+        self.status_code, self._body = status_code, body
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("不是 JSON")
+        return self._body
+
+
+def test_timed_records_request_and_trace_ids():
+    """docs/08 G4 E2E 報告要列 trace ID：成功回應記 request_id，錯誤回應另有 trace_id；整合頁是網頁，兩個都是 None。"""
+    run = golden_run.Run()
+    run.timed(1, "M1 建立案件", lambda: _Response(201, {"request_id": "req-1", "status": "success"}))
+    run.timed(7, "M5 approve", lambda: _Response(409, {"request_id": "req-2", "trace_id": "tr-2", "status": "error"}))
+    run.timed(9, "整合頁", lambda: _Response(200))
+    assert [(s["request_id"], s["trace_id"]) for s in run.steps] == [("req-1", None), ("req-2", "tr-2"), (None, None)]
+    assert [s["status_code"] for s in run.steps] == [201, 409, 200]
