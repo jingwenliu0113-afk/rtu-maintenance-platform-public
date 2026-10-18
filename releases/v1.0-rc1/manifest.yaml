@@ -1,5 +1,5 @@
 # Release manifest（docs/06 第 10 節），由 python -m app.common.release_manifest 產生；算出來的雜湊不要手改。
-# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置）；「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。
+# 「待填」由組長填（已知限制、P1／P2、rollback、測試報告位置、CI 執行連結）；「待補」是產生時這台電腦沒裝或沒開的工具，在正式 Mac 開好後重新產生。
 # 不放任何密鑰。
 release:
   release_id: v1.0-rc1
@@ -10,6 +10,8 @@ git:
   commit: 86e215f3028bd98ba60356bec73f570b9d7828ed
   tag: null
   uncommitted_changes: false
+  planned_tag: v1.0-rc1
+  tag_note: '86e215f 是產生清單時的來源版本（main 52a5727 再加最終版 Golden 結果檔，產品程式跟 52a5727 一樣）；tag v1.0-rc1 是預定的，還沒建立，在 #127 合併到 main 之後建在合併的 commit 上（還沒建之前 tag 是 null）'
 api:
   openapi:
     path: docs/openapi.json
@@ -241,10 +243,10 @@ environment:
     tesseract: tesseract 5.5.3
     pdftotext: pdftotext version 26.09.0
 tests:
-  ci: GitHub Actions「契約測試」：看 commit 86e215f 的自動檢查
+  ci: 'GitHub Actions「契約測試」（Ubuntu、pytest 全部）。86e215f 本身沒有 GitHub 檢查紀錄，引用實際存在的執行：① main push https://github.com/jingwenliu0113-afk/rtu-maintenance-platform/actions/runs/39102122907（受測 52a5727＝86e215f 的產品程式，2583 passed、28 skipped、0 failed）；② PR #127 檢查 https://github.com/jingwenliu0113-afk/rtu-maintenance-platform/actions/runs/39104483931（受測 8fdcb55＝#127 head 83a0a29 合併到 52a5727，2583 passed、28 skipped、0 failed）'
   reports:
     golden_case: reports/golden_case/liujingwendeMacBook-Pro.local-20261018T142551.json（main 52a5727：#124、#125 合併後；Paddle 預設、本機 Gemma、全新資料庫，25 項全過、41.5 秒）；前一版 20261018T095441.json（#123）；斷網連跑 10 次 20261011T231838-x10.json
-    contract: tests/contract：GitHub Actions「契約測試」看這個 commit 的自動檢查；正式 Mac 完整測試 10/18 2584 passed、27 skipped、0 failed（commit 86e215f）；M5 20 案鎖定驗收另跑契約 137 passed（app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json）
+    contract: tests/contract 與全部測試：GitHub Actions 見 tests.ci 的兩個執行連結（受測 52a5727、8fdcb55）；正式 Mac 完整測試 10/18 2584 passed、27 skipped、0 failed（受測 86e215f，本機）；M5 20 案鎖定驗收另跑契約 137 passed（app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json）
     integration: app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json（M5 20 案鎖定驗收，修正前版本）；app/modules/evidence_ocr/reports/acceptance_v002_run1/（M2 第二次獨立驗收）；10/18 最新 main 展示確認：M5 防護自編 9／9、M1 對照頁接真 Gemma（組長私人證據，不在 repo）
     e2e: tests/e2e（自動檢查）；app/modules/evidence_ocr/reports/paddle_default_mac_2026-10-17/（Paddle 預設真流程）；10/18 真 LINE 結案通知與手機查詢通過、實際斷網後 LINE 模擬器→內部 Web→結案 19／19（docs/09「LINE 備援」，#125；證據在組長私人資料夾）
 known_limitations:
@@ -265,4 +267,4 @@ p1_p2:
   fixed:
   - 共用 llm.py：OLLAMA_URL 寫錯時沒有包成 LLMUnavailable、健康檢查會出錯 → 已修（#124）
   open_prs: '#126（docs/09 兩格打勾，只改文件）'
-rollback_release: v1.0-rc1 是第一個正式展示版本，沒有前一版 tag；回復＝第二份受控備份 RTU第二份備份_20261018_1424（本機 ~/RTU第二份備份、組長的 Google Drive：git bundle、資料庫 dump、原圖、離線資產、環境；不含 .env）照備份裡的還原說明還原。之後 v1.0-demo 的 rollback 寫 v1.0-rc1
+rollback_release: v1.0-rc1 是第一個正式展示版本，沒有前一版 tag；回復＝第二份受控備份 RTU第二份備份_20261018_1424 照備份裡的「還原指南.md」還原（在 01_程式_資料庫_說明.tar；備份含 git bundle、資料庫 dump、原圖、離線資產、環境，不含 .env）。存放：本機 ~/RTU第二份備份（10/18 核對全過）；Google Drive 待上傳／待核對。之後 v1.0-demo 的 rollback 寫 v1.0-rc1
