@@ -12,6 +12,9 @@ M3 分析流程（docs/03 第 4.2、9 節）：
   5. 兩個方法判斷不一樣，或 AI 沒把握（低於拒答門檻、類別接近、看不出來）→ low_confidence 與 needs_human_review
      都是 true，原因寫進 warnings（M5 與整合頁看 low_confidence 加警告）
   6. 規則版判「正常／Economizer 設定異常」但兩者在這段時間物理上無法區分 → unknown（兩個方法都適用）
+  7. 整段沒有冷卻資料、其餘品質都合格 → 降級判斷（method=rule_based_degraded）：只判 R1、R3，R2 未檢查，
+     都沒中回 unknown（不判正常）；不跑 AI、不用常數補值；一律低信心、需要人工確認。
+     這是看過 test 之後才加的，沒有經過正式測試（REPORT 第 8 節）。有冷卻資料時不會走到這裡
 
 「規則版＋AI 第二意見」的顯示與人工確認方式是看過 test 之後才決定的，效果不能再用 test 評估（REPORT 第 6 節）。
 每一次 fallback、拒答或第二意見不一致都寫 audit log，不會靜默切換。
@@ -30,6 +33,7 @@ from app.common.schemas import SuccessEnvelope
 from app.modules.fault_analysis import baseline, store
 from app.modules.fault_analysis.domain import KNOWN_LABELS, LABEL_NAMES_ZH, MODULE, UNKNOWN
 from app.modules.fault_analysis.features import (
+    COOLING_DEPENDENT_FEATURES,
     FEATURE_NAMES,
     FEATURE_NAMES_ZH,
     FEATURE_VERSION,
@@ -40,7 +44,7 @@ from app.modules.fault_analysis.features import (
     to_vector,
 )
 from app.modules.fault_analysis.model import MODEL_PATH, ModelUnavailable, forest_contributions, load_model
-from app.modules.fault_analysis.quality import QUALITY_RULES, check_quality
+from app.modules.fault_analysis.quality import QUALITY_RULES, check_quality, degrade_for_missing_cooling
 
 NON_CAUSAL_NOTE = "以下為模型判斷依據，不是故障的因果證明"
 MIN_EVIDENCE = 3
@@ -50,6 +54,13 @@ MODEL_EXPLANATION_LIMITS = [
     "校準（isotonic）會改變機率大小，也可能改變排第一的類別，所以貢獻加總不等於校準後的信心；",
     "這些只是模型怎麼算出這個機率，不是故障的因果證明。",
 ]
+
+DEGRADED_METHOD = "rule_based_degraded"
+DEGRADED_WARNING = ("整段沒有冷卻資料，改用降級判斷：只判 R1（外氣風門卡住）、R3（Economizer 設定異常），"
+                    "R2（送風溫度感測器偏移）未檢查，也沒有 AI 對照。原本 R2 排在 R3 前面，所以 R3 的結果無法排除感測器偏移。"
+                    "降級判斷是看過正式測試後才加的，沒有經過正式測試；R1 的最小開度寫死 10%，換一棟大樓可能誤判。請人工確認。")
+DEGRADED_NOTHING_FOUND = ("整段沒有冷卻資料，R1、R3 都沒有成立，但 R2（送風溫度感測器偏移）未檢查，"
+                          "不能判定為正常，請人工確認")
 
 
 def unobservable_reason(features: dict[str, float], label: str) -> str | None:
@@ -147,7 +158,7 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
             observations: list[dict[str, Any]], source_evidence_ids: list[str]) -> dict[str, Any]:
     started = time.perf_counter()
     fault_analysis_id = str(uuid4())
-    report = check_quality(observations)
+    report = degrade_for_missing_cooling(check_quality(observations))
     record: dict[str, Any] = {
         "fault_analysis_id": fault_analysis_id,
         "case_id": case_id,
@@ -191,7 +202,9 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
         except NotEnoughOperation as exc:
             abstain(f"RTU 風機未運轉或運轉資料不足，無法判斷（{exc}）", "none", QUALITY_RULES["version"])
             features = None
-        if features is not None:
+        if features is not None and report.cooling_unavailable:
+            _judge_without_cooling(record, features, abstain)
+        elif features is not None:
             record["features"] = _round_features(features)
             try:
                 rule_result = baseline.classify(features, baseline.load_rules(rules_path()))
@@ -314,6 +327,40 @@ def _predict(record: dict[str, Any], features: dict[str, float], rule_result: ba
     flagged = ai is None or concern is not None
     record.update(label=rule_result.label, low_confidence=flagged, method=method, model_version=rule_result.version,
                   status="partial" if flagged else "success", needs_human_review=flagged)
+
+
+def _judge_without_cooling(record: dict[str, Any], features: dict[str, float], abstain) -> None:
+    """
+    降級判斷（模組開頭第 7 點）。門檻、R1、R3 都跟原本相同；需要 cooling_call 的特徵不傳進規則，也不顯示預設值。
+    不呼叫 load_model：隨機森林的特徵裡有冷卻資料，缺了就只能補常數。
+    """
+    usable = {name: value for name, value in features.items() if name not in COOLING_DEPENDENT_FEATURES}
+    record["features"] = {**_round_features(usable), **dict.fromkeys(COOLING_DEPENDENT_FEATURES)}
+    try:
+        rule_result = baseline.classify_without_cooling(usable, baseline.load_rules(rules_path()))
+    except baseline.RulesUnavailable as exc:
+        record["warnings"].append(f"規則版無法使用（{exc}）")
+        record["decision_trail"].append({"event": "baseline_unavailable", "reason": str(exc)})
+        abstain("整段沒有冷卻資料，規則版也無法使用，已停止自動判斷，請人工判斷", "none", "unavailable")
+        return
+
+    checked = list(baseline.RULES_CHECKED_WITHOUT_COOLING)
+    not_checked = list(baseline.RULES_NOT_CHECKED_WITHOUT_COOLING)
+    record["baseline"] = {"label": rule_result.label, "rule": rule_result.rule, "version": rule_result.version,
+                          "rules_checked": checked, "rules_not_checked": not_checked}
+    record["evidence"] = _rule_evidence(record["fault_analysis_id"], rule_result)
+    record["explanation"] = _rule_explanation(rule_result)
+    record["fallback_used"] = True
+    record["warnings"].append(DEGRADED_WARNING)
+    record["decision_trail"].append({"event": "degraded_no_cooling", "reason": "整段沒有冷卻資料",
+                                     "rules_checked": checked, "rules_not_checked": not_checked})
+
+    reason = DEGRADED_NOTHING_FOUND if rule_result.label == UNKNOWN else unobservable_reason(features, rule_result.label)
+    if reason:
+        abstain(reason, DEGRADED_METHOD, rule_result.version)
+        return
+    record.update(label=rule_result.label, low_confidence=True, method=DEGRADED_METHOD,
+                  model_version=rule_result.version, status="partial", needs_human_review=True)
 
 
 def _timeline_item(event: dict[str, Any]) -> dict[str, Any]:

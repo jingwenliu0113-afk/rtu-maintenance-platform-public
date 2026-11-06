@@ -154,6 +154,19 @@ def test_sample_options_point_to_the_right_sample(browser):
 
 
 @needs_model
+def test_page_shows_degraded_judgement_without_cooling_data(browser):
+    """整段沒有冷卻資料：頁面要講清楚 R2 未檢查、沒有 AI 對照，也不能引用不適用這條路的正式分數。"""
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    window = [{key: value for key, value in row.items() if key != "cooling_call"} for row in make_window()]
+    created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses", json=analysis_request(window))
+    assert created.status_code == 201
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={created.json()['data']['fault_analysis_id']}").text
+    for text in ("rule_based_degraded", "未檢查", "沒有經過正式測試", "AI 沒有跑"):
+        assert text in html, f"頁面缺少：{text}"
+    assert "macro-F1 0.423" not in html and "AI 前兩名" not in html
+
+
 def test_page_shows_rule_judgement_and_ai_comparison(browser):
     """組長 10/7：正式判斷是規則版（信心不適用）；AI 對照照樣顯示四類機率、前兩名、判斷依據，並標明是 AI 對照。
     AI 的依據是校準前模型的特徵貢獻、AI 信心是校準後的機率（組長 10/5），在 AI 對照區寫清楚。"""
