@@ -8,12 +8,15 @@ M3 故障分析 — 資料與稽核紀錄（共用 PostgreSQL，docs/06 第 6 �
 - audit_logs：建立分析、主管覆核、被擋下的操作。一律用 app/common/audit.py 寫，五個模組串在同一條防竄改的鏈上。
   主管覆核只寫成稽核事件（不改 fault_analyses），整合頁的「人工決策」也看得到
 - idempotency_keys：防重複送出；同一個人用同一個 Idempotency-Key 重送，回傳第一次的結果
+- telemetry_readings：CSV 匯入的感測資料，主管按按鈕時依設備和時間抓出來分析（只新增，重複不覆蓋）
+- case_inputs、intake_drafts：只讀，按按鈕時取案件的地點、設備、事發時間與時間精度
 
 會改資料的操作都在同一個交易裡完成：寫資料、寫稽核紀錄、記住結果；任何一步失敗就全部復原。
 """
 
 import hashlib
 import json
+from datetime import datetime
 from typing import Any, Callable
 from uuid import UUID, uuid4
 
@@ -23,10 +26,11 @@ from psycopg.types.json import Jsonb
 from app.common import audit, db
 from app.common.auth import Actor
 from app.common.errors import ApiError
-from app.modules.fault_analysis.domain import MODULE
+from app.modules.fault_analysis.domain import MODULE, NUMERIC_FIELDS
 
 CREATE_ACTION = "fault_analysis_create"
 REVIEW_ACTION = "fault_analysis_review"
+IMPORT_ACTION = "telemetry_import"
 
 
 # ---------- 小工具 ----------
@@ -155,6 +159,56 @@ def write_security_rejection(case_id: str | None, actor: Actor, attempted_action
         snapshot = {"module": MODULE}
         append_audit(conn, case_id, "security_rejection", actor, snapshot, snapshot, str(uuid4()),
                      attempted_action=attempted_action, reason=reason, **extra)
+
+
+# ---------- 感測資料 ----------
+
+def asset_exists(conn: psycopg.Connection, site_code: str, asset_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM assets WHERE site_code = %s AND asset_id = %s",
+                        (site_code, asset_id)).fetchone() is not None
+
+
+def insert_readings(conn: psycopg.Connection, readings: list[dict[str, Any]], *, site_code: str, asset_id: str,
+                    telemetry_dataset_id: str, is_demo: bool, import_batch_id: str, imported_by: str) -> int:
+    """寫入感測資料，回傳實際新增幾筆。同設備同時間已有資料就跳過，不覆蓋。"""
+    columns = ", ".join(NUMERIC_FIELDS)
+    placeholders = ", ".join(["%s"] * len(NUMERIC_FIELDS))
+    statement = (f"INSERT INTO telemetry_readings (site_code, asset_id, observed_at, {columns}, telemetry_dataset_id, "
+                 f"is_demo, import_batch_id, imported_by) VALUES (%s, %s, %s, {placeholders}, %s, %s, %s, %s) "
+                 "ON CONFLICT (site_code, asset_id, observed_at) DO NOTHING")
+    rows = [(site_code, asset_id, reading["observed_at"], *(reading[name] for name in NUMERIC_FIELDS),
+             telemetry_dataset_id, is_demo, import_batch_id, imported_by) for reading in readings]
+    with conn.cursor() as cursor:
+        cursor.executemany(statement, rows)
+        return cursor.rowcount
+
+
+def case_intake(conn: psycopg.Connection, case_id: str) -> tuple[dict[str, Any] | None, str | None]:
+    """案件最新的報修欄位，和事發時間的精度（hour／day／approx／manual，沒有經過 M1 草稿時是 None）。"""
+    row = conn.execute("SELECT data FROM case_inputs WHERE case_id = %s ORDER BY created_at DESC LIMIT 1",
+                       (case_id,)).fetchone()
+    if row is None:
+        return None, None
+    draft = conn.execute("SELECT draft ->> 'observed_at_precision' FROM intake_drafts WHERE case_id = %s",
+                         (case_id,)).fetchone()
+    return row[0], draft[0] if draft else None
+
+
+def readings_between(conn: psycopg.Connection, site_code: str, asset_id: str, start: datetime,
+                     end: datetime) -> list[dict[str, Any]]:
+    """一台設備 start（含）到 end（不含）的資料，依時間排序。"""
+    columns = ("observed_at", *NUMERIC_FIELDS, "telemetry_dataset_id", "is_demo")
+    rows = conn.execute(
+        f"SELECT {', '.join(columns)} FROM telemetry_readings "
+        "WHERE site_code = %s AND asset_id = %s AND observed_at >= %s AND observed_at < %s ORDER BY observed_at",
+        (site_code, asset_id, start, end)).fetchall()
+    return [dict(zip(columns, row)) for row in rows]
+
+
+def readings_range(conn: psycopg.Connection, site_code: str, asset_id: str) -> tuple[datetime | None, datetime | None]:
+    """一台設備現有資料的第一筆和最後一筆時間；沒有資料時都是 None。"""
+    return conn.execute("SELECT min(observed_at), max(observed_at) FROM telemetry_readings "
+                        "WHERE site_code = %s AND asset_id = %s", (site_code, asset_id)).fetchone()
 
 
 # ---------- 查詢 ----------

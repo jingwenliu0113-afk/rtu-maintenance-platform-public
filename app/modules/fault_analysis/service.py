@@ -221,6 +221,33 @@ def analyze(case_id: str, telemetry_dataset_id: str, telemetry_window_id: str,
     return record
 
 
+NO_TELEMETRY_PREFIX = "找不到感測資料："
+DEMO_WARNING = "這段資料是展示用的模擬資料，不是真實設備的量測，結果不能當準確度"
+
+
+def analyze_from_telemetry(case_id: str, window) -> dict[str, Any]:
+    """
+    主管在案件上按按鈕：把找到的資料（telemetry.TelemetryWindow）交給 analyze，判斷流程完全一樣。
+    找不到資料時留下 unknown 紀錄並寫明原因，回傳的紀錄照樣存進 fault_analyses，報修流程不中斷。
+    """
+    record = analyze(case_id, window.telemetry_dataset_id, window.telemetry_window_id, window.observations, [])
+    if window.problem:
+        reason = NO_TELEMETRY_PREFIX + window.problem
+        record.update(abstention_reason=reason, warnings=[reason], evidence=[],
+                      decision_trail=[{"event": "abstained", "method": "none", "reason": reason}])
+    record["warnings"].extend(window.notes)
+    if window.is_demo:
+        record["warnings"].append(DEMO_WARNING)
+    record["telemetry_source"] = {
+        "site_code": window.site_code,
+        "asset_id": window.asset_id,
+        "window_start": window.start.isoformat() if window.start else None,
+        "window_end": window.end.isoformat() if window.end else None,
+        "is_demo": window.is_demo,
+    }
+    return record
+
+
 AI_COMPARISON_NOTE = ("AI 對照（第二意見）：正式判斷是規則版。locked test 上 AI macro-F1 0.365、規則版 0.423（REPORT 6.2），"
                       "兩者都未達契約門檻 0.70；依 REPORT 6.1 第 5 條改用規則版；AI 的機率與依據只供主管參考，信心不是正式判斷的信心。")
 
@@ -384,6 +411,8 @@ def to_envelope(record: dict[str, Any], events: list[dict[str, Any]]) -> Success
     # 這筆分析的稽核時間軸（建立、拒答、fallback、覆核），頁面直接顯示（docs/03 第 7、9 節）
     data["audit_events"] = [_timeline_item(event) for event in events]
     data["latest_review_label"] = reviews[-1]["review_label"] if reviews else None
+    if "telemetry_source" in record:   # 只有從 telemetry_readings 分析的才有；原本的分析回應不變
+        data["telemetry_source"] = record["telemetry_source"]
     return SuccessEnvelope(
         case_id=record["case_id"],
         module=MODULE,

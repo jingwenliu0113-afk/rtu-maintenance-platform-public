@@ -57,6 +57,13 @@
       </div>
       <div class="col-12 small text-muted" id="sampleInfo"></div>
     </div>
+    {# 真實流程：依案件報修的設備和事發時間抓匯入的感測資料；上面的感測時窗是固定的展示範例 #}
+    <div class="row g-2 align-items-end mt-1">
+      <div class="col-md-6 small text-muted">或用案件報修的設備和事發時間，抓匯入資料庫的事發前兩小時資料；找不到資料時會留下 unknown 紀錄並寫明原因。</div>
+      <div class="col-md-2 d-grid">
+        <button id="telemetryBtn" class="btn btn-outline-primary" type="button" data-key="{{ new_key() }}">用設備資料分析</button>
+      </div>
+    </div>
     {% endif %}
     {% if message %}<div class="alert alert-info small mt-3 mb-0">{{ message }}</div>{% endif %}
   </div>
@@ -87,6 +94,9 @@
         <div class="alert alert-warning"><strong>需人工確認：</strong>
           {% for warning in analysis.warnings %}<div>{{ warning }}</div>{% else %}信心不足，不當成已確認的故障{% endfor %}
         </div>
+        {% endif %}
+        {% if data.telemetry_source and data.telemetry_source.is_demo %}
+        <div class="alert alert-warning"><strong>展示資料：</strong>這段資料是展示用的模擬資料，不是真實設備的量測，結果不能當準確度。</div>
         {% endif %}
         {% if data.method == "fallback_rule_based" %}
         <div class="alert alert-info"><strong>fallback_rule_based</strong>：AI 模型無法使用，只有規則版的判斷、沒有 AI 對照（已寫入稽核紀錄）。</div>
@@ -157,6 +167,11 @@
           　缺值比例：{{ "%.1f" | format(q.missing_ratio * 100) }}%　筆數：{{ q.row_count }}</div>
         <div class="small text-muted">資料版本：<span class="font-monospace text-break">{{ data.telemetry_dataset_id }}</span>
           ／時窗：<span class="font-monospace text-break">{{ data.telemetry_window_id }}</span></div>
+        {% set source = data.telemetry_source %}
+        {% if source %}
+        <div class="small text-muted">資料來源：匯入的設備資料（{{ source.site_code or "地點未知" }} {{ source.asset_id or "設備未知" }}{% if source.window_start %}，{{ source.window_start | taipei_time }} 到 {{ source.window_end | taipei_time }}{% endif %}）
+          {% if source.is_demo %}<span class="badge bg-warning text-dark">展示資料</span>{% endif %}</div>
+        {% endif %}
         <ul class="small mt-2 mb-0 wrap-anywhere">
           {% for issue in q.issues %}<li>[{{ issue.severity }}] {{ issue.code }}：{{ issue.message }}</li>{% endfor %}
         </ul>
@@ -366,6 +381,26 @@
         flash(false, "執行分析沒有成功——連不上伺服器，請稍後再試");
       }
       analyzeBtn.disabled = false;
+    });
+  }
+
+  const telemetryBtn = $("telemetryBtn");
+  if (telemetryBtn) {
+    telemetryBtn.addEventListener("click", async () => {
+      const caseId = $("caseId").value.trim();
+      if (!caseId) return flash(false, "請先選案件");
+      telemetryBtn.disabled = true;
+      try {
+        const result = await post(`/api/v1/cases/${encodeURIComponent(caseId)}/fault-analyses/from-telemetry`, {}, telemetryBtn.dataset.key);
+        if (result.ok) {
+          window.location.assign(`?fault_analysis_id=${encodeURIComponent(result.json.data.fault_analysis_id)}`);
+          return;
+        }
+        flash(false, `用設備資料分析沒有成功——${errorText(result)}`);
+      } catch {
+        flash(false, "用設備資料分析沒有成功——連不上伺服器，請稍後再試");
+      }
+      telemetryBtn.disabled = false;
     });
   }
 
