@@ -218,6 +218,7 @@
 至少實作並示範下列三類失敗：
 
 1. **缺欄／品質不良**：輸出 `unknown`、顯示缺失原因，允許主管補資料或人工判斷。
+   - 例外（組長 2026-11-06 核准，看過 locked test 之後才加，沒有經過正式測試）：**整段沒有 `cooling_call`、其餘品質都合格**時，改用降級判斷 `method=rule_based_degraded`：只判 R1、R3，R2 標未檢查，不跑 AI 模型、不用常數補值；都沒中仍回 `unknown`（不判正常），有結果也一律 `low_confidence`、`needs_human_review`。只缺一部分 `cooling_call` 照原規則處理。有冷卻資料時流程不變，locked test 成績只代表有冷卻資料的情況（模組 REPORT 第 8 節）。
 2. **低信心／類別接近**：不得硬選故障；顯示機率與「需人工複核」，工單模組不得把它當確診。
 3. **模型或服務不可用**：回退至版本化 baseline，畫面清楚標示 `fallback_rule_based`；若 baseline 也無法處理則停止自動判斷。
 
