@@ -182,3 +182,58 @@ def test_no_photos_keeps_the_suggestion_unchanged():
     assert with_photos() == run()
     assert "照片" not in run()["description"]
 
+
+
+# ---------- M3 降級判斷（整段沒有冷卻資料，#135）：工單說明要寫出來，主管不用回 M3 頁面才知道 ----------
+
+DEGRADED = {"label": "oa_damper_stuck", "confidence": None, "low_confidence": True,
+            "method": "rule_based_degraded", "baseline": {"rule": "R1", "rules_not_checked": ["R2"]}}
+
+
+def _fault_line(result):
+    return next(line for line in result["description"].splitlines() if line.startswith("故障分析："))
+
+
+def test_degraded_fault_analysis_is_explained_in_the_description():
+    """降級判斷：故障分析那一行寫明沒有冷卻資料、送風溫度感測器偏移沒有檢查、沒有 AI 對照。"""
+    line = _fault_line(run(fault=DEGRADED))
+    assert "信心不足" in line
+    assert "降級判斷" in line
+    assert "沒有冷卻資料" in line
+    assert "送風溫度感測器偏移沒有檢查" in line
+
+
+def test_degraded_unknown_is_also_explained():
+    """降級判斷都沒中（unknown）：照樣寫原因，主管才知道為什麼沒有故障類別。"""
+    line = _fault_line(run(fault={**DEGRADED, "label": "unknown"}))
+    assert "降級判斷" in line
+
+
+def test_degraded_note_does_not_change_priority_warnings_or_actions():
+    """只多一句說明：優先級、警告、檢查清單跟一般的低信心一樣（不新增警告代碼，鎖定的警告對照表不受影響）。"""
+    plain = run(fault={**DEGRADED, "method": "rule_based"})
+    degraded = run(fault=DEGRADED)
+    for key in ("suggested_priority", "warning_codes", "suggested_actions", "suggested_title", "fields_to_complete"):
+        assert degraded[key] == plain[key]
+    assert "降級" not in plain["description"]
+
+
+def test_non_degraded_results_are_unchanged():
+    """不是降級判斷時，說明裡不會出現這句（原本的案件、鎖定驗收都不受影響）。"""
+    for method in (None, "rule_based", "fallback_rule_based", "none"):
+        assert "降級" not in run(fault={"method": method, "low_confidence": True})["description"]
+
+
+def test_real_m3_degraded_record_is_recognised():
+    """用真的 M3（service.analyze，不寫資料庫）：Golden 片段拿掉冷卻資料，M5 認得出是降級判斷。"""
+    import json
+    from pathlib import Path
+
+    from app.modules.fault_analysis import service
+
+    samples = Path(__file__).resolve().parents[2] / "fault_analysis" / "samples" / "demo_windows.json"
+    golden = next(s for s in json.loads(samples.read_text(encoding="utf-8")) if s["group"] == "golden")
+    observations = [{k: v for k, v in row.items() if k != "cooling_call"} for row in golden["observations"]]
+    record = service.analyze("case", "t", "t", observations, [])
+    assert record["method"] == service.DEGRADED_METHOD
+    assert "降級判斷" in _fault_line(suggest(INTAKE, record, KNOWLEDGE))

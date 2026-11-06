@@ -84,6 +84,11 @@ WARNING_MESSAGES = {
 
 MISSING = "（缺，待補）"
 
+# M3 整段沒有冷卻資料時的降級判斷（M3 #135，method 跟 fault_analysis/service.py 的 DEGRADED_METHOD 一樣，測試有比對）。
+# 只在工單說明多寫一句原因：優先級、警告代碼、檢查清單都照一般的低信心處理，鎖定的警告對照表不受影響。
+DEGRADED_FAULT_METHOD = "rule_based_degraded"
+DEGRADED_FAULT_NOTE = "（降級判斷：整段沒有冷卻資料，送風溫度感測器偏移沒有檢查，也沒有 AI 對照）"
+
 
 def at_least(priority: str, floor: str) -> str:
     """優先級至少要到 floor（例如 at_least("low", "high") → "high"）。AI 版也用它把規則版當安全下限。"""
@@ -177,6 +182,8 @@ def suggest(intake: dict[str, Any] | None, fault_analysis: dict[str, Any] | None
     fault_text = f"{rule['name']}（信心 {confidence:.2f}）" if rule and confidence is not None else (rule["name"] if rule else MISSING)
     if fault_analysis.get("low_confidence"):
         fault_text += "，信心不足"
+    if fault_analysis.get("method") == DEGRADED_FAULT_METHOD:
+        fault_text += DEGRADED_FAULT_NOTE
     description = "\n".join([
         f"報修症狀：{intake.get('symptom_summary') or MISSING}",
         f"設備：{intake.get('asset_id') or intake.get('asset_description') or MISSING}",
