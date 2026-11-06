@@ -1670,7 +1670,7 @@
     },
     "/api/v1/cases/{case_id}/fault-analyses": {
       "post": {
-        "description": "依感測資料判斷 RTU 故障類別。正式判斷用規則版，AI 當第二意見（`data.ai_comparison`）。\n\n- 資料品質不足、風機沒運轉、規則版不能用，或規則版判正常／Economizer 但這段時間物理上看不出來\n  → 回 `unknown`（status=needs_review）。\n- AI 第二意見信心不足、類別接近、認為看不出來，或與規則版判斷不一樣 → **不回 unknown**，照樣給規則版的判斷，\n  但 `low_confidence` 與 `needs_human_review` 都是 true（status=partial），原因寫在 `warnings`，需要人工確認。",
+        "description": "依感測資料判斷 RTU 故障類別。正式判斷用規則版，AI 當第二意見（`data.ai_comparison`）。\n\n- 資料品質不足、風機沒運轉、規則版不能用，或規則版判正常／Economizer 但這段時間物理上看不出來\n  → 回 `unknown`（status=needs_review）。\n- AI 第二意見信心不足、類別接近、認為看不出來，或與規則版判斷不一樣 → **不回 unknown**，照樣給規則版的判斷，\n  但 `low_confidence` 與 `needs_human_review` 都是 true（status=partial），原因寫在 `warnings`，需要人工確認。\n- 整段沒有 `cooling_call`、其餘品質都合格 → 降級判斷（`method=rule_based_degraded`）：只判 R1、R3，R2 未檢查，\n  沒有 AI 對照，都沒中回 `unknown`（不判正常）；一律低信心、需要人工確認。這條路沒有經過正式測試。",
         "operationId": "create_fault_analysis_api_v1_cases__case_id__fault_analyses_post",
         "parameters": [
           {

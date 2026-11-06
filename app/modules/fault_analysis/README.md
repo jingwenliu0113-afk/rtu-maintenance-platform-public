@@ -47,7 +47,7 @@
 
 - 「誰在操作」一律取自登入 session（docs/06 第 3 節）；沒登入 401，角色不對 403，**被擋下的會在共用稽核紀錄留下 `security_rejection`**。
 - `data` 主要欄位：`fault_analysis_id`、`label`、`model_label`、`low_confidence`、`abstention_reason`、
-  `method`（`rule_based`／`fallback_rule_based`／`none`；10/7 以前存的分析可能是 `random_forest`）、`data_quality`、
+  `method`（`rule_based`／`fallback_rule_based`／`rule_based_degraded`／`none`；10/7 以前存的分析可能是 `random_forest`）、`data_quality`、
   `class_probabilities`（正式判斷是規則版，所以是 null）、`baseline`、
   `ai_comparison`（AI 第二意見：`label`、`confidence`、`class_probabilities`、`top2`、`evidence`、`explanation`、`abstained`、`abstention_reason`；
   AI 模型不能用時是 null）、`decision_trail`（拒答、fallback、第二意見不一致的判斷過程）、`reviews`、`audit_events`（這筆分析的稽核時間軸）。
@@ -71,12 +71,14 @@
 3. 規則版判「正常」或「Economizer 設定異常」，但整段外氣都高於切換點、風門沒異常打開：兩者在物理上無法區分
 4. 規則版（正式判斷）無法使用：停止正式判斷，AI 對照只供參考
 5. AI 模型與規則版都無法使用：停止自動判斷
+6. 整段沒有冷卻資料，R1、R3 都沒成立：R2 沒檢查，不能判正常（`method=rule_based_degraded`，REPORT 第 8 節）
 
 ### 什麼時候標「需要人工確認」（不是 unknown，但 `low_confidence` 與 `needs_human_review` 是 true）
 
 1. 規則版與 AI 對照的判斷不一樣
 2. AI 沒把握：低於拒答門檻（validation 決定的 0.60）、前兩名太接近，或 AI 認為這段時間看不出來
 3. AI 模型不能用（`fallback_rule_based`）：只有規則版的判斷，沒有第二意見
+4. 整段沒有冷卻資料（`rule_based_degraded`）：只判 R1、R3，R2 未檢查，沒有 AI 對照；這條路沒有經過正式測試（REPORT 第 8 節）
 
 ### 給 M4、M5
 

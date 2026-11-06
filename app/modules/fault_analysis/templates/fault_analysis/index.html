@@ -91,6 +91,11 @@
         {% if data.method == "fallback_rule_based" %}
         <div class="alert alert-info"><strong>fallback_rule_based</strong>：AI 模型無法使用，只有規則版的判斷、沒有 AI 對照（已寫入稽核紀錄）。</div>
         {% endif %}
+        {% if data.method == "rule_based_degraded" %}
+        <div class="alert alert-warning"><strong>rule_based_degraded（降級判斷）</strong>：這段資料整段沒有冷卻資料，只判 R1（外氣風門卡住）、R3（Economizer 設定異常）；
+          <strong>R2（送風溫度感測器偏移）未檢查</strong>，所以不能判定為正常，R3 的結果也無法排除感測器偏移，而且沒有 AI 對照。
+          這個判斷是看過正式測試後才加的，沒有經過正式測試，一律需要人工確認。</div>
+        {% endif %}
         <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
           <span class="badge fs-5 text-wrap text-start wrap-anywhere {{ label_class }}">{{ label_names[data.label] }}（{{ data.label }}）</span>
           <span>信心：<strong>{{ "%.1f%%" | format(analysis.confidence * 100) if analysis.confidence is not none else "不適用" }}</strong></span>
@@ -137,7 +142,7 @@
           </div>
           {% endfor %}
         {% else %}
-          <div class="text-muted small">沒有機率：{{ "資料品質不合格或無法判斷" if data.method == "none" else "AI 對照無法使用，規則版沒有機率，不虛構信心分數" }}</div>
+          <div class="text-muted small">沒有機率：{{ "資料品質不合格或無法判斷" if data.method == "none" else ("整段沒有冷卻資料，AI 沒有跑；規則版沒有機率，不虛構信心分數" if data.method == "rule_based_degraded" else "AI 對照無法使用，規則版沒有機率，不虛構信心分數") }}</div>
         {% endif %}
       </div>
     </div>

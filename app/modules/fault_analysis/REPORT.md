@@ -796,6 +796,36 @@ coverage 不低於 A1、誤報與 selective accuracy 在容許範圍、Golden �
   - `python -m app.modules.fault_analysis.pipeline.round4_summarize OUT_DIR`
   - 驗證：`OUT_DIR/round4_folds.jsonl` 與 `reports/validation/round4_folds.jsonl` 逐位元組相同
 
+## 8. 沒有冷卻資料時的降級判斷（2026-11，組長計畫第 1 項）
+
+**這是看過正式測試（locked test）之後才加的，沒有經過正式測試，效果不能用 0.423 或 0.365 代表。**
+正式測試沒有重跑，正式分數不變（規則版 macro-F1 0.423）；模型、特徵算法、品質規則版本 `quality-v4`、規則門檻 `rule-baseline-v1` 都沒有改。
+
+**為什麼要加**：部分大樓的資料沒有壓縮機或冷卻狀態。原本 `cooling_call` 整段缺就回 unknown，這類資料完全不能用。
+
+**什麼時候走降級**：`cooling_call` 整段都沒有，而且這是唯一不合格的品質項目。另外 6 欄的缺值比例照樣守 10% 上限；其他品質問題、風機沒運轉都照舊回 unknown。部分缺值不算「整段都沒有」，照原流程。
+
+**怎麼判**：
+
+| 項目 | 降級判斷的做法 |
+|---|---|
+| R1（風門卡住） | 照原本的條件判 |
+| R2（送風溫度感測器偏移） | **未檢查**：R2 要看「未冷卻時」的溫差，沒有冷卻資料就不知道哪些分鐘沒在冷卻。`baseline.rules_not_checked` 記 `["R2"]` |
+| R3（Economizer 設定異常） | 照原本的條件判；外氣都高於切換點、看不出來時照舊回 unknown |
+| R1、R3 都沒中 | 回 unknown，不判正常（R2 沒檢查） |
+| 隨機森林 | 不跑：它的特徵裡有冷卻資料，缺了只能補常數。`ai_comparison` 是 null |
+| 常數補值 | 不補。`supply_minus_mixed_no_cooling_c`、`cooling_ratio` 輸出 null，也不傳進規則 |
+| 信心與人工確認 | `method=rule_based_degraded`，`confidence` 是 null，`low_confidence`、`needs_human_review` 一律 true |
+| 稽核 | `decision_trail` 記 `degraded_no_cooling`，`fallback_used=true` |
+
+**已知限制**：
+
+- **R1 的最小開度寫死 10%**（來自 LBNL 文件），換一棟大樓可能誤判：那棟的最小開度不是 10% 時，風門正常停在最小開度也會判成風門卡住。
+- **R3 無法排除感測器偏移**：原本 R2 排在 R3 前面，沒檢查 R2 就少了這一層，所以警告會寫明。
+- **判出來的比例沒有量過**：這條路沒有標準答案可以比對，不能寫準確率。
+
+**有冷卻資料時流程不變**：`degrade_for_missing_cooling` 對其他情況回傳同一份報告，`classify` 的判斷順序與證據內容不變，由 `tests/test_degraded_no_cooling.py` 檢查。
+
 ## 附錄 A：三種模型比較的事先規則
 
 原本寫在個人筆記 `_m3_notes/09_三種模型比較的事先規則.md`（那個資料夾不進 Git，別人打不開），2026-10-07 依組長要求原樣搬到這裡；

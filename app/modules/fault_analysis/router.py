@@ -102,6 +102,8 @@ def create_fault_analysis(case_id: str, body: FaultAnalysisRequest, idempotency_
       → 回 `unknown`（status=needs_review）。
     - AI 第二意見信心不足、類別接近、認為看不出來，或與規則版判斷不一樣 → **不回 unknown**，照樣給規則版的判斷，
       但 `low_confidence` 與 `needs_human_review` 都是 true（status=partial），原因寫在 `warnings`，需要人工確認。
+    - 整段沒有 `cooling_call`、其餘品質都合格 → 降級判斷（`method=rule_based_degraded`）：只判 R1、R3，R2 未檢查，
+      沒有 AI 對照，都沒中回 `unknown`（不判正常）；一律低信心、需要人工確認。這條路沒有經過正式測試。
     """
     if actor.role not in WRITE_ROLES:
         raise _forbid(actor, case_id, store.CREATE_ACTION, "只有主管可以執行故障分析")

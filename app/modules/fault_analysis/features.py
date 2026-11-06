@@ -68,6 +68,9 @@ FEATURE_NAMES_ZH = {
     "damper_open_when_should_close": "外氣高於切換點時風門仍打開的比例",
 }
 
+# 算的時候要用 cooling_call。整段沒有冷卻資料時它們只是預設值（等於常數補值），不能當真值用或顯示（REPORT 第 8 節）
+COOLING_DEPENDENT_FEATURES = ("supply_minus_mixed_no_cooling_c", "cooling_ratio")
+
 # 這些特徵在「該情況沒發生」時填 -1（例如整段時間外氣都不比回風冷），顯示時要寫「不適用」
 NOT_APPLICABLE_VALUE = -1.0
 SENTINEL_FEATURES = {

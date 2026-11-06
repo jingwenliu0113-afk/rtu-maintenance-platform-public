@@ -5,9 +5,12 @@
 對應契約第 5 節的六種拒答情境：缺欄、單位錯誤、時間戳倒序、極端離群、過短時窗、全常數訊號；
 另外擋下取樣間隔／時間跨度與訓練資料不同的分布外輸入。
 門檻寫在 QUALITY_RULES 並帶版本號；修改要記錄在 model card。
+
+例外：整段沒有冷卻資料、其他檢查都過關時，degrade_for_missing_cooling 會把報告改成 warn，
+service 改走降級判斷（只判 R1、R3，REPORT 第 8 節）。check_quality 本身與門檻都不變。
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -41,6 +44,8 @@ QUALITY_RULES = {
     "max_window_span_min": 120,      # 第一筆到最後一筆不超過 2 小時
 }
 
+COOLING_FIELD = "cooling_call"
+
 
 @dataclass
 class QualityReport:
@@ -51,6 +56,7 @@ class QualityReport:
     # 清理後的數值欄位（缺值為 None），給特徵計算用
     series: dict[str, list[float | None]] = field(default_factory=dict)
     timestamps: list[datetime] = field(default_factory=list)
+    cooling_unavailable: bool = False  # True：整段沒有冷卻資料，service 要走降級判斷
 
     @property
     def passed(self) -> bool:
@@ -199,3 +205,24 @@ def check_quality(observations: list[dict[str, Any]]) -> QualityReport:
     else:
         status = "pass"
     return QualityReport(status, rows, missing_ratio, issues, series, [ts for ts in timestamps if ts])
+
+
+def degrade_for_missing_cooling(report: QualityReport) -> QualityReport:
+    """
+    唯一不合格的項目是「cooling_call 整段缺」時，回傳可以走降級判斷的新報告；其餘情況原封不動回傳同一個物件。
+
+    缺整欄時 check_quality 不做「整個時窗缺值比例」檢查，這裡只算另外 6 欄、照樣守 10% 上限，
+    不會因為走降級就放寬品質標準；超過上限時補上那一項，維持 fail。
+    """
+    fails = [issue for issue in report.issues if issue["severity"] == "fail"]
+    if [(issue["code"], issue.get("field")) for issue in fails] != [("MISSING_FIELD", COOLING_FIELD)]:
+        return report
+    others = [name for name in REQUIRED_NUMERIC_FIELDS if name != COOLING_FIELD]
+    missing = sum(value is None for name in others for value in report.series[name])
+    missing_ratio = missing / (report.row_count * len(others))
+    if missing_ratio > QUALITY_RULES["max_missing_ratio"]:
+        return replace(report, issues=[*report.issues, _issue("MISSING_RATIO_HIGH", "整個時窗的缺值比例過高")])
+    downgraded = _issue("COOLING_DATA_UNAVAILABLE", "整段沒有冷卻資料，改用降級判斷：只判 R1、R3，R2 未檢查",
+                        severity="warn", field_name=COOLING_FIELD)
+    issues = [downgraded if issue["severity"] == "fail" else issue for issue in report.issues]
+    return replace(report, status="warn", missing_ratio=missing_ratio, issues=issues, cooling_unavailable=True)
