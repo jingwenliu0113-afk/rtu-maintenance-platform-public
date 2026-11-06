@@ -4,15 +4,21 @@
 要登入、要讀資料庫的測試用主程式和真的 Demo 登入；本機沒啟動資料庫時會跳過。
 """
 
+import csv
+import io
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
+from app.common import db
 from app.main import app
 from app.modules.fault_analysis import service
 from app.modules.fault_analysis.domain import KNOWN_LABELS
@@ -198,3 +204,56 @@ def test_page_warns_when_the_second_opinion_disagrees_or_is_unsure(browser, monk
     assert "需人工確認" in html or "需人工複核" in html
     for warning in body["warnings"]:
         assert warning in html, f"頁面缺少原因：{warning}"
+
+
+# ---------- 用設備資料分析（組長 M3 計畫第 2、3 項） ----------
+
+def test_only_supervisor_sees_the_telemetry_button(browser):
+    log_in(browser, "supervisor_a")
+    assert 'id="telemetryBtn"' in browser.get("/demo/fault-analysis").text
+    log_in(browser, "auditor")
+    assert 'id="telemetryBtn"' not in browser.get("/demo/fault-analysis").text
+
+
+def test_analysis_page_is_unchanged_without_telemetry_source(browser):
+    log_in(browser, "supervisor_a")
+    created = browser.post(f"/api/v1/cases/{new_case()}/fault-analyses", json=analysis_request(make_window()))
+    assert "telemetry_source" not in created.json()["data"]
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={created.json()['data']['fault_analysis_id']}").text
+    assert "資料來源：匯入的設備資料" not in html
+
+
+def test_page_explains_when_no_telemetry_was_found(browser):
+    log_in(browser, "supervisor_a")
+    created = browser.post(f"/api/v1/cases/{new_case()}/fault-analyses/from-telemetry")
+    assert created.status_code == 201
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={created.json()['data']['fault_analysis_id']}").text
+    assert "找不到感測資料" in html and "報修資料" in html
+    assert "資料來源：匯入的設備資料" in html and "展示資料" not in html
+
+
+def test_page_labels_demo_telemetry(browser):
+    """展示用的模擬資料要標示清楚：結果頁一眼看得到。"""
+    log_in(browser, "supervisor_a")
+    case_id = new_case()
+    incident = datetime(2026, 9, 21, 14, 0, tzinfo=timezone(timedelta(hours=8)))
+    with db.connect() as conn:
+        conn.execute("INSERT INTO sites (site_code, site_name) VALUES ('S', 'S')")
+        conn.execute("INSERT INTO assets (site_code, asset_id) VALUES ('S', 'A')")
+        conn.execute("INSERT INTO case_inputs (case_input_id, case_id, version, data) VALUES (%s, %s, 1, %s)",
+                     (str(uuid4()), case_id, Jsonb({"site_code": "S", "asset_id": "A", "observed_at": incident.isoformat()})))
+    rows = make_window()
+    for index, row in enumerate(rows):
+        row["timestamp"] = (incident - timedelta(minutes=120 - index)).isoformat()
+    columns = list(rows[0])
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    imported = browser.post("/api/v1/telemetry-readings/import",
+                            files={"file": ("r.csv", buffer.getvalue().encode(), "text/csv")},
+                            data={"site_code": "S", "asset_id": "A", "telemetry_dataset_id": "demo", "is_demo": "true"})
+    assert imported.status_code == 201, imported.text
+    created = browser.post(f"/api/v1/cases/{case_id}/fault-analyses/from-telemetry")
+    html = browser.get(f"/demo/fault-analysis?fault_analysis_id={created.json()['data']['fault_analysis_id']}").text
+    assert "展示資料" in html and "不能當準確度" in html

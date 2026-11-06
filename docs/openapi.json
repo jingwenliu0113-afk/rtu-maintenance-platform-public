@@ -1,6 +1,48 @@
 {
   "components": {
     "schemas": {
+      "Body_import_telemetry_readings_api_v1_telemetry_readings_import_post": {
+        "properties": {
+          "asset_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "CSV：timestamp（ISO 8601 帶時區）加 canonical 欄位，溫度攝氏、風門 0–100、狀態 0/1；沒有的訊號可以留空，cooling_call、economizer_enabled 整欄可以沒有。上限 10 MB。",
+            "title": "File",
+            "type": "string"
+          },
+          "is_demo": {
+            "description": "展示用的模擬資料填 true；一定要明確填，結果上會標示。",
+            "title": "Is Demo",
+            "type": "boolean"
+          },
+          "site_code": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Site Code",
+            "type": "string"
+          },
+          "telemetry_dataset_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Telemetry Dataset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "site_code",
+          "asset_id",
+          "telemetry_dataset_id",
+          "is_demo"
+        ],
+        "title": "Body_import_telemetry_readings_api_v1_telemetry_readings_import_post",
+        "type": "object"
+      },
       "Body_upload_evidence_image_api_v1_cases__case_id__evidence_images_post": {
         "properties": {
           "asset_id": {
@@ -1751,6 +1793,79 @@
         ]
       }
     },
+    "/api/v1/cases/{case_id}/fault-analyses/from-telemetry": {
+      "post": {
+        "description": "主管在案件上按按鈕：依報修的設備和事發時間，從 telemetry_readings 抓事發前兩小時的資料分析。\n\n判斷流程跟 `POST /cases/{case_id}/fault-analyses` 完全一樣，回應多一個 `data.telemetry_source`\n（設備、時間範圍、`is_demo`）。展示資料會寫在 `warnings`。\n找不到資料（沒有報修資料、缺設備或事發時間、時間只到日期、這段時間沒有資料）時仍回 201：\n留下 `unknown` 紀錄，原因寫在 `abstention_reason`，報修流程不中斷。",
+        "operationId": "create_fault_analysis_from_telemetry_api_v1_cases__case_id__fault_analyses_from_telemetry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "選填。重送同一個請求時用同一個值，只會建立一次（docs/06 第 5.1 節）。",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "選填。重送同一個請求時用同一個值，只會建立一次（docs/06 第 5.1 節）。",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Create Fault Analysis From Telemetry",
+        "tags": [
+          "M3 RTU 故障分析"
+        ]
+      }
+    },
     "/api/v1/cases/{case_id}/fault-analyses/latest": {
       "get": {
         "description": "取得這個案件最新一筆故障分析（含人工覆核紀錄與稽核時間軸）。",
@@ -3262,6 +3377,80 @@
         "summary": "Reindex",
         "tags": [
           "M4 維修知識查證"
+        ]
+      }
+    },
+    "/api/v1/telemetry-readings/import": {
+      "post": {
+        "description": "匯入一台設備的感測資料 CSV。格式不對整份不收；同設備同時間已有資料就跳過不覆蓋，回報重複幾筆。",
+        "operationId": "import_telemetry_readings_api_v1_telemetry_readings_import_post",
+        "parameters": [
+          {
+            "description": "選填。重送同一個請求時用同一個值，只會建立一次（docs/06 第 5.1 節）。",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "選填。重送同一個請求時用同一個值，只會建立一次（docs/06 第 5.1 節）。",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_telemetry_readings_api_v1_telemetry_readings_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "輸入格式錯誤或缺少必要欄位（docs/06 第 5.3 節）"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "其他錯誤，一律用共同錯誤格式（docs/06 第 5.3 節）"
+          }
+        },
+        "summary": "Import Telemetry Readings",
+        "tags": [
+          "M3 RTU 故障分析"
         ]
       }
     },

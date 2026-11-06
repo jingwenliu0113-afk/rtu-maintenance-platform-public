@@ -6,22 +6,24 @@ M3 RTU 故障分析 — API 路由（docs/03 第 4 節）
 
 權限（docs/06 第 3 節；「誰在操作」一律取自登入 session，不相信 request 裡自己填的身分）：
 - 建立分析：主管（會寫入資料；報修者不可修改故障分析、稽核只能看）
+- 感測資料匯入、從感測資料分析：主管
 - 查詢：主管、稽核
 - 人工覆核：只有主管；body 的 actor_id 必須等於登入的人，只用來比對與稽核，不當授權依據
 被擋下的操作（角色不對、身分不符、覆核衝突）另外留安全紀錄。
 會改資料的請求接受 Idempotency-Key：同一個人用同一個 key 重送，回傳第一次的結果。
 """
 
+import hashlib
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.common.auth import Actor, current_actor
 from app.common.errors import ApiError
 from app.common.schemas import SuccessEnvelope
-from app.modules.fault_analysis import service, store
+from app.modules.fault_analysis import service, store, telemetry
 from app.modules.fault_analysis.domain import MODULE, FaultLabel
 
 router = APIRouter(prefix="/api/v1", tags=["M3 RTU 故障分析"])
@@ -121,17 +123,92 @@ def create_fault_analysis(case_id: str, body: FaultAnalysisRequest, idempotency_
         record = service.analyze(case_id=case_id, telemetry_dataset_id=body.telemetry_dataset_id,
                                  telemetry_window_id=body.telemetry_window_id, observations=body.observations,
                                  source_evidence_ids=body.source_evidence_ids)
-        store.insert_analysis(conn, record)
-        event = store.append_audit(
-            conn, case_id, store.CREATE_ACTION, actor, None,
-            {"label": record["label"], "confidence": record["confidence"], "status": record["status"]},
-            request_id, fault_analysis_id=record["fault_analysis_id"], model_version=record["model_version"],
-            fallback_used=record["fallback_used"], method=record["method"], label=record["label"],
-            reason=record["abstention_reason"], decision_trail=record["decision_trail"])
-        return service.to_envelope(record, [event]).model_dump(mode="json")
+        return _save_analysis(conn, record, actor, request_id)
 
     request = {"action": store.CREATE_ACTION, "case_id": case_id, "body": body.model_dump()}
     result, _ = store.run_once(actor, idempotency_key, request, operation, 201)
+    return SuccessEnvelope.model_validate(result)
+
+
+def _save_analysis(conn, record: dict[str, Any], actor: Actor, request_id: str, **extra: Any) -> dict[str, Any]:
+    """存一筆分析、寫稽核紀錄，回傳回應內容（呼叫前要先 lock_case）。"""
+    store.insert_analysis(conn, record)
+    event = store.append_audit(
+        conn, record["case_id"], store.CREATE_ACTION, actor, None,
+        {"label": record["label"], "confidence": record["confidence"], "status": record["status"]},
+        request_id, fault_analysis_id=record["fault_analysis_id"], model_version=record["model_version"],
+        fallback_used=record["fallback_used"], method=record["method"], label=record["label"],
+        reason=record["abstention_reason"], decision_trail=record["decision_trail"], **extra)
+    return service.to_envelope(record, [event]).model_dump(mode="json")
+
+
+@router.post("/cases/{case_id}/fault-analyses/from-telemetry", response_model=SuccessEnvelope, status_code=201)
+def create_fault_analysis_from_telemetry(case_id: str, idempotency_key: IdempotencyKey = None,
+                                         actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """主管在案件上按按鈕：依報修的設備和事發時間，從 telemetry_readings 抓事發前兩小時的資料分析。
+
+    判斷流程跟 `POST /cases/{case_id}/fault-analyses` 完全一樣，回應多一個 `data.telemetry_source`
+    （設備、時間範圍、`is_demo`）。展示資料會寫在 `warnings`。
+    找不到資料（沒有報修資料、缺設備或事發時間、時間只到日期、這段時間沒有資料）時仍回 201：
+    留下 `unknown` 紀錄，原因寫在 `abstention_reason`，報修流程不中斷。
+    """
+    if actor.role not in WRITE_ROLES:
+        raise _forbid(actor, case_id, store.CREATE_ACTION, "只有主管可以執行故障分析")
+    if not store.case_exists(case_id):
+        raise store.case_not_found()
+    request_id = str(uuid4())
+
+    def operation(conn) -> dict[str, Any]:
+        store.lock_case(conn, case_id)
+        record = service.analyze_from_telemetry(case_id, telemetry.find_window(conn, case_id))
+        return _save_analysis(conn, record, actor, request_id, telemetry_source=record["telemetry_source"])
+
+    request = {"action": "fault_analysis_from_telemetry", "case_id": case_id}
+    result, _ = store.run_once(actor, idempotency_key, request, operation, 201)
+    return SuccessEnvelope.model_validate(result)
+
+
+@router.post("/telemetry-readings/import", response_model=SuccessEnvelope, status_code=201)
+def import_telemetry_readings(
+        file: Annotated[UploadFile, File(description="CSV：timestamp（ISO 8601 帶時區）加 canonical 欄位，溫度攝氏、風門 0–100、狀態 0/1；"
+                                                     "沒有的訊號可以留空，cooling_call、economizer_enabled 整欄可以沒有。上限 10 MB。")],
+        site_code: Annotated[str, Form(min_length=1, max_length=200)],
+        asset_id: Annotated[str, Form(min_length=1, max_length=200)],
+        telemetry_dataset_id: Annotated[str, Form(min_length=1, max_length=200)],
+        is_demo: Annotated[bool, Form(description="展示用的模擬資料填 true；一定要明確填，結果上會標示。")],
+        idempotency_key: IdempotencyKey = None,
+        actor: Actor = Depends(current_actor)) -> SuccessEnvelope:
+    """匯入一台設備的感測資料 CSV。格式不對整份不收；同設備同時間已有資料就跳過不覆蓋，回報重複幾筆。"""
+    if actor.role not in WRITE_ROLES:
+        raise _forbid(actor, None, store.IMPORT_ACTION, "只有主管可以匯入感測資料")
+    content = file.file.read(telemetry.MAX_CSV_BYTES + 1)
+    if len(content) > telemetry.MAX_CSV_BYTES:
+        raise ApiError(400, "TELEMETRY_CSV_TOO_LARGE", "CSV 超過 10 MB，請分成幾個檔案匯入", module=MODULE,
+                       details={"max_bytes": telemetry.MAX_CSV_BYTES})
+    readings = telemetry.parse_csv(content)
+    sha256 = hashlib.sha256(content).hexdigest()
+    source = {"site_code": site_code, "asset_id": asset_id, "telemetry_dataset_id": telemetry_dataset_id,
+              "is_demo": is_demo, "sha256": sha256}
+    request_id = str(uuid4())
+
+    def operation(conn) -> dict[str, Any]:
+        if not store.asset_exists(conn, site_code, asset_id):
+            raise ApiError(404, "ASSET_NOT_FOUND", "設備名冊裡沒有這台設備", module=MODULE)
+        import_batch_id = str(uuid4())
+        inserted = store.insert_readings(conn, readings, site_code=site_code, asset_id=asset_id,
+                                         telemetry_dataset_id=telemetry_dataset_id, is_demo=is_demo,
+                                         import_batch_id=import_batch_id, imported_by=actor.actor_id)
+        stamps = [reading["observed_at"] for reading in readings]
+        summary = {**source, "import_batch_id": import_batch_id, "row_count": len(readings), "inserted_rows": inserted,
+                   "duplicate_rows": len(readings) - inserted, "first_observed_at": min(stamps).isoformat(),
+                   "last_observed_at": max(stamps).isoformat()}
+        store.append_audit(conn, None, store.IMPORT_ACTION, actor, None, summary, request_id)
+        warnings = ([f"有 {summary['duplicate_rows']} 筆是同設備同時間的重複資料，保留原本的資料，沒有覆蓋"]
+                    if summary["duplicate_rows"] else [])
+        return SuccessEnvelope(case_id=None, module=MODULE, status="success", data=summary, needs_human_review=False,
+                               warnings=warnings, model_version=telemetry.IMPORT_VERSION).model_dump(mode="json")
+
+    result, _ = store.run_once(actor, idempotency_key, {"action": store.IMPORT_ACTION, **source}, operation, 201)
     return SuccessEnvelope.model_validate(result)
 
 

@@ -21,10 +21,12 @@
 
 | 檔案 | 內容 |
 |---|---|
-| `router.py` | 4 支 API（`/api/v1`，一律回 SuccessEnvelope／ErrorEnvelope；要登入） |
+| `router.py` | 6 支 API（`/api/v1`，一律回 SuccessEnvelope／ErrorEnvelope；要登入） |
 | `pages.py`、`templates/fault_analysis/` | 展示頁 `/demo/fault-analysis`（套共用版型；Jinja2＋Bootstrap＋Chart.js） |
 | `service.py` | 分析流程（只做計算）：品質檢查 → 規則版（正式判斷）＋AI 對照（第二意見）→ 不一致或 AI 沒把握時標需要人工確認 |
 | `store.py` | 共用 PostgreSQL：`fault_analyses`、`audit_logs`、`idempotency_keys`（寫法照 M5） |
+| `telemetry.py` | 感測資料入口：CSV 解析、依案件抓事發前兩小時的資料（判斷本身仍在 `service.analyze`） |
+| `simulate_bms.py` | 模擬 BMS：把展示資料送進匯入接口的小程式（不做真的 BMS 協定） |
 | `quality.py` | 資料品質檢查（缺欄、單位、時間順序、離群、過短、常數、取樣間隔…） |
 | `features.py` | 時窗特徵（API 與訓練共用） |
 | `baseline.py` | 非 AI 規則版（也是 fallback） |
@@ -41,6 +43,8 @@
 | 方法與路徑 | 成功 | 誰可以用 | 說明 |
 |---|---|---|---|
 | `POST /api/v1/cases/{case_id}/fault-analyses` | 201 | 主管 | 分析一段時窗；案件要存在；拒答時 `status=needs_review`、`label=unknown` |
+| `POST /api/v1/cases/{case_id}/fault-analyses/from-telemetry` | 201 | 主管 | 不帶 body。依報修的設備和事發時間，抓 `telemetry_readings` 事發前兩小時的資料分析；流程同上，`data.telemetry_source` 記設備、時間範圍、`is_demo`。**找不到資料也回 201**，留下 unknown 紀錄 |
+| `POST /api/v1/telemetry-readings/import` | 201 | 主管 | 匯入一台設備的 CSV（multipart：`file`、`site_code`、`asset_id`、`telemetry_dataset_id`、`is_demo`） |
 | `GET /api/v1/cases/{case_id}/fault-analyses/latest` | 200 | 主管、稽核 | 該案件最新一筆（含覆核紀錄與稽核時間軸） |
 | `GET /api/v1/fault-analyses/{fault_analysis_id}` | 200 | 主管、稽核 | 單筆；**M4、M5 用這支引用 M3 結果** |
 | `POST /api/v1/fault-analyses/{fault_analysis_id}/reviews` | 200 | 只有主管 | 保留 `model_label` 與 `review_label`；`actor_id` 必須是登入的人；可帶 `based_on_review_id` 防止互相覆蓋 |
@@ -52,9 +56,39 @@
   `ai_comparison`（AI 第二意見：`label`、`confidence`、`class_probabilities`、`top2`、`evidence`、`explanation`、`abstained`、`abstention_reason`；
   AI 模型不能用時是 null）、`decision_trail`（拒答、fallback、第二意見不一致的判斷過程）、`reviews`、`audit_events`（這筆分析的稽核時間軸）。
 - 頂層 `evidence`：規則版的依據（`source=rule_baseline`）＋AI 對照的依據（`source=ai_comparison`）＋感測時窗。
-- 兩支 POST 都接受 `Idempotency-Key` 標頭（共用的 `idempotency_keys` 表）：同一個人用同一個 key 重送，回傳第一次的結果。
+- POST 都接受 `Idempotency-Key` 標頭（共用的 `idempotency_keys` 表）：同一個人用同一個 key 重送，回傳第一次的結果。
 - 錯誤碼：`CASE_NOT_FOUND`、`FAULT_ANALYSIS_NOT_FOUND`（404）、`FORBIDDEN`（403）、`REVIEW_CONFLICT`、
   `IDEMPOTENCY_KEY_REUSED`（409）、缺欄位 `INVALID_REQUEST`（400）。
+
+### 感測資料入口（組長 M3 計畫第 2、3 項）
+
+- **CSV 格式**：表頭是 `timestamp`＋canonical 欄位（`outdoor_air_temp_c`、`return_air_temp_c`、`mixed_air_temp_c`、`supply_air_temp_c`、
+  `oa_damper_command_pct`、`fan_status`），加上選填的 `cooling_call`、`economizer_enabled`。`timestamp` 要 ISO 8601 帶時區，溫度攝氏，風門 0–100，狀態 0/1；
+  格子可以留空（存 NULL，不補值）；UTF-8，上限 10 MB。
+- **格式不對整份不收**（400）：`TELEMETRY_CSV_ENCODING`、`TELEMETRY_CSV_EMPTY`、`TELEMETRY_CSV_COLUMNS`（缺欄、不認得的欄、重複欄）、
+  `TELEMETRY_CSV_ROWS`（`details.errors` 列出前 20 個問題的行號和欄位，`details.error_count` 是總數）、`TELEMETRY_CSV_TOO_LARGE`。設備不在名冊回 404 `ASSET_NOT_FOUND`。
+- **重複不覆蓋**：同設備同時間已有資料就跳過，回應的 `duplicate_rows` 和 `warnings` 會寫。
+- **匯入只看檔案本身**：筆數、取樣間隔仍由品質檢查判。5 分鐘一筆的資料可以匯入，但按按鈕時會被 `quality-v4` 擋下並回 unknown，這是對的（門檻沒改）。
+- **事發前兩小時**：`[事發時間 − 120 分鐘, 事發時間)`，不含事發當下；時間來自 `case_inputs` 的 `observed_at`，精度來自 `intake_drafts`。
+  精度是 `approx` 時照常分析並加警告；只到日期（`day`）時抓不出來，留下 unknown 紀錄。
+- **找不到資料**：沒有報修資料、缺地點／設備／事發時間、時間沒有時區、時間只到日期、這段時間沒有資料，都回 201、`label=unknown`、`method=none`，
+  原因寫在 `abstention_reason`（開頭「找不到感測資料：」），案件狀態不變，報修流程不中斷。
+- **展示資料**：`is_demo` 一定要明確填。時窗裡只要有一筆是展示資料，整筆分析就標 `telemetry_source.is_demo=true`，`warnings` 和頁面都會寫明，
+  不能當準確度；`pipeline/` 完全不讀這張表，所以也不會進訓練或評估。
+
+### 模擬 BMS（組長 M3 計畫第 4 項）
+
+把 LBNL 真實實驗片段的時間整段平移到事發前，當成現場 BMS 傳來的資料送進匯入接口：
+
+```bash
+python -m app.modules.fault_analysis.simulate_bms --list
+python -m app.modules.fault_analysis.simulate_bms --base-url http://127.0.0.1:8000 --site TY-PLANT-01 --asset RTU-01 --incident 2026-09-21T14:00:00+08:00
+```
+
+- 沒指定 `--sample` 就用 Golden Case；只開放 golden、validation 組，quality 組是刻意改壞的反例，不能送。
+- 最後一筆在事發前一分鐘，每筆間隔和數值都不變；LBNL 沒有的訊號（`economizer_enabled`）留空，不補值。
+- `is_demo` 固定是 `true`，沒有選項可以關掉；`telemetry_dataset_id` 會加上 `+simulated-bms`。內容不是這台設備的真實量測，不能當準確度。
+- 跟真的匯入一樣走 HTTP 接口，用 Demo 的主管帳號登入，要先開好服務。
 
 ### 資料存在哪
 
@@ -63,6 +97,7 @@
 | 分析結果 | `fault_analyses` | 一次一列、只新增不修改（模型原判一定保留）；原始 observations 放在 `data`，API 回應不含 |
 | 建立分析、主管覆核、被擋下的操作 | `audit_logs`（`app/common/audit.py`） | 覆核只寫成稽核事件（`fault_analysis_review`），整合頁的「人工決策」看得到 |
 | 防重複送出 | `idempotency_keys` | 跟 M5 同一套 |
+| 匯入的感測資料 | `telemetry_readings` | 同設備同時間只留一筆；展示資料 `is_demo=true`；匯入動作在 `audit_logs` 記 `telemetry_import`（沒有案件） |
 
 ### 什麼時候會回 unknown
 
@@ -72,6 +107,7 @@
 4. 規則版（正式判斷）無法使用：停止正式判斷，AI 對照只供參考
 5. AI 模型與規則版都無法使用：停止自動判斷
 6. 整段沒有冷卻資料，R1、R3 都沒成立：R2 沒檢查，不能判正常（`method=rule_based_degraded`，REPORT 第 8 節）
+7. 按「用設備資料分析」但找不到資料（上面「感測資料入口」）
 
 ### 什麼時候標「需要人工確認」（不是 unknown，但 `low_confidence` 與 `needs_human_review` 是 true）
 
