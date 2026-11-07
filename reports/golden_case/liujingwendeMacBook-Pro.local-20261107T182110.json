@@ -1,0 +1,428 @@
+{
+  "run_at": "2026-11-07T18:21:10+08:00",
+  "host": "liujingwendeMacBook-Pro.local",
+  "platform": "Darwin 27.2 arm64",
+  "git_commit": "e7d9fb9d4f03ae247042a3dad8f739871fa6e823",
+  "database": "rtu_g7_20261107_1817_3",
+  "index_version": "rtu-kb-v2-8b27bab2",
+  "llm": {
+    "model": "gemma4:12b-it-q4_K_M",
+    "digest": "4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+  },
+  "case_id": "f9a3d631-766d-451c-863b-9eab23fbb8db",
+  "external_network": {
+    "before": "online",
+    "after": "online"
+  },
+  "total_seconds": 30.404,
+  "max_memory_mb": 2379.0,
+  "passed": true,
+  "error": null,
+  "steps": [
+    {
+      "step": 1,
+      "name": "M1 建立案件",
+      "seconds": 0.021,
+      "status_code": 201,
+      "request_id": "309e8801-9ddc-4c65-afba-a77f0f89cbac",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 第一句",
+      "seconds": 0.021,
+      "status_code": 200,
+      "request_id": "22b734a0-c277-478c-a8ca-c11e79f95820",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 回答 safety_concern",
+      "seconds": 0.02,
+      "status_code": 200,
+      "request_id": "5fee6c60-ff87-4d1f-8926-d83279c332d4",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 回答 site_code",
+      "seconds": 0.019,
+      "status_code": 200,
+      "request_id": "95a6b610-0412-4bce-a3b3-e019973f47f1",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 回答 asset_id",
+      "seconds": 0.018,
+      "status_code": 200,
+      "request_id": "615b32c7-37bc-4213-b1fb-8624c0fa032d",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 回答 observed_at",
+      "seconds": 0.018,
+      "status_code": 200,
+      "request_id": "7d566e4d-7f24-4ec6-beea-7934a6a9bc94",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 回答 impact_level",
+      "seconds": 0.018,
+      "status_code": 200,
+      "request_id": "d069e812-00e5-4a36-9386-39e4908bda28",
+      "trace_id": null
+    },
+    {
+      "step": 2,
+      "name": "M1 送出",
+      "seconds": 0.026,
+      "status_code": 200,
+      "request_id": "24b9864b-b50c-4444-aa92-959fa2735153",
+      "trace_id": null
+    },
+    {
+      "step": 3,
+      "name": "M2 上傳",
+      "seconds": 0.027,
+      "status_code": 201,
+      "request_id": "4ca5f4f8-7f1c-4f4a-b842-5bb447879db4",
+      "trace_id": null
+    },
+    {
+      "step": 3,
+      "name": "M2 辨識",
+      "seconds": 3.446,
+      "status_code": 200,
+      "request_id": "4860c849-68af-45eb-8070-7b8467fbe930",
+      "trace_id": null
+    },
+    {
+      "step": 3,
+      "name": "M2 人工確認",
+      "seconds": 0.026,
+      "status_code": 200,
+      "request_id": "96ba6842-bbd2-4ca6-97c7-b35fa7eb3071",
+      "trace_id": null
+    },
+    {
+      "step": 4,
+      "name": "M3 故障分析",
+      "seconds": 0.1,
+      "status_code": 201,
+      "request_id": "68bcf734-4602-4247-8b5b-41a3effe883a",
+      "trace_id": null
+    },
+    {
+      "step": 5,
+      "name": "M4 查手冊",
+      "seconds": 15.461,
+      "status_code": 201,
+      "request_id": "a36b53d8-9770-4854-802a-5b5481924c8c",
+      "trace_id": null
+    },
+    {
+      "step": 6,
+      "name": "M5 產生建議",
+      "seconds": 10.953,
+      "status_code": 200,
+      "request_id": "1f5ab5a5-2f79-476d-9599-ef4943ef6eca",
+      "trace_id": null
+    },
+    {
+      "step": 6,
+      "name": "M5 建立草稿",
+      "seconds": 0.036,
+      "status_code": 201,
+      "request_id": "cc2cc0b6-4db2-4084-a066-1b56455ce258",
+      "trace_id": null
+    },
+    {
+      "step": 7,
+      "name": "M5 approve",
+      "seconds": 0.031,
+      "status_code": 200,
+      "request_id": "6c7a5a5e-4e33-45c6-abeb-e95688eb5cfb",
+      "trace_id": null
+    },
+    {
+      "step": 8,
+      "name": "M5 assign",
+      "seconds": 0.01,
+      "status_code": 200,
+      "request_id": "10b746f3-ca6d-4993-9d0f-80ab35a92dee",
+      "trace_id": null
+    },
+    {
+      "step": 8,
+      "name": "M5 start_work",
+      "seconds": 0.01,
+      "status_code": 200,
+      "request_id": "687d3c50-0d87-468a-8ef6-c3b84cbfa94d",
+      "trace_id": null
+    },
+    {
+      "step": 8,
+      "name": "M5 submit_for_verification",
+      "seconds": 0.01,
+      "status_code": 200,
+      "request_id": "6e4ac2a9-0793-42ec-b36f-68a28ac60cae",
+      "trace_id": null
+    },
+    {
+      "step": 9,
+      "name": "M5 verify_and_close",
+      "seconds": 0.011,
+      "status_code": 200,
+      "request_id": "0ad53692-9633-44b8-98b4-d052bc32de33",
+      "trace_id": null
+    },
+    {
+      "step": 9,
+      "name": "整合頁",
+      "seconds": 0.033,
+      "status_code": 200,
+      "request_id": null,
+      "trace_id": null
+    }
+  ],
+  "checks": [
+    {
+      "step": 1,
+      "check": "建立案件 201",
+      "passed": true,
+      "detail": 201
+    },
+    {
+      "step": 2,
+      "check": "追問沒有重複、症狀不再問",
+      "passed": true,
+      "detail": [
+        "safety_concern",
+        "site_code",
+        "asset_id",
+        "observed_at",
+        "impact_level"
+      ]
+    },
+    {
+      "step": 2,
+      "check": "抽到的欄位跟劇本一樣",
+      "passed": true,
+      "detail": {
+        "site_code": "TY-OFFICE-01",
+        "asset_id": "RTU-02",
+        "impact_level": "medium",
+        "safety_concern": false
+      }
+    },
+    {
+      "step": 2,
+      "check": "送出後進入 PENDING_ANALYSIS",
+      "passed": true,
+      "detail": 200
+    },
+    {
+      "step": 3,
+      "check": "上傳 201、設備是上傳時帶的關聯資料",
+      "passed": true,
+      "detail": 201
+    },
+    {
+      "step": 3,
+      "check": "辨識讀對警報碼和三個讀數（連單位，不用人工修正）",
+      "passed": true,
+      "detail": {
+        "讀到": {
+          "alarm_code": "E23",
+          "readings": [
+            [
+              "OAD",
+              100,
+              "%"
+            ],
+            [
+              "RAT",
+              20.2,
+              "C"
+            ],
+            [
+              "SAT",
+              13.9,
+              "C"
+            ]
+          ]
+        },
+        "處理狀態": "success",
+        "model_version": "improved+screen-v2+quality-v5p+pre-v5+paddleocr-3.7.0+PP-OCRv6_small_det+PP-OCRv6_small_rec+scale0.45+wordbox+fieldfix-v1+reread-none+text-v1+regex-v2+gate-v3+thr-e9b-1"
+      }
+    },
+    {
+      "step": 3,
+      "check": "辨識全文有 STATUS FAULT（全文比對，不是結構化欄位）",
+      "passed": true,
+      "detail": {
+        "沒找到": [],
+        "全文": "RTU CONTROL\nUNIT RTU-02\nALARM E23\nSAT 13.9 C OAD 100 %\nRAT 20.2 C STATUS FAULT"
+      }
+    },
+    {
+      "step": 3,
+      "check": "人工覆核存好",
+      "passed": true,
+      "detail": "confirm"
+    },
+    {
+      "step": 4,
+      "check": "M3 判外氣風門卡住",
+      "passed": true,
+      "detail": {
+        "label": "oa_damper_stuck",
+        "method": "rule_based",
+        "needs_human_review": false
+      }
+    },
+    {
+      "step": 5,
+      "check": "M4 有依據（grounded）、沒有改用規則版",
+      "passed": true,
+      "detail": {
+        "answer_status": "grounded",
+        "method": "rag",
+        "fallback_used": false
+      }
+    },
+    {
+      "step": 5,
+      "check": "只引用核准文件、至少有第 64 頁",
+      "passed": true,
+      "detail": [
+        [
+          "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+          144
+        ],
+        [
+          "TRANE-RELIATEL-SERVICE-RT-SVD03N-EN",
+          64
+        ]
+      ]
+    },
+    {
+      "step": 6,
+      "check": "M5 用 AI 版產生建議（沒有改用模板）",
+      "passed": true,
+      "detail": {
+        "method": "llm",
+        "fallback_used": false,
+        "warning_codes": [],
+        "model_version": "gemma4:12b-it-q4_K_M@4eb23ef187e2c5462566d6a1d3bbbc2f1346d0b4327cbb66d58fffbcc9b2b05c"
+      }
+    },
+    {
+      "step": 6,
+      "check": "說明裡有人工確認過的照片結果",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "step": 6,
+      "check": "草稿 201、等主管核准",
+      "passed": true,
+      "detail": 201
+    },
+    {
+      "step": 6,
+      "check": "草稿照建議原樣存下說明（含照片結果）和安全提醒",
+      "passed": true,
+      "detail": {
+        "safety_notes": [
+          "依現場 SOP 隔離電源、上鎖掛牌後再檢查",
+          "報修資料未回報特定安全疑慮；現場風險仍待確認，請依現場核准 SOP 處理。"
+        ],
+        "changed_fields": []
+      }
+    },
+    {
+      "step": 6,
+      "check": "草稿引用的就是這個案件的四筆紀錄",
+      "passed": true,
+      "detail": {
+        "intake": "f826ceb3-fb64-422b-bf3e-9a5b1dacb0ad",
+        "evidence": "537fafed-1953-46b7-9acd-087490ddeafc",
+        "fault_analysis": "cc81272b-1a02-4afb-90a1-575198e9d198",
+        "knowledge_answer": "ed63fb08-c0a5-400f-bf12-a1acf2452a37"
+      }
+    },
+    {
+      "step": 7,
+      "check": "approve 成功",
+      "passed": true,
+      "detail": 200
+    },
+    {
+      "step": 8,
+      "check": "assign 成功",
+      "passed": true,
+      "detail": 200
+    },
+    {
+      "step": 8,
+      "check": "start_work 成功",
+      "passed": true,
+      "detail": 200
+    },
+    {
+      "step": 8,
+      "check": "submit_for_verification 成功",
+      "passed": true,
+      "detail": 200
+    },
+    {
+      "step": 9,
+      "check": "verify_and_close 成功",
+      "passed": true,
+      "detail": 200
+    },
+    {
+      "step": 9,
+      "check": "狀態照劇本的順序走到 CLOSED",
+      "passed": true,
+      "detail": [
+        "INTAKE_DRAFT",
+        "PENDING_ANALYSIS",
+        "PENDING_SUPERVISOR_APPROVAL",
+        "APPROVED",
+        "ASSIGNED",
+        "IN_PROGRESS",
+        "PENDING_VERIFICATION",
+        "CLOSED"
+      ]
+    },
+    {
+      "step": 9,
+      "check": "結案後工單還有照片結果和安全提醒",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "step": 9,
+      "check": "同一條稽核鏈、驗證沒被竄改",
+      "passed": true,
+      "detail": [
+        "evidence_ocr",
+        "intake",
+        "maintenance_knowledge_rag",
+        "rtu_fault_analysis",
+        "work_order_decision"
+      ]
+    },
+    {
+      "step": 9,
+      "check": "整合頁看得到這個案件",
+      "passed": true,
+      "detail": 200
+    }
+  ]
+}

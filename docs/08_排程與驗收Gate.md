@@ -151,7 +151,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 ### G7｜11/8：最終放行
 
-- [x] 正式 Mac 連續三次從乾淨啟動跑完 Golden Case。（10/18 main `569f6bc`，產品程式跟 `v1.0-rc2` 一樣：每次新建資料庫→migration→seed→M4 模型核對→建索引→Golden，連跑三次都 25／25（36.6、32.7、31.3 秒；M2 Paddle 讀對、M4／M5 沒退回、稽核鏈驗證通過）：`reports/golden_case/liujingwendeMacBook-Pro.local-20261018T223418.json`、`…T223540.json`、`…T223656.json`。`v1.0-demo` 若改了程式要重跑）
+- [x] 正式 Mac 連續三次從乾淨啟動跑完 Golden Case。（10/18 main `569f6bc`，產品程式跟 `v1.0-rc2` 一樣：每次新建資料庫→migration→seed→M4 模型核對→建索引→Golden，連跑三次都 25／25（36.6、32.7、31.3 秒；M2 Paddle 讀對、M4／M5 沒退回、稽核鏈驗證通過）：`reports/golden_case/liujingwendeMacBook-Pro.local-20261018T223418.json`、`…T223540.json`、`…T223656.json`。`v1.0-demo` 若改了程式要重跑）**11/7 重跑**：M3 #135～#140、M5 #138 改了程式，在 main `e7d9fb9`（`v1.0-demo` 清單的來源版本）同樣連跑三次，migration 含 011，三次都 25／25（53.2、32.4、30.4 秒；Paddle 預設、本機 Gemma、沒有 fallback）：`reports/golden_case/liujingwendeMacBook-Pro.local-20261107T181814.json`、`…T181953.json`、`…T182110.json`。
 - [ ] 至少兩次全員全長彩排，內容控制在 36 分鐘內，保留 4 分鐘緩衝。
 - [ ] Final release tag `v1.0-demo`、manifest、測試報告與 rollback release 完成。
 - [ ] 投影片、影片、字型、轉接頭、電源、離線文件及只讀備份齊全。
