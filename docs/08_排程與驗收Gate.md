@@ -153,7 +153,7 @@ Gate 結果只有：`PASS`、`PASS_WITH_P2`、`FAIL`。有 P0 或 P1 一律不�
 
 - [x] 正式 Mac 連續三次從乾淨啟動跑完 Golden Case。（10/18 main `569f6bc`，產品程式跟 `v1.0-rc2` 一樣：每次新建資料庫→migration→seed→M4 模型核對→建索引→Golden，連跑三次都 25／25（36.6、32.7、31.3 秒；M2 Paddle 讀對、M4／M5 沒退回、稽核鏈驗證通過）：`reports/golden_case/liujingwendeMacBook-Pro.local-20261018T223418.json`、`…T223540.json`、`…T223656.json`。`v1.0-demo` 若改了程式要重跑）**11/7 重跑**：M3 #135～#140、M5 #138 改了程式，在 main `e7d9fb9`（`v1.0-demo` 清單的來源版本）同樣連跑三次，migration 含 011，三次都 25／25（53.2、32.4、30.4 秒；Paddle 預設、本機 Gemma、沒有 fallback）：`reports/golden_case/liujingwendeMacBook-Pro.local-20261107T181814.json`、`…T181953.json`、`…T182110.json`。**11/8 重跑**：#142 併入資料庫連線池，在 main `cb68b8d`（`v1.0-demo` 清單 11/8 破例重做後的來源版本）同樣連跑三次，三次都 25／25（46.6、30.8、30.9 秒；Paddle 預設、本機 Gemma、沒有 fallback）：`reports/golden_case/liujingwendeMacBook-Pro.local-20261108T154248.json`、`…T154419.json`、`…T154534.json`。
 - [ ] 至少兩次全員全長彩排，內容控制在 36 分鐘內，保留 4 分鐘緩衝。
-- [ ] Final release tag `v1.0-demo`、manifest、測試報告與 rollback release 完成。
+- [x] Final release tag `v1.0-demo`、manifest、測試報告與 rollback release 完成。（11/8：annotated tag `v1.0-demo` 物件 `8514b0c` → `2b2125d`（#143 合併；產品程式＝`cb68b8d`，#142 連線池）；清單 `releases/v1.0-demo/manifest.yaml`（來源 `cb68b8d`；11/7 版因併入連線池由組長核准破例重做，舊版在 `3210e8f`）；測試報告：GitHub Actions main `cb68b8d` 2793 passed、28 skipped，Golden 三次見 G7 第一格「11/8 重跑」；rollback＝`v1.0-rc2`）
 - [ ] 投影片、影片、字型、轉接頭、電源、離線文件及只讀備份齊全。
 - [ ] 關閉自動更新、通知與可能搶資源的程式；Demo 帳號與資料重置流程驗證。（10/18 Demo 帳號與資料重置已驗證：從第二份備份還原展示庫 25 張表筆數一致；8 個 Demo 帳號登入與角色正確，沒登入 401、不存在的帳號 404、自己填的角色被忽略，報修者／技師看不到整合頁（403）、主管／稽核看得到；Mac 檢查全過。從零重建由上一格三次 Golden 涵蓋。**關閉自動更新與通知要組長展示前做，照實不勾**）
 - [ ] P0＝0、P1＝0；簡報聲明與量化結果相符，不誇稱真實企業 ROI 或現場驗證。
