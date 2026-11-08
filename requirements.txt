@@ -11,6 +11,7 @@ numpy               # M3 故障分析的數值計算
 opencv-python-headless  # M2 圖片解碼、品質檢查及透視校正；網頁介面不需要 OpenCV 視窗
 pandas              # M3 整理感測資料（離線訓練、評估用）
 psycopg[binary]     # 讓 Python 連上共用的 PostgreSQL 資料庫
+psycopg-pool        # 資料庫連線池：連線開好重複用，不用每個請求重新連（11/8 組長決定；沒裝也能跑，只是每次重新連）
 pytesseract         # M2 呼叫本機 Tesseract；系統引擎要另外安裝（見 README）
 pytest
 scikit-learn        # M3 的 Random Forest 模型；模型檔只能在同一版載入，所以版本一定要照 constraints.txt
