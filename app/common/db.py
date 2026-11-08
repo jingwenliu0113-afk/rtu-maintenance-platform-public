@@ -8,15 +8,37 @@
     python -m app.common.db seed      放入展示用的資料（可以重複執行）
 
 資料表只能用 migration 修改：新增一個編號更大的 .sql 檔，不要改已經執行過的檔案。
+
+連線池（2026-11-08 組長決定併入；依據 Rust 實驗的實測：每個請求重新連資料庫，連線就佔大部分時間、壓力一大就出錯）：
+connect() 沒指定網址時，從連線池借一條已經開好的連線，用完還回去。用法不變，一樣用 with 包起來。
+- 沒裝 psycopg_pool、或 .env 設 RTU_DB_POOL=0：照原本的方式每次開新連線。
+- 借不到連線（資料庫連不上、或同時太多人）：幾秒內改用原本的方式；資料庫真的連不上，就跟原本一樣報錯。
+- 借出前先檢查連線還通不通（資料庫重開過，舊連線會壞），壞的換一條新的。
 """
 
+import atexit
 import os
 import sys
+import threading
+import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+try:
+    from psycopg_pool import ConnectionPool, PoolTimeout
+except ImportError:   # 組員還沒重新執行 pip install -r requirements.txt：照原本的方式連，系統照樣能用
+    ConnectionPool = None
+
+    class PoolTimeout(psycopg.OperationalError):
+        """沒裝 psycopg_pool 時的替身（不會被丟出來）。"""
+
+POOL_MAX_SIZE = 16          # 最多同時開幾條（跟 Rust 實驗一樣）
+POOL_WAIT_SECONDS = 2       # 借不到連線最多等幾秒，就改用原本的方式（原本套件預設等 30 秒）
+POOL_RETRY_SECONDS = 10     # 池子開不起來（資料庫連不上）之後，這段時間內不再等池子，直接用原本的方式
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS_DIR = ROOT / "db" / "migrations"
@@ -56,12 +78,86 @@ def status() -> str:
         return "unavailable"
 
 
-def connect(url: str | None = None) -> psycopg.Connection:
-    """開一條資料庫連線。用 with 包起來，離開時自動 commit；出錯就整個復原。"""
-    url = url or database_url()
+def connect(url: str | None = None):
+    """
+    拿一條資料庫連線。用 with 包起來，離開時自動 commit；出錯就整個復原。
+    沒指定網址（平常的程式）：從連線池借，離開 with 時還回去。
+    指定網址（測試、建資料庫、migration 工具）：照原本每次開一條新的，離開 with 時關掉。
+    """
+    if url:
+        return psycopg.connect(url)
+    url = database_url()
     if not url:
         raise RuntimeError("還沒設定 DATABASE_URL：請先把 .env.example 複製成 .env")
-    return psycopg.connect(url)
+    if ConnectionPool is None or os.environ.get("RTU_DB_POOL", "1").strip() == "0":
+        return psycopg.connect(url)
+    return _borrow(url)
+
+
+_pools: dict = {}             # 網址 → 連線池（每個程序各自一份）
+_pool_failed_at: dict = {}    # 網址 → 上次池子開不起來的時間
+_pools_lock = threading.Lock()
+
+
+def _pool_for(url: str):
+    """這個網址的連線池；資料庫連不上、池子開不起來就回傳 None（這次改用原本的方式）。"""
+    with _pools_lock:
+        pool = _pools.get(url)
+        if pool is not None:
+            return pool
+        failed_at = _pool_failed_at.get(url)
+        if failed_at is not None and time.monotonic() - failed_at < POOL_RETRY_SECONDS:
+            return None
+        pool = ConnectionPool(url, min_size=1, max_size=POOL_MAX_SIZE, open=False, name="rtu-db",
+                              check=ConnectionPool.check_connection,   # 借出前先檢查，壞的換新的
+                              kwargs={"prepare_threshold": None})      # 不在共用的連線上留預備語句，行為跟每次新連線一樣
+        try:
+            pool.open(wait=True, timeout=POOL_WAIT_SECONDS)
+        except PoolTimeout:
+            pool.close()
+            _pool_failed_at[url] = time.monotonic()
+            return None
+        _pool_failed_at.pop(url, None)
+        _pools[url] = pool
+        return pool
+
+
+@contextmanager
+def _borrow(url: str):
+    """從連線池借一條；借不到（資料庫連不上、或同時太多人）就改用原本的方式開一條新的。"""
+    with ExitStack() as stack:
+        pool = _pool_for(url)
+        conn = None
+        if pool is not None:
+            try:
+                conn = stack.enter_context(pool.connection(timeout=POOL_WAIT_SECONDS))
+            except PoolTimeout:
+                conn = None
+        if conn is None:
+            conn = stack.enter_context(psycopg.connect(url))
+        yield conn
+
+
+def close_pools() -> None:
+    """程式結束時關掉所有連線池。"""
+    with _pools_lock:
+        pools = list(_pools.values())
+        _pools.clear()
+    for pool in pools:
+        pool.close(timeout=1)
+
+
+def _forget_pools_after_fork() -> None:
+    """複製出來的子程序：不沿用父程序的連線（也不關掉，關了會連父程序的一起斷），需要時自己開新的池子。"""
+    global _pools_lock
+    _pools.clear()
+    _pool_failed_at.clear()
+    _pools_lock = threading.Lock()
+
+
+atexit.register(close_pools)
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_forget_pools_after_fork)
 
 
 def migrate(url: str | None = None) -> list[str]:
