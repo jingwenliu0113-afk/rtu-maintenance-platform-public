@@ -4,14 +4,14 @@
 release:
   release_id: v1.0-demo
   status: release
-  created_at: '2026-11-07T18:31:25+08:00'
+  created_at: '2026-11-08T22:16:05+08:00'
   created_by: 組長
 git:
-  commit: e7d9fb9d4f03ae247042a3dad8f739871fa6e823
+  commit: cb68b8d23179ffb053773ceebc632a3b5332e8fc
   tag: null
   uncommitted_changes: false
   planned_tag: v1.0-demo
-  tag_note: e7d9fb9 是產生清單時的來源版本；tag v1.0-demo 在這份清單合併到 main 之後，建在合併的 commit 上（還沒建之前 tag 是 null）
+  tag_note: cb68b8d 是產生清單時的來源版本；tag v1.0-demo 在這份清單合併到 main 之後，建在合併的 commit 上（還沒建之前 tag 是 null）
 api:
   openapi:
     path: docs/openapi.json
@@ -146,7 +146,7 @@ models:
       warmup: 伺服器啟動時兩個讀字器各讀兩次（paddle_engine.warm_up），結果在 /api/v1/health 的 data.ocr
       environment_lock:
         path: requirements-paddle-server.txt
-        sha256: 0f4e8c5a23926dc63355bd2c13dbd45065ca9d5f30ec703a93aca21b29b82ea9
+        sha256: 63a9deadbe3d2eeee72ae46e54911a48f5b97b4db4deebe598fb2268768bc0a5
     fallback:
       when: Paddle 出任何錯：整張照片改走 Tesseract 完整管線（點陣重辨識、Tesseract 的門檻）
       model_version: improved+screen-v2+quality-v5+pre-v5+tesseract-5.5.3+fallback+psm6+dotmatrix-v4+text-v1+regex-v2+gate-v3+thr-v5
@@ -255,21 +255,21 @@ environment:
   mac_model: Mac16,8
   requirements:
     path: requirements.txt
-    sha256: 4f195c1729098c9802eb54c22a89190eb44aae1f176fa607ab2f646982cbf5c9
+    sha256: 6152f46ba9c2f3603dbe0dd3c659276b57db889d100d16040a7ce3248b484b22
   constraints:
     path: constraints.txt
-    sha256: fa53eb0406f83408670b04c23c860242ee784992bce6a2c2df138b596ca689e0
+    sha256: d69b94f75418f16eb9c0b78a2cdad8ed648257463bb4e4b969e10e0a6183d831
   runtimes:
     docker: 29.8.2
     ollama: ollama version is 0.40.3
     tesseract: tesseract 5.5.3
     pdftotext: pdftotext version 26.09.0
 tests:
-  ci: GitHub Actions「契約測試」（Ubuntu、PostgreSQL、REQUIRE_DATABASE＝1、pytest 全部）11/6 再推送時已正常執行（10/19～11/5 沒有推送）。main push https://github.com/jingwenliu0113-afk/rtu-maintenance-platform/actions/runs/42363116173（受測 e7d9fb9＝#140 合併，就是這份清單的來源版本）2780 passed、28 skipped、0 failed；這份清單的 PR 另看它自己的雲端檢查
+  ci: GitHub Actions「契約測試」（Ubuntu、PostgreSQL、REQUIRE_DATABASE＝1、pytest 全部）。main push https://github.com/jingwenliu0113-afk/rtu-maintenance-platform/actions/runs/42459763589（受測 cb68b8d＝#142 連線池合併，就是這份清單的來源版本）2793 passed、28 skipped、0 failed；這份清單的 PR 另看它自己的雲端檢查
   reports:
-    golden_case: reports/golden_case/liujingwendeMacBook-Pro.local-20261107T181814.json、…T181953.json、…T182110.json（main e7d9fb9；正式 Mac 連續三次從乾淨啟動：每次新建資料庫→migration（含 011）→seed→M4 模型核對→建索引→Golden，三次都 25／25，53.2、32.4、30.4 秒；Paddle 預設、本機 Gemma、沒有 fallback）；前一輪 10/18 三次（20261018T223418／223540／223656，v1.0-rc2 的產品程式）；斷網連跑 10 次 20261011T231838-x10.json
-    contract: tests/contract 與全部測試：GitHub Actions 見 tests.ci（受測 e7d9fb9，2780 passed、28 skipped）；M5 20 案鎖定驗收另跑契約 137 passed（app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json）
-    integration: app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json（M5 20 案鎖定驗收，修正前版本）；app/modules/evidence_ocr/reports/acceptance_v002_run1/（M2 第二次獨立驗收）；app/modules/work_order/tests/test_m3_unknown_handoff.py（M3 unknown 交給 M5，#136／#137）
+    golden_case: reports/golden_case/liujingwendeMacBook-Pro.local-20261108T154248.json、…T154419.json、…T154534.json（main cb68b8d；正式 Mac 連續三次從乾淨啟動：每次新建資料庫→migration（含 011）→seed→M4 模型核對→建索引→Golden，三次都 25／25，46.6、30.8、30.9 秒；Paddle 預設、本機 Gemma、沒有 fallback）；前兩輪：11/7 三次（20261107T181814／181953／182110，main e7d9fb9，還沒有連線池）、10/18 三次（20261018T223418／223540／223656，v1.0-rc2 的產品程式）；斷網連跑 10 次 20261011T231838-x10.json
+    contract: tests/contract 與全部測試：GitHub Actions 見 tests.ci（受測 cb68b8d，2793 passed、28 skipped；比 e7d9fb9 的 2780 多 13 個＝連線池測試 tests/common/test_db_pool.py）；M5 20 案鎖定驗收另跑契約 137 passed（app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json）
+    integration: app/modules/work_order/comparison/20261017T154524Z_locked_acceptance.json（M5 20 案鎖定驗收，修正前版本）；app/modules/evidence_ocr/reports/acceptance_v002_run1/（M2 第二次獨立驗收）；app/modules/work_order/tests/test_m3_unknown_handoff.py（M3 unknown 交給 M5，#136／#137）；tests/common/test_db_pool.py（連線池連真資料庫 3 項：連線重複用、commit／復原、斷線換新，#142）
     e2e: tests/e2e（自動檢查）；reports/e2e/E2E測試報告_20261018.md（第一份 E2E 測試報告，G4）；app/modules/evidence_ocr/reports/paddle_default_mac_2026-10-17/（Paddle 預設真流程）；10/18 真 LINE 結案通知與實際斷網 19／19（docs/09「LINE 備援」，#125；證據在組長私人資料夾）
 known_limitations:
 - M1：正式流程是規則版，holdout macro-F1 0.726、亂填率 9.1%、提交完整率 50% 三項未達門檻；#121 的 Gemma 對照頁只是展示，不寫入正式資料
@@ -285,12 +285,14 @@ known_limitations:
 - 真 LINE 要用臨時通道（cloudflared）接到只放行 Webhook 的閘道：Mac 重開或通道關掉網址就會變，展示前要重開通道、換 Webhook 並用手機確認
 - 速度只代表正式 Mac（Mac16,8、Ollama 0.40.3）
 - GitHub Actions 10/18 起因額度不啟動，那段期間的檢查是正式 Mac 本機驗證（不等於 Ubuntu CI）；10/19～11/5 沒有推送、沒有雲端紀錄，11/6 再推送時已正常執行
+- 連線池（11/8，#142）：一個程序最多 16 條資料庫連線，借不到 2 秒就改成每次新連線；壓測只在正式 Mac、單一 worker、M5 讀一張工單量過（同時 1／1000／5000 個），同時 1000 個以上約一半請求被擋在伺服器門口（排隊上限 128，跟資料庫無關）；組員沒重裝套件時照原本每次新連線；遇到資料庫問題可在 .env 設 RTU_DB_POOL=0 改回每次新連線
+- 這份清單 11/8 破例覆蓋：11/7 的 v1.0-demo 清單（來源 e7d9fb9，#141）留在 git 3210e8f；docs/06 規定正式版本寫好就不能覆蓋，因為併入連線池、tag 還沒建，組長 11/8 決定這一次用同一個名字重做
 p1_p2:
-  checked_at: '2026-11-07'
+  checked_at: '2026-11-08'
   p0: 0
   p1: 0
   p2: []
   fixed:
   - '#136 在 #135 合併後 11 秒就合併，合進了 #135 的分支、沒進 main → 開 #137 把同一個 commit（e4fafad）補進 main（11/6）'
   open_prs: 沒有（只有這份清單自己的 PR）
-rollback_release: v1.0-rc2（annotated tag 物件 631061f → 38b23b7）。v1.0-rc2 之後多了 M3 降級判斷、感測資料入口（migration 011 新增 telemetry_readings 表）、Building 59 離線統計與 M5 說明；退回 v1.0-rc2 的程式不會讀這張表，資料庫不用退。完整回復＝第二份受控備份 RTU第二份備份_20261018_1424 照「還原指南.md」還原（v1.0-rc1 的 git bundle、資料庫 dump、原圖、離線資產、環境，不含 .env）
+rollback_release: v1.0-rc2（annotated tag 物件 631061f → 38b23b7）。v1.0-rc2 之後多了 M3 降級判斷、感測資料入口（migration 011 新增 telemetry_readings 表）、Building 59 離線統計與 M5 說明；退回 v1.0-rc2 的程式不會讀這張表，資料庫不用退。完整回復＝第二份受控備份 RTU第二份備份_20261018_1424 照「還原指南.md」還原（v1.0-rc1 的 git bundle、資料庫 dump、原圖、離線資產、環境，不含 .env）。只想退掉 11/8 的連線池：不用退版本，.env 設 RTU_DB_POOL=0 就改回每次新連線（程式碼退回 main 3210e8f 也可以，那是 11/7 清單的版本、沒有 tag）
